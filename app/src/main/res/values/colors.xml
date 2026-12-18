@@ -1,0 +1,7 @@
+<resources>
+    <color name="accent">#5B5BD6</color>
+    <color name="text_primary">#1B1B1F</color>
+    <color name="text_secondary">#5F5F6B</color>
+    <color name="error">#C62828</color>
+    <color name="surface">#F6F6FA</color>
+</resources>
