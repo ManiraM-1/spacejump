@@ -10,16 +10,16 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.spacejump.app.R
 import com.spacejump.app.agent.AgentStatus
 import com.spacejump.app.agent.Phase
 
 /**
- * The dark pill at the top of the screen: what was heard, what is happening, and a Stop
- * button (Cancel during the countdown before a risky step). Drawn as an accessibility overlay,
- * so it needs no extra permission and stays above every app.
+ * The floating pill at the top of the screen while a session runs. It turns into an amber
+ * card with a Cancel button during the countdown before a sensitive step.
  */
 class StatusOverlay(
     private val context: Context,
@@ -28,61 +28,59 @@ class StatusOverlay(
 ) {
     private val wm = context.getSystemService(WindowManager::class.java)
     private var root: LinearLayout? = null
-    private lateinit var labelView: TextView
-    private lateinit var detailView: TextView
-    private lateinit var heardView: TextView
-    private lateinit var button: Button
+    private lateinit var icon: ImageView
+    private lateinit var label: TextView
+    private lateinit var detail: TextView
+    private lateinit var heard: TextView
+    private lateinit var button: TextView
     private var confirming = false
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), context.resources.displayMetrics).toInt()
+    private fun color(hex: String) = Color.parseColor(hex)
+
+    private fun shape(fill: String, stroke: String?, radius: Int, oval: Boolean = false) = GradientDrawable().apply {
+        shape = if (oval) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
+        if (!oval) cornerRadius = dp(radius).toFloat()
+        setColor(color(fill))
+        if (stroke != null) setStroke(dp(1), color(stroke))
+    }
 
     fun show() {
         if (root != null) return
+        icon = ImageView(context).apply {
+            setImageResource(R.drawable.ic_voice)
+            background = shape("#B6F24A", null, 0, oval = true)
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+        }
+        label = text(15f, "#F2F3FA", bold = true)
+        detail = text(12f, "#8A8DAA", bold = false)
+        heard = text(12f, "#A3A7C2", bold = false)
         val texts = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(label)
+            addView(detail)
+            addView(heard)
         }
-        labelView = text(15f, Color.WHITE, bold = true)
-        detailView = text(13f, Color.parseColor("#D0D0D0"), bold = false)
-        heardView = text(12f, Color.parseColor("#8FB8FF"), bold = false)
-        texts.addView(labelView)
-        texts.addView(detailView)
-        texts.addView(heardView)
-
-        button = Button(context).apply {
-            text = "Stop"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
+        button = TextView(context).apply {
+            gravity = Gravity.CENTER
             textSize = 13f
-            minWidth = 0
-            minimumWidth = 0
-            minHeight = 0
-            minimumHeight = 0
-            setPadding(dp(14), dp(6), dp(14), dp(6))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#C62828"))
-            }
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
             setOnClickListener { if (confirming) onCancel() else onStop() }
         }
-
         val pill = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(10), dp(10), dp(10))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(26).toFloat()
-                setColor(Color.parseColor("#E6111111"))
-            }
-            addView(texts)
-            addView(button, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = dp(10) })
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            addView(icon, LinearLayout.LayoutParams(dp(32), dp(32)))
+            addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(12)
+                marginEnd = dp(10)
+            })
+            addView(button, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
-
-        val width = (context.resources.displayMetrics.widthPixels * 0.92).toInt()
         val params = WindowManager.LayoutParams(
-            width,
+            (context.resources.displayMetrics.widthPixels * 0.92).toInt(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -91,7 +89,7 @@ class StatusOverlay(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(36)
+            y = dp(34)
         }
         wm.addView(pill, params)
         root = pill
@@ -105,33 +103,51 @@ class StatusOverlay(
     }
 
     fun update(status: AgentStatus) {
-        if (root == null) return
+        val pill = root ?: return
         confirming = status.phase == Phase.CONFIRMING
-        labelView.text = if (status.countdown != null) "${status.label} in ${status.countdown}" else status.label
-        detailView.text = status.detail
-        detailView.visibility = if (status.detail.isEmpty()) View.GONE else View.VISIBLE
-        button.text = if (confirming) "Cancel" else "Stop"
-        labelView.setTextColor(
-            when (status.phase) {
-                Phase.ERROR -> Color.parseColor("#FF8A80")
-                Phase.CONFIRMING -> Color.parseColor("#FFD54F")
-                Phase.DONE -> Color.parseColor("#A5D6A7")
-                else -> Color.WHITE
-            }
-        )
+        if (confirming) {
+            pill.background = shape("#F21E1A10", "#4A3D12", 22)
+            icon.visibility = View.GONE
+            label.text = (if (status.detail.startsWith("Send")) "Sending in " else "Going ahead in ") + "${status.countdown ?: 3}…"
+            label.setTextColor(color("#FFD54F"))
+            detail.setTextColor(color("#D9CFA6"))
+            button.text = "Cancel"
+            button.setTextColor(color("#1E1A10"))
+            button.background = shape("#FFD54F", null, 18)
+        } else {
+            pill.background = shape("#F214162B", "#25284A", 30)
+            icon.visibility = View.VISIBLE
+            label.text = status.label
+            label.setTextColor(
+                color(
+                    when (status.phase) {
+                        Phase.ERROR -> "#FF8A8A"
+                        Phase.DONE -> "#B6F24A"
+                        else -> "#F2F3FA"
+                    }
+                )
+            )
+            detail.setTextColor(color("#8A8DAA"))
+            button.text = "Stop"
+            button.setTextColor(color("#FF8A8A"))
+            button.background = shape("#2A1620", null, 18)
+        }
+        detail.text = status.detail
+        detail.visibility = if (status.detail.isEmpty()) View.GONE else View.VISIBLE
+        heard.visibility = if (confirming || heard.text.isNullOrEmpty()) View.GONE else View.VISIBLE
     }
 
-    fun updateHeard(heard: String) {
+    fun updateHeard(text: String) {
         if (root == null) return
-        heardView.text = if (heard.isEmpty()) "" else "\u201C$heard\u201D"
-        heardView.visibility = if (heard.isEmpty()) View.GONE else View.VISIBLE
+        heard.text = if (text.isEmpty()) "" else "\u201C$text\u201D"
+        heard.visibility = if (text.isEmpty() || confirming) View.GONE else View.VISIBLE
     }
 
-    private fun text(size: Float, color: Int, bold: Boolean) = TextView(context).apply {
+    private fun text(size: Float, hex: String, bold: Boolean) = TextView(context).apply {
         textSize = size
-        setTextColor(color)
+        setTextColor(color(hex))
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
-        if (bold) typeface = Typeface.DEFAULT_BOLD
+        if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
 }

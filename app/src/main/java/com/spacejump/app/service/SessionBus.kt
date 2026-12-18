@@ -13,8 +13,13 @@ object SessionBus {
     val status = MutableStateFlow(AgentStatus.idle)
     val heard = MutableStateFlow("")
     val log = MutableStateFlow<List<String>>(emptyList())
+    val timeline = MutableStateFlow<List<Pair<String, String>>>(emptyList())
 
     private val time = SimpleDateFormat("HH:mm:ss", Locale.US)
+
+    fun step(what: String, detail: String) {
+        timeline.value = (timeline.value + (what to detail)).takeLast(40)
+    }
 
     fun add(line: String) {
         val entry = "${time.format(Date())}  $line"

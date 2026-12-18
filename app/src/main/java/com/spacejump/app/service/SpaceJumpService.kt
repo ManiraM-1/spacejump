@@ -115,6 +115,7 @@ class SpaceJumpService : AccessibilityService() {
             },
             log = { SessionBus.add(it) },
             selfPkg = packageName,
+            onStep = { what, detail -> SessionBus.step(what, detail) },
         )
         pilot = agent
 
@@ -142,6 +143,7 @@ class SpaceJumpService : AccessibilityService() {
         speech = listener
         listener.start()
 
+        SessionBus.timeline.value = emptyList()
         lastHeardAt = SystemClock.elapsedRealtime()
         sessionScope.launch {
             while (true) {

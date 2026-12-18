@@ -5,11 +5,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
-import android.widget.ArrayAdapter
-import android.widget.AutoCompleteTextView
-import android.widget.Button
-import android.widget.EditText
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,97 +22,80 @@ import com.spacejump.app.R
 import com.spacejump.app.agent.Phase
 import com.spacejump.app.data.AppSettings
 import com.spacejump.app.data.SecretStore
-import com.spacejump.app.model.Models
 import com.spacejump.app.service.SessionBus
 import com.spacejump.app.service.SpaceJumpService
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var secrets: SecretStore
     private lateinit var settings: AppSettings
+    private lateinit var secrets: SecretStore
 
-    private lateinit var accessibilityState: TextView
-    private lateinit var micState: TextView
-    private lateinit var keyState: TextView
-    private lateinit var keyInput: EditText
-    private lateinit var primaryInput: AutoCompleteTextView
-    private lateinit var fallbackInput: AutoCompleteTextView
-    private lateinit var languageInput: EditText
-    private lateinit var talkButton: Button
-    private lateinit var statusView: TextView
-    private lateinit var heardView: TextView
-    private lateinit var logView: TextView
+    private lateinit var idleGroup: View
+    private lateinit var liveGroup: View
+    private lateinit var tipsGroup: View
+    private lateinit var setupCard: View
+    private lateinit var setupTitle: TextView
+    private lateinit var setupDetail: TextView
+    private lateinit var statusLabel: TextView
+    private lateinit var statusDetail: TextView
+    private lateinit var timeline: LinearLayout
+    private lateinit var timelineEmpty: View
+    private lateinit var talk: TextView
+    private lateinit var haloOuter: View
+    private lateinit var haloInner: View
+    private lateinit var modelsLine: TextView
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
-    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { talk() }
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { start() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        secrets = SecretStore(this)
         settings = AppSettings(this)
+        secrets = SecretStore(this)
 
-        accessibilityState = findViewById(R.id.accessibility_state)
-        micState = findViewById(R.id.mic_state)
-        keyState = findViewById(R.id.key_state)
-        keyInput = findViewById(R.id.key_input)
-        primaryInput = findViewById(R.id.primary_model)
-        fallbackInput = findViewById(R.id.fallback_model)
-        languageInput = findViewById(R.id.language)
-        talkButton = findViewById(R.id.talk)
-        statusView = findViewById(R.id.status)
-        heardView = findViewById(R.id.heard)
-        logView = findViewById(R.id.log)
+        idleGroup = findViewById(R.id.idle_group)
+        liveGroup = findViewById(R.id.live_group)
+        tipsGroup = findViewById(R.id.tips_group)
+        setupCard = findViewById(R.id.setup_card)
+        setupTitle = findViewById(R.id.setup_title)
+        setupDetail = findViewById(R.id.setup_detail)
+        statusLabel = findViewById(R.id.status_label)
+        statusDetail = findViewById(R.id.status_detail)
+        timeline = findViewById(R.id.timeline)
+        timelineEmpty = findViewById(R.id.timeline_empty)
+        talk = findViewById(R.id.talk)
+        haloOuter = findViewById(R.id.halo_outer)
+        haloInner = findViewById(R.id.halo_inner)
+        modelsLine = findViewById(R.id.models_line)
 
-        val presets = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, Models.choices)
-        primaryInput.setAdapter(presets)
-        fallbackInput.setAdapter(presets)
-        primaryInput.setText(settings.primaryModel, false)
-        fallbackInput.setText(settings.fallbackModel, false)
-        languageInput.setText(settings.language)
-
-        findViewById<Button>(R.id.open_accessibility).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-        findViewById<Button>(R.id.grant_mic).setOnClickListener { askMic.launch(Manifest.permission.RECORD_AUDIO) }
-        findViewById<Button>(R.id.save_key).setOnClickListener {
-            secrets.openRouterKey = keyInput.text.toString()
-            keyInput.setText("")
-            refresh()
-        }
-        findViewById<Button>(R.id.save_models).setOnClickListener {
-            saveModels()
-            Toast.makeText(this, "Saved. Applies to the next session.", Toast.LENGTH_SHORT).show()
-        }
-        talkButton.setOnClickListener {
-            if (SessionBus.running.value) {
-                SpaceJumpService.instance?.stopSession()
-            } else if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
-                askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                talk()
-            }
-        }
+        findViewById<ImageButton>(R.id.settings).setOnClickListener { openSettings() }
+        setupCard.setOnClickListener { openSettings() }
+        talk.setOnClickListener { onTalk() }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { SessionBus.serviceConnected.collect { refresh() } }
                 launch { SessionBus.running.collect { refresh() } }
+                launch { SessionBus.serviceConnected.collect { refresh() } }
                 launch {
                     SessionBus.status.collect { s ->
-                        val label = if (s.countdown != null) "${s.label} in ${s.countdown}" else s.label
-                        statusView.text = if (s.detail.isEmpty()) label else "$label: ${s.detail}"
-                        statusView.setTextColor(
+                        statusLabel.text = if (s.countdown != null) "${s.label} in ${s.countdown}" else s.label
+                        statusDetail.text = s.detail
+                        statusDetail.visibility = if (s.detail.isEmpty()) View.GONE else View.VISIBLE
+                        statusLabel.setTextColor(
                             ContextCompat.getColor(
                                 this@MainActivity,
-                                if (s.phase == Phase.ERROR) R.color.error else R.color.text_primary
+                                when (s.phase) {
+                                    Phase.ERROR -> R.color.error
+                                    Phase.CONFIRMING -> R.color.amber
+                                    else -> R.color.text_primary
+                                }
                             )
                         )
                     }
                 }
-                launch { SessionBus.heard.collect { heardView.text = if (it.isEmpty()) "" else "Heard: \u201C$it\u201D" } }
-                launch { SessionBus.log.collect { logView.text = it.asReversed().joinToString("\n") } }
+                launch { SessionBus.timeline.collect { renderTimeline(it) } }
             }
         }
     }
@@ -122,37 +105,126 @@ class MainActivity : AppCompatActivity() {
         refresh()
     }
 
-    private fun saveModels() {
-        settings.primaryModel = primaryInput.text.toString().ifBlank { Models.DEFAULT_MAIN }
-        settings.fallbackModel = fallbackInput.text.toString()
-        settings.language = languageInput.text.toString()
+    private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
+
+    private fun onTalk() {
+        if (SessionBus.running.value) {
+            SpaceJumpService.instance?.stopSession()
+            return
+        }
+        val missing = Setup.missing(this, secrets)
+        if (missing.isNotEmpty()) {
+            Toast.makeText(this, "Finish setup first: ${missing.first()}", Toast.LENGTH_SHORT).show()
+            openSettings()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        start()
     }
 
-    private fun talk() {
-        val service = SpaceJumpService.instance
-        when {
-            service == null -> toast("Turn on SpaceJump in Accessibility settings first")
-            !granted(Manifest.permission.RECORD_AUDIO) -> askMic.launch(Manifest.permission.RECORD_AUDIO)
-            else -> {
-                saveModels()
-                val problem = service.startSession()
-                if (problem != null) toast(problem) else moveTaskToBack(true)
-            }
+    private fun start() {
+        val service = SpaceJumpService.instance ?: return openSettings()
+        val problem = service.startSession()
+        if (problem != null) {
+            Toast.makeText(this, problem, Toast.LENGTH_LONG).show()
+        } else {
+            moveTaskToBack(true)
         }
         refresh()
     }
 
     private fun refresh() {
-        if (!::talkButton.isInitialized) return
-        val connected = SpaceJumpService.instance != null
-        accessibilityState.text = if (connected) "Accessibility: on" else "Accessibility: off — turn on SpaceJump"
-        micState.text = if (granted(Manifest.permission.RECORD_AUDIO)) "Microphone: allowed" else "Microphone: not allowed"
-        keyState.text = if (secrets.openRouterKey.isNotBlank()) "OpenRouter key: saved" else "OpenRouter key: missing"
-        talkButton.text = if (SessionBus.running.value) "Stop" else "Talk"
+        if (!::talk.isInitialized) return
+        val running = SessionBus.running.value
+        val missing = Setup.missing(this, secrets)
+
+        idleGroup.visibility = if (running) View.GONE else View.VISIBLE
+        liveGroup.visibility = if (running) View.VISIBLE else View.GONE
+        tipsGroup.visibility = if (running) View.GONE else View.VISIBLE
+        haloOuter.visibility = if (running) View.INVISIBLE else View.VISIBLE
+        haloInner.visibility = if (running) View.INVISIBLE else View.VISIBLE
+
+        talk.text = if (running) "Stop" else "Talk"
+        talk.setBackgroundResource(if (running) R.drawable.bg_talk_stop else R.drawable.bg_talk)
+        talk.setTextColor(ContextCompat.getColor(this, if (running) R.color.stop_text else R.color.bg))
+
+        if (missing.isEmpty() || running) {
+            setupCard.visibility = View.GONE
+        } else {
+            setupCard.visibility = View.VISIBLE
+            setupTitle.text = "Finish setup · ${Setup.TOTAL - missing.size} of ${Setup.TOTAL} done"
+            setupDetail.text = "Next: ${missing.first()}"
+        }
+
+        val backup = settings.fallbackModel
+        modelsLine.text = Names.model(settings.primaryModel) +
+            if (backup.isNotBlank() && backup != settings.primaryModel) "  ·  backup ${Names.model(backup)}" else ""
     }
 
-    private fun granted(permission: String) =
-        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+    private fun renderTimeline(steps: List<Pair<String, String>>) {
+        timeline.removeAllViews()
+        timelineEmpty.visibility = if (steps.isEmpty()) View.VISIBLE else View.GONE
+        steps.takeLast(8).forEachIndexed { i, (what, detail) ->
+            val last = i == steps.takeLast(8).size - 1
+            timeline.addView(stepRow(what, detail, last))
+        }
+    }
 
-    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+    private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
+
+    private fun stepRow(what: String, detail: String, last: Boolean): View {
+        val color = when (what) {
+            "Heard" -> R.color.text_muted
+            "Problem", "Refused" -> R.color.error
+            "Your turn" -> R.color.amber
+            "Done", "Answered" -> R.color.text_primary
+            else -> R.color.lime
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        val rail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(dp(14), LinearLayout.LayoutParams.MATCH_PARENT)
+        }
+        rail.addView(View(this).apply {
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_voice)?.mutate()
+            backgroundTintList = ContextCompat.getColorStateList(this@MainActivity, color)
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { topMargin = dp(6) }
+        })
+        if (!last) {
+            rail.addView(View(this).apply {
+                setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.surface_line))
+                layoutParams = LinearLayout.LayoutParams(dp(2), 0, 1f).apply { topMargin = dp(4) }
+            })
+        }
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) }
+            setPadding(0, 0, 0, dp(18))
+        }
+        texts.addView(TextView(this).apply {
+            text = what
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+            textSize = 14f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            layoutParams = LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.WRAP_CONTENT)
+        })
+        texts.addView(TextView(this).apply {
+            text = detail
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+            textSize = 14f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        row.addView(rail)
+        row.addView(texts)
+        return row
+    }
 }

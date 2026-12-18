@@ -32,6 +32,7 @@ class Pilot(
     private val onStatus: (AgentStatus) -> Unit,
     private val log: (String) -> Unit,
     private val selfPkg: String,
+    private val onStep: (String, String) -> Unit = { _, _ -> },
 ) {
     companion object {
         const val MAX_ROUNDS = 10
@@ -102,12 +103,14 @@ class Pilot(
             heard.isEmpty() -> bound?.final = true
             bound != null -> {
                 log("Heard: $heard")
+                onStep("Heard", heard)
                 bound.hearing = heard
                 bound.final = true
                 if (running == null) start(bound)
             }
             else -> {
                 log("Heard: $heard")
+                onStep("Heard", heard)
                 begin(heard, final = true)
             }
         }
@@ -224,11 +227,13 @@ class Pilot(
             fly(m)
             val result = m.answer ?: m.note
             log("Done" + if (result.isNotEmpty()) ": $result" else "")
+            onStep("Done", result)
             show(AgentStatus(Phase.DONE, "Done", result))
         } catch (e: CancellationException) {
             throw e
         } catch (e: HandBack) {
             log("Your turn: ${e.message}")
+            onStep("Your turn", e.message ?: "")
             show(AgentStatus(Phase.DONE, "Your turn", e.message ?: ""))
         } catch (e: Halt) {
             fail(e.title, e.message ?: "")
@@ -251,6 +256,7 @@ class Pilot(
     private fun fail(title: String, detail: String) {
         val line = detail.lineSequence().firstOrNull().orEmpty().take(120)
         log("$title: $line")
+        onStep("Problem", line)
         show(AgentStatus(Phase.ERROR, title, line))
     }
 
@@ -311,6 +317,7 @@ class Pilot(
                         is Move.Reply -> {
                             m.answer = move.text
                             log("Answer: ${move.text}")
+                            onStep("Answered", move.text)
                             show(AgentStatus(Phase.ACTING, "Answer", move.text))
                         }
                         is Move.Pause -> {
@@ -338,6 +345,7 @@ class Pilot(
         Guard.forbidden(move, screen, selfPkg)?.let {
             remember(m, move, "refused: $it")
             log("Refused: $it")
+            onStep("Refused", it)
             return false
         }
         Guard.check(move, screen)?.let { countdown(it) }
@@ -347,6 +355,7 @@ class Pilot(
         return try {
             phone.perform(move, screen)
             remember(m, move, "ok")
+            describe(move, screen)?.let { (what, detail) -> onStep(what, detail) }
             true
         } catch (e: PhoneException) {
             remember(m, move, "failed: ${e.message}")
@@ -369,6 +378,17 @@ class Pilot(
         } finally {
             countingDown = false
         }
+    }
+
+    private fun describe(move: Move, screen: Screen): Pair<String, String>? = when (move) {
+        is Move.Tap, is Move.TapAt -> "Tapped" to (screen.targetOf(move)?.name?.take(60)?.ifEmpty { null } ?: "a spot on screen")
+        is Move.Type -> (if (move.submit) "Sent" else "Typed") to move.text.take(60)
+        is Move.Scroll -> "Scrolled" to move.dir.name.lowercase()
+        is Move.Launch -> "Opened" to move.app
+        is Move.Split -> "Split screen" to move.app
+        Move.Back -> "Went back" to ""
+        Move.Home -> "Went home" to ""
+        else -> null
     }
 
     private fun dependsOnLayout(move: Move) = move is Move.Tap || move is Move.TapAt
