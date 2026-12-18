@@ -56,7 +56,7 @@ object Guard {
         if (screen.pkg == selfPkg) return "SpaceJump doesn't change its own settings"
         if (screen.pkg.contains("settings")) {
             val target = screen.targetOf(move)
-            if (target != null && Words.of(target.name).contains("spacejump")) {
+            if (target != null && target.name.lowercase().filter { it.isLetter() }.contains("spacejump")) {
                 return "SpaceJump doesn't change its own Accessibility access"
             }
         }
