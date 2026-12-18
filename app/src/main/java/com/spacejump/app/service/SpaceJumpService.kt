@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import com.spacejump.app.R
 import com.spacejump.app.agent.Pilot
@@ -26,6 +27,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The accessibility service: it reads and drives the screen, draws the status pill, and while
@@ -41,6 +44,7 @@ class SpaceJumpService : AccessibilityService() {
         private const val CHANNEL = "session"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "com.spacejump.app.STOP_SESSION"
+        private const val IDLE_STOP_MS = 5 * 60_000L
     }
 
     private var scope: CoroutineScope? = null
@@ -48,6 +52,7 @@ class SpaceJumpService : AccessibilityService() {
     private var phone: AccessibilityPhone? = null
     private var speech: SpeechListener? = null
     private var overlay: StatusOverlay? = null
+    private var lastHeardAt = 0L
 
     private val stopReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -109,6 +114,7 @@ class SpaceJumpService : AccessibilityService() {
                 statusOverlay.update(status)
             },
             log = { SessionBus.add(it) },
+            selfPkg = packageName,
         )
         pilot = agent
 
@@ -116,6 +122,7 @@ class SpaceJumpService : AccessibilityService() {
             context = this,
             language = settings.language,
             onPartial = { text ->
+                lastHeardAt = SystemClock.elapsedRealtime()
                 SessionBus.heard.value = text
                 statusOverlay.updateHeard(text)
                 agent.onHeard(text, final = false)
@@ -134,6 +141,18 @@ class SpaceJumpService : AccessibilityService() {
         )
         speech = listener
         listener.start()
+
+        lastHeardAt = SystemClock.elapsedRealtime()
+        sessionScope.launch {
+            while (true) {
+                delay(30_000)
+                if (SystemClock.elapsedRealtime() - lastHeardAt > IDLE_STOP_MS) {
+                    SessionBus.add("No speech for 5 minutes, so the session stopped")
+                    stopSession()
+                    break
+                }
+            }
+        }
 
         SessionBus.running.value = true
         SessionBus.add("Session started with ${main.name}" + (backup?.let { ", backup ${it.name}" } ?: ""))

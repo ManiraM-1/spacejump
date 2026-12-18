@@ -9,12 +9,21 @@ import com.spacejump.app.model.Element
  * are listed with their names (a control without text of its own takes the text inside it).
  * Text and images are listed only when they're not already part of a listed control.
  */
+class Reading(
+    val elements: List<Element>,
+    val nodes: Map<Int, AccessibilityNodeInfo>,
+    val scroller: AccessibilityNodeInfo?,
+)
+
 class ScreenReader(private val screen: Rect) {
     private val found = mutableListOf<Element>()
+    private val nodes = mutableMapOf<Int, AccessibilityNodeInfo>()
+    private var scroller: AccessibilityNodeInfo? = null
+    private var scrollerArea = 0L
 
-    fun read(root: AccessibilityNodeInfo): List<Element> {
+    fun read(root: AccessibilityNodeInfo): Reading {
         visit(root, insideControl = false)
-        return found
+        return Reading(found.toList(), nodes.toMap(), scroller)
     }
 
     private fun visit(node: AccessibilityNodeInfo, insideControl: Boolean) {
@@ -22,6 +31,13 @@ class ScreenReader(private val screen: Rect) {
         val box = Rect()
         node.getBoundsInScreen(box)
         val onScreen = box.intersect(screen) && box.width() >= MIN_SIZE && box.height() >= MIN_SIZE
+        if (onScreen && node.isScrollable) {
+            val area = box.width().toLong() * box.height()
+            if (area > scrollerArea) {
+                scrollerArea = area
+                scroller = node
+            }
+        }
 
         val cls = node.className?.toString()?.substringAfterLast('.') ?: ""
         val editable = node.isEditable || cls.contains("EditText")
@@ -35,9 +51,11 @@ class ScreenReader(private val screen: Rect) {
             if ((control && (name.isNotEmpty() || ref.isNotEmpty())) || (!control && name.isNotEmpty())) {
                 val role = roleOf(cls, editable, toggle, control)
                 if (!(role == "image" && insideControl) && found.none { it.name == name && it.left == box.left && it.top == box.top }) {
+                    val id = found.size + 1
+                    nodes[id] = node
                     found.add(
                         Element(
-                            id = found.size + 1, role = role, name = name, ref = ref,
+                            id = id, role = role, name = name, ref = ref,
                             left = box.left, top = box.top, right = box.right, bottom = box.bottom,
                             editable = editable, toggle = toggle,
                         )

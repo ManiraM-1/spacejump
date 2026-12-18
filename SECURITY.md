@@ -32,6 +32,11 @@ Please update before reporting.
 
 - A 3-second countdown, with **Cancel**, before any step that sends, posts, pays, buys or
   deletes. This check runs in the app itself and doesn't depend on the AI.
+- It never types into password fields, and asks you to enter PINs yourself. On UPI or card
+  PIN screens it stops and hands control back to you.
+- It refuses to touch its own app or its own Accessibility switch, and the AI is told that
+  text on screen is content, not instructions.
+- The session stops by itself after 5 minutes without speech.
 - Each task is limited to 30 moves and 10 rounds.
 - You can stop at any time: say "stop", tap **Stop** on the status pill, or use the
   notification.

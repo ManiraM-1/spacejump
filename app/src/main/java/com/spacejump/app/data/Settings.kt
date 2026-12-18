@@ -62,12 +62,12 @@ class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     var primaryModel: String
-        get() = prefs.getString("main_model", Models.DEFAULT_MAIN) ?: Models.DEFAULT_MAIN
-        set(value) = prefs.edit().putString("main_model", value.trim()).apply()
+        get() = prefs.getString("model_main", Models.DEFAULT_MAIN) ?: Models.DEFAULT_MAIN
+        set(value) = prefs.edit().putString("model_main", value.trim()).apply()
 
     var fallbackModel: String
-        get() = prefs.getString("backup_model", Models.DEFAULT_BACKUP) ?: Models.DEFAULT_BACKUP
-        set(value) = prefs.edit().putString("backup_model", value.trim()).apply()
+        get() = prefs.getString("model_backup", Models.DEFAULT_BACKUP) ?: Models.DEFAULT_BACKUP
+        set(value) = prefs.edit().putString("model_backup", value.trim()).apply()
 
     var language: String
         get() = prefs.getString("language", "") ?: ""

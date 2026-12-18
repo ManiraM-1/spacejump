@@ -40,6 +40,29 @@ object Guard {
 
     private const val LONGEST_BUTTON_NAME = 8
 
+    private val pinScreens = listOf("upi pin", "mpin", "enter pin", "enter your pin", "atm pin", "transaction pin", "card pin")
+        .map { Words.of(it) }
+
+    /** A screen where the user must take over, such as a UPI or card PIN entry. */
+    fun handBack(screen: Screen): String? {
+        val all = screen.elements.flatMap { Words.of(it.name) + listOf("|") }
+        return if (pinScreens.any { Words.containsPhrase(all, it) }) "Enter your PIN yourself. Then tell me what's next." else null
+    }
+
+    /** Moves SpaceJump never makes: changing itself, or turning off its own Accessibility access. */
+    fun forbidden(move: Move, screen: Screen, selfPkg: String): String? {
+        val touches = move is Move.Tap || move is Move.TapAt || move is Move.Type
+        if (!touches) return null
+        if (screen.pkg == selfPkg) return "SpaceJump doesn't change its own settings"
+        if (screen.pkg.contains("settings")) {
+            val target = screen.targetOf(move)
+            if (target != null && Words.of(target.name).contains("spacejump")) {
+                return "SpaceJump doesn't change its own Accessibility access"
+            }
+        }
+        return null
+    }
+
     fun check(move: Move, screen: Screen): String? {
         if (move.markedSensitive) return describe(move, screen)
         return when (move) {

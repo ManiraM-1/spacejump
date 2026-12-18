@@ -30,6 +30,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
     private var lastEventAt = 0L
     private var lastShotAt = 0L
     private var apps: List<Pair<String, String>>? = null
+    private val readings = LinkedHashMap<Long, Reading>()
 
     /** Called by the service for every accessibility event, so [waitQuiet] knows when the screen settles. */
     fun noteEvent() {
@@ -41,17 +42,20 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
     override suspend fun capture(includeImage: Boolean): Screen {
         val size = bounds()
         val root = service.rootInActiveWindow ?: throw PhoneException("Can't read the screen right now")
-        val elements = withContext(Dispatchers.Default) { ScreenReader(size).read(root) }
+        val reading = withContext(Dispatchers.Default) { ScreenReader(size).read(root) }
         val pkg = root.packageName?.toString().orEmpty()
+        val takenAt = SystemClock.elapsedRealtimeNanos()
+        readings[takenAt] = reading
+        while (readings.size > 4) readings.remove(readings.keys.first())
         return Screen(
             widthPx = size.width(),
             heightPx = size.height(),
-            elements = elements,
+            elements = reading.elements,
             appLabel = labelOf(pkg),
             pkg = pkg,
             keyboard = service.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD },
             jpeg = if (includeImage) shot(size) else null,
-            takenAt = SystemClock.elapsedRealtime(),
+            takenAt = takenAt,
         )
     }
 
@@ -69,11 +73,15 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
         when (move) {
             is Move.Tap -> {
                 val e = screen.element(move.id) ?: throw PhoneException("No element ${move.id} on this screen")
-                tap(e.cx.toFloat(), e.cy.toFloat())
+                val node = readings[screen.takenAt]?.nodes?.get(move.id)
+                if (e.editable || node == null || !clickNode(node)) tap(e.cx.toFloat(), e.cy.toFloat())
             }
             is Move.TapAt -> tap(screen.px(move.gx).toFloat(), screen.py(move.gy).toFloat())
-            is Move.Type -> type(move.text, move.submit)
-            is Move.Scroll -> scroll(move.dir)
+            is Move.Type -> type(move.text, move.submit, screen)
+            is Move.Scroll -> {
+                val scroller = readings[screen.takenAt]?.scroller
+                if (!scrollNode(scroller, move.dir)) scroll(move.dir)
+            }
             is Move.Launch -> launch(move.app, beside = false)
             is Move.Split -> split(move.app)
             Move.Back -> global(AccessibilityService.GLOBAL_ACTION_BACK, "Back")
@@ -84,6 +92,26 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
     }
 
     // ---- touch ----
+
+    private suspend fun clickNode(node: AccessibilityNodeInfo): Boolean {
+        if (!node.refresh() || !node.isVisibleToUser || !node.isEnabled) return false
+        val target = generateSequence(node) { it.parent }.take(4).firstOrNull { it.isClickable } ?: return false
+        if (!target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return false
+        delay(60)
+        return true
+    }
+
+    private suspend fun scrollNode(node: AccessibilityNodeInfo?, dir: Dir): Boolean {
+        if (node == null || !node.refresh()) return false
+        val action = when (dir) {
+            Dir.DOWN, Dir.RIGHT -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            Dir.UP, Dir.LEFT -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        }
+        if (dir == Dir.LEFT || dir == Dir.RIGHT) return false
+        if (!node.performAction(action)) return false
+        delay(150)
+        return true
+    }
 
     private suspend fun tap(x: Float, y: Float) {
         stroke(Path().apply { moveTo(x, y) }, 50)
@@ -128,9 +156,10 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
 
     // ---- text ----
 
-    private suspend fun type(text: String, submit: Boolean) {
-        val field = service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            ?: throw PhoneException("No text field is selected")
+    private suspend fun type(text: String, submit: Boolean, screen: Screen) {
+        val field = service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: focusOnlyField(screen)
+            ?: throw PhoneException("No text field is selected: tap one first")
+        if (field.isPassword) throw PhoneException("SpaceJump never types passwords. Please type it yourself")
         val current = if (field.isShowingHintText || field.isPassword) "" else field.text?.toString().orEmpty()
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, current + text)
@@ -142,6 +171,18 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
         if (submit && !field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) {
             throw PhoneException("Typed, but this keyboard has no action key to press")
         }
+    }
+
+    private suspend fun focusOnlyField(screen: Screen): AccessibilityNodeInfo? {
+        val reading = readings[screen.takenAt] ?: return null
+        val fields = screen.elements.filter { it.editable }
+        if (fields.size != 1) return null
+        val node = reading.nodes[fields[0].id] ?: return null
+        if (!node.refresh()) return null
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        delay(250)
+        return service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: node
     }
 
     // ---- apps ----

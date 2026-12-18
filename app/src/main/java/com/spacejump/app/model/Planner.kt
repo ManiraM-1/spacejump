@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -28,14 +29,18 @@ object Models {
     const val DEEPSEEK_FLASH = "deepseek/deepseek-v4.1-flash-1214"
     const val CLAUDE_OPUS = "anthropic/claude-opus-5.5"
 
-    const val DEFAULT_MAIN = GEMINI_FLASH
+    const val DEFAULT_MAIN = DEEPSEEK_FLASH
     const val DEFAULT_BACKUP = GPT_TERRA
 
-    val choices = listOf(GEMINI_FLASH, GPT_TERRA, DEEPSEEK_FLASH, CLAUDE_OPUS)
+    val choices = listOf(DEEPSEEK_FLASH, GPT_TERRA, GEMINI_FLASH, CLAUDE_OPUS)
 }
 
 class OpenRouterPlanner(private val modelId: String, private val apiKey: String) : Planner {
     override val name: String = modelId.substringAfter('/')
+
+    private var sendsImages = true
+
+    private class Retryable(message: String) : Exception(message)
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -43,8 +48,22 @@ class OpenRouterPlanner(private val modelId: String, private val apiKey: String)
         .build()
 
     override suspend fun plan(request: PlanRequest, onMove: suspend (Move) -> Unit) {
+        var produced = false
+        val counting: suspend (Move) -> Unit = { produced = true; onMove(it) }
+        for (n in 1..3) {
+            try {
+                attempt(request, counting)
+                return
+            } catch (e: Retryable) {
+                if (produced || n == 3) throw PlannerException(e.message ?: "$name failed")
+                delay(400L * n)
+            }
+        }
+    }
+
+    private suspend fun attempt(request: PlanRequest, onMove: suspend (Move) -> Unit) {
         val content = JSONArray().put(JSONObject().put("type", "text").put("text", Brief.user(request)))
-        request.screen.jpeg?.let {
+        request.screen.jpeg?.takeIf { sendsImages }?.let {
             val url = "data:image/jpeg;base64," + Base64.encodeToString(it, Base64.NO_WRAP)
             content.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", url)))
         }
@@ -76,7 +95,14 @@ class OpenRouterPlanner(private val modelId: String, private val apiKey: String)
             withContext(Dispatchers.IO) {
                 call.execute().use { response ->
                     if (!response.isSuccessful) {
-                        throw PlannerException("$name: HTTP ${response.code} ${reason(response.body?.string())}".trim())
+                        val why = reason(response.body?.string())
+                        val code = response.code
+                        if (sendsImages && (code == 400 || code == 404) && why.contains("image", ignoreCase = true)) {
+                            sendsImages = false
+                            throw Retryable("$name: doesn't accept screenshots, retrying with text only")
+                        }
+                        if (code == 408 || code == 429 || code >= 500) throw Retryable("$name: HTTP $code $why".trim())
+                        throw PlannerException("$name: HTTP $code $why".trim())
                     }
                     val source = response.body?.source() ?: throw PlannerException("$name: empty response")
                     while (true) {
@@ -101,8 +127,10 @@ class OpenRouterPlanner(private val modelId: String, private val apiKey: String)
             throw e
         } catch (e: PlannerException) {
             throw e
+        } catch (e: Retryable) {
+            throw e
         } catch (e: IOException) {
-            throw PlannerException("$name: ${e.message ?: "network error"}")
+            throw Retryable("$name: ${e.message ?: "network error"}")
         } finally {
             cancelHook?.dispose()
         }

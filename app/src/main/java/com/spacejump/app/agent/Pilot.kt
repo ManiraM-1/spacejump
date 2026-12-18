@@ -31,6 +31,7 @@ class Pilot(
     private val scope: CoroutineScope,
     private val onStatus: (AgentStatus) -> Unit,
     private val log: (String) -> Unit,
+    private val selfPkg: String,
 ) {
     companion object {
         const val MAX_ROUNDS = 10
@@ -58,6 +59,8 @@ class Pilot(
     private enum class RoundEnd { FINISHED, LOOK_AGAIN, WAIT_FOR_SPEECH }
 
     private class Budget { var moves = 0 }
+
+    private class HandBack(message: String) : Exception(message)
 
     private var mission: Mission? = null
     private var live: Mission? = null
@@ -224,6 +227,9 @@ class Pilot(
             show(AgentStatus(Phase.DONE, "Done", result))
         } catch (e: CancellationException) {
             throw e
+        } catch (e: HandBack) {
+            log("Your turn: ${e.message}")
+            show(AgentStatus(Phase.DONE, "Your turn", e.message ?: ""))
         } catch (e: Halt) {
             fail(e.title, e.message ?: "")
         } catch (e: PlannerException) {
@@ -259,6 +265,7 @@ class Pilot(
             }
             phone.waitQuiet()
             val screen = phone.capture(includeImage = true)
+            Guard.handBack(screen)?.let { throw HandBack(it) }
             val speaking = !m.final
             val askedWith = m.hearing
             rounds++
@@ -328,6 +335,11 @@ class Pilot(
     }
 
     private suspend fun carryOut(move: Move, m: Mission, screen: Screen, budget: Budget): Boolean {
+        Guard.forbidden(move, screen, selfPkg)?.let {
+            remember(m, move, "refused: $it")
+            log("Refused: $it")
+            return false
+        }
         Guard.check(move, screen)?.let { countdown(it) }
         if (budget.moves >= MAX_MOVES) throw Halt("Gave up", "Stopped after $MAX_MOVES moves")
         budget.moves++

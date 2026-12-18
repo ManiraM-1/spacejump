@@ -137,7 +137,7 @@ The defaults work out of the box:
 
 | | Model | Why |
 |---|---|---|
-| Main | `google/gemini-3.5-flash` | Fast, and strong at reading screens |
+| Main | `deepseek/deepseek-v4.1-flash-1214` | Very fast, so it reacts while you're still talking |
 | Backup | `openai/gpt-6.1-terra` | Used automatically if the main model fails |
 
 You can type any other [OpenRouter model](https://openrouter.ai/models) ID that accepts
@@ -256,6 +256,12 @@ Each task is limited to 30 moves and 10 rounds, so it can't run away.
 - **Risky steps get a 3-second countdown.** Before anything that sends, posts, pays, buys or
   deletes, the pill counts down with a **Cancel** button. SpaceJump checks for these words
   itself, so it doesn't rely on the AI remembering to ask.
+- **It never types passwords, PINs or card numbers.** On a UPI or card PIN screen it stops
+  and hands over to you.
+- **It can't switch itself off or change its own settings,** so an instruction it reads on a
+  web page or in a message can't disable it. Text on screen is treated as content, never as a
+  command.
+- **It stops listening by itself** after 5 minutes without speech.
 - **You can always stop it:** say "stop", tap **Stop** on the pill, or use **Stop** in the
   notification.
 - **What leaves your phone:** while a session is running, each step sends a screenshot and the
