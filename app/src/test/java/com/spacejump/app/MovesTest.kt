@@ -18,6 +18,7 @@ class MovesTest {
         assertEquals(Move.Launch("YouTube"), MoveCodec.decode("""{"do":"launch","app":"YouTube"}"""))
         assertEquals(Move.Split("YouTube"), MoveCodec.decode("""{"do":"split","app":"YouTube"}"""))
         assertEquals(Move.Back, MoveCodec.decode("""{"do":"back"}"""))
+        assertEquals(Move.Recents, MoveCodec.decode("""{"do":"recents"}"""))
         assertEquals(Move.Finish("ok"), MoveCodec.decode("""{"do":"finish","note":"ok"}"""))
     }
 
@@ -30,7 +31,7 @@ class MovesTest {
     @Test fun encodeThenDecodeGivesTheSameMove() {
         val moves = listOf(
             Move.Tap(3, sensitive = true), Move.TapAt(10, 20), Move.Type("a\"b", submit = true),
-            Move.Scroll(Dir.LEFT), Move.Launch("Maps"), Move.Split("Chrome"), Move.Home,
+            Move.Scroll(Dir.LEFT), Move.Launch("Maps"), Move.Split("Chrome"), Move.Home, Move.Recents,
             Move.Pause(500), Move.Reply("82%"), Move.Finish("done"),
         )
         for (m in moves) assertEquals(m, MoveCodec.decode(MoveCodec.encode(m)))

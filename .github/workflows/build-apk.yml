@@ -2,7 +2,6 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
     paths-ignore:
       - "**.md"
       - "docs/**"
@@ -57,8 +56,9 @@ jobs:
           name: SpaceJump-${{ github.run_number }}
           path: SpaceJump-${{ github.run_number }}.apk
 
+      # Every branch is tested and built; only main publishes a release.
       - name: Publish release
-        if: env.SIGNING_KEYSTORE_PATH != ''
+        if: env.SIGNING_KEYSTORE_PATH != '' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}

@@ -11,6 +11,7 @@ data class Element(
     val bottom: Int,
     val editable: Boolean,
     val toggle: Boolean,
+    val pkg: String = "",
 ) {
     val cx: Int get() = (left + right) / 2
     val cy: Int get() = (top + bottom) / 2
@@ -28,6 +29,7 @@ class Screen(
     val keyboard: Boolean,
     val jpeg: ByteArray?,
     val takenAt: Long,
+    val pkgs: List<String> = listOf(pkg),
 ) {
     val fingerprint: Int = (listOf(pkg) + elements.map { "${it.role}:${it.left},${it.top},${it.right},${it.bottom}" }).hashCode()
 

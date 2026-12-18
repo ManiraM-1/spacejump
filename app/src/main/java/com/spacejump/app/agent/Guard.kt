@@ -53,9 +53,9 @@ object Guard {
     fun forbidden(move: Move, screen: Screen, selfPkg: String): String? {
         val touches = move is Move.Tap || move is Move.TapAt || move is Move.Type
         if (!touches) return null
-        if (screen.pkg == selfPkg) return "SpaceJump doesn't change its own settings"
-        if (screen.pkg.contains("settings")) {
-            val target = screen.targetOf(move)
+        val target = screen.targetOf(move)
+        if (screen.pkg == selfPkg || target?.pkg == selfPkg) return "SpaceJump doesn't change its own settings"
+        if (screen.pkg.contains("settings") || target?.pkg?.contains("settings") == true) {
             if (target != null && target.name.lowercase().filter { it.isLetter() }.contains("spacejump")) {
                 return "SpaceJump doesn't change its own Accessibility access"
             }
@@ -81,14 +81,14 @@ object Guard {
             group.any { Words.containsPhrase(nameWords, it) || Words.containsPhrase(refWords, it) }
         }
         if (hit) return "Tap \u201C${target.name.ifEmpty { target.ref }.take(40)}\u201D"
-        if (screen.pkg in moneyApps && moneyAppConfirm.any { Words.containsPhrase(nameWords, it) }) {
+        if ((screen.pkg in moneyApps || target.pkg in moneyApps) && moneyAppConfirm.any { Words.containsPhrase(nameWords, it) }) {
             return "Tap \u201C${target.name.take(40)}\u201D in ${screen.appLabel.substringBefore(" (")}"
         }
         return null
     }
 
     private fun sendsOnSubmit(screen: Screen): Boolean {
-        if (screen.pkg in chatApps) return true
+        if (screen.pkg in chatApps || screen.pkgs.any { it in chatApps }) return true
         return screen.elements.any { e ->
             val w = Words.of(e.name) + Words.of(e.ref)
             outgoing.any { Words.containsPhrase(w, it) } || money.any { Words.containsPhrase(w, it) }

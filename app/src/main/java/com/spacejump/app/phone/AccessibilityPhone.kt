@@ -41,22 +41,72 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
 
     override suspend fun capture(includeImage: Boolean): Screen {
         val size = bounds()
-        val root = service.rootInActiveWindow ?: throw PhoneException("Can't read the screen right now")
-        val reading = withContext(Dispatchers.Default) { ScreenReader(size).read(root) }
-        val pkg = root.packageName?.toString().orEmpty()
+        val (roots, active) = roots(size)
+        val reading = withContext(Dispatchers.Default) { ScreenReader(size).read(roots) }
+        val pkgs = roots.map { it.packageName?.toString().orEmpty() }.filter { it.isNotEmpty() }.distinct()
+        val pkg = active.ifEmpty { pkgs.firstOrNull().orEmpty() }
         val takenAt = SystemClock.elapsedRealtimeNanos()
         readings[takenAt] = reading
         while (readings.size > 4) readings.remove(readings.keys.first())
+        val label = if (pkgs.size > 1) pkgs.joinToString(" and ") { labelOf(it) } + ", split screen" else labelOf(pkg)
         return Screen(
             widthPx = size.width(),
             heightPx = size.height(),
             elements = reading.elements,
-            appLabel = labelOf(pkg),
+            appLabel = label,
             pkg = pkg,
             keyboard = service.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD },
             jpeg = if (includeImage) shot(size) else null,
             takenAt = takenAt,
+            pkgs = pkgs.ifEmpty { listOf(pkg) },
         )
+    }
+
+    /**
+     * The windows to read: both apps when the screen is split, otherwise the active one. Right
+     * after an app opens, Android can briefly report no active window, so this retries for a
+     * moment and falls back to the largest app window instead of failing.
+     */
+    private suspend fun roots(size: Rect): Pair<List<AccessibilityNodeInfo>, String> {
+        repeat(ROOT_TRIES) {
+            val apps = appWindows()
+            val active = service.rootInActiveWindow
+            val activePkg = active?.packageName?.toString().orEmpty()
+            val panes = SplitState.panes(apps.map { it.first }, size.width(), size.height())
+            if (panes.size >= 2) {
+                val roots = panes.mapNotNull { pane -> apps.firstOrNull { it.first == pane }?.second }
+                if (roots.size >= 2) return roots to activePkg
+            }
+            if (active != null) return listOf(active) to activePkg
+            apps.maxByOrNull { it.first.area }?.let { return listOf(it.second) to it.first.pkg }
+            delay(ROOT_RETRY_MS)
+        }
+        throw PhoneException("Can't read the screen right now")
+    }
+
+    private fun appWindows(): List<Pair<Win, AccessibilityNodeInfo>> = service.windows.mapNotNull { w ->
+        if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) return@mapNotNull null
+        val root = w.root ?: return@mapNotNull null
+        val r = Rect()
+        w.getBoundsInScreen(r)
+        Win(Win.Kind.APP, root.packageName?.toString().orEmpty(), r.left, r.top, r.right, r.bottom) to root
+    }
+
+    private fun windowsNow(): List<Win> = service.windows.map { w ->
+        val r = Rect()
+        w.getBoundsInScreen(r)
+        val kind = when (w.type) {
+            AccessibilityWindowInfo.TYPE_APPLICATION -> Win.Kind.APP
+            AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER -> Win.Kind.DIVIDER
+            else -> Win.Kind.OTHER
+        }
+        val pkg = if (kind == Win.Kind.APP) w.root?.packageName?.toString().orEmpty() else ""
+        Win(kind, pkg, r.left, r.top, r.right, r.bottom)
+    }
+
+    private fun splitNow(): Boolean {
+        val b = bounds()
+        return SplitState.isSplit(windowsNow(), b.width(), b.height())
     }
 
     override suspend fun fingerprint(): Int = capture(includeImage = false).fingerprint
@@ -86,6 +136,10 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
             is Move.Split -> split(move.app)
             Move.Back -> global(AccessibilityService.GLOBAL_ACTION_BACK, "Back")
             Move.Home -> global(AccessibilityService.GLOBAL_ACTION_HOME, "Home")
+            Move.Recents -> {
+                global(AccessibilityService.GLOBAL_ACTION_RECENTS, "Recent apps")
+                delay(350)
+            }
             is Move.Pause, is Move.Reply, is Move.Finish -> Unit
         }
         noteEvent()
@@ -218,31 +272,66 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
         return ranked.minWithOrNull(compareBy({ it.first }, { it.second }))?.third
     }
 
-    private suspend fun launch(name: String, beside: Boolean) {
-        val pkg = find(name) ?: run { apps = null; find(name) } ?: throw PhoneException("\"$name\" isn't installed")
+    private fun resolve(name: String): String =
+        find(name) ?: run { apps = null; find(name) } ?: throw PhoneException("\"$name\" isn't installed")
+
+    private fun startApp(pkg: String, name: String, beside: Boolean) {
         val intent = service.packageManager.getLaunchIntentForPackage(pkg)
             ?: throw PhoneException("\"$name\" can't be opened")
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (beside) intent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        if (beside) intent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
         else intent.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         service.startActivity(intent)
-        val until = SystemClock.elapsedRealtime() + 4000
-        while (SystemClock.elapsedRealtime() < until) {
-            delay(120)
-            val front = service.windows.any { w -> w.root?.packageName?.toString() == pkg }
-            if (front) {
-                delay(300)
-                return
-            }
-        }
     }
 
-    private suspend fun split(name: String) {
-        if (!service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)) {
-            throw PhoneException("This screen can't be split")
+    private suspend fun waitFor(ms: Long, test: () -> Boolean): Boolean {
+        val until = SystemClock.elapsedRealtime() + ms
+        while (SystemClock.elapsedRealtime() < until) {
+            if (test()) return true
+            delay(100)
         }
-        delay(900)
-        launch(name, beside = true)
+        return test()
+    }
+
+    private suspend fun launch(name: String, beside: Boolean) {
+        val pkg = resolve(name)
+        startApp(pkg, name, beside)
+        if (waitFor(4000) { SplitState.shows(windowsNow(), pkg) }) delay(200)
+    }
+
+    private fun frontPackage(): String = service.rootInActiveWindow?.packageName?.toString().orEmpty()
+
+    /**
+     * Puts [name] beside the app in front. Phones differ, so this tries in order:
+     * 1. Already split: open the app in the other half.
+     * 2. Android's split screen shortcut, then wait until the screen really splits.
+     * 3. Open the app with the "launch beside" flag: on Android 12L and newer this splits a
+     *    full-screen app by itself on many phones.
+     * Each step is checked against the windows on screen, so success is never assumed.
+     */
+    private suspend fun split(name: String) {
+        val pkg = resolve(name)
+        val front = frontPackage()
+        if (splitNow()) {
+            startApp(pkg, name, beside = true)
+            if (!waitFor(3000) { SplitState.shows(windowsNow(), pkg) }) throw PhoneException("\"$name\" didn't open in the other half")
+            delay(200)
+            return
+        }
+        if (front == pkg) throw PhoneException("\"$name\" is the app in front. Open the other app first, then split with \"$name\"")
+
+        val toggled = service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN) &&
+            waitFor(2000) { splitNow() }
+        if (toggled) delay(250)
+        startApp(pkg, name, beside = true)
+        if (waitFor(3000) { splitNow() && SplitState.shows(windowsNow(), pkg) }) {
+            delay(200)
+            return
+        }
+        throw PhoneException(
+            if (frontPackage() == pkg) "\"$name\" opened full screen: this phone didn't split by itself. Try recents and the app card's split option"
+            else "This phone didn't split the screen. Try recents and the app card's split option"
+        )
     }
 
     private fun labelOf(pkg: String): String {
@@ -306,10 +395,14 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
     }
 
     companion object {
-        const val IMAGE_WIDTH = 768
-        const val JPEG_QUALITY = 72
+        const val IMAGE_WIDTH = 720
+        const val JPEG_QUALITY = 62
         const val SHOT_GAP_MS = 350L
-        const val QUIET_GAP_MS = 280L
-        const val QUIET_MAX_MS = 1800L
+        /** The screen counts as settled after this long with no accessibility events... */
+        const val QUIET_GAP_MS = 200L
+        /** ...or after this long at most, because video and animations never stop sending events. */
+        const val QUIET_MAX_MS = 900L
+        const val ROOT_TRIES = 15
+        const val ROOT_RETRY_MS = 100L
     }
 }

@@ -11,6 +11,7 @@ sealed interface Move {
     data class Split(val app: String) : Move
     data object Back : Move
     data object Home : Move
+    data object Recents : Move
     data class Pause(val ms: Long) : Move
     data class Reply(val text: String) : Move
     data class Finish(val note: String) : Move
@@ -32,6 +33,7 @@ sealed interface Move {
             is Split -> "Splitting screen with $app"
             Back -> "Going back"
             Home -> "Going home"
+            Recents -> "Opening recent apps"
             is Pause -> "Waiting"
             is Reply -> "Answer"
             is Finish -> "Done"

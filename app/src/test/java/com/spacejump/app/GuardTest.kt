@@ -47,4 +47,15 @@ class GuardTest {
         assertNotNull(Guard.forbidden(Move.Tap(1), screen("com.android.settings", el(1, "SpaceJump")), "com.spacejump.app"))
         assertNull(Guard.forbidden(Move.Back, screen("com.spacejump.app", el(1, "Save key")), "com.spacejump.app"))
     }
+
+    @Test fun splitScreenKeepsTheChecksOfBothApps() {
+        val chatHalf = Element(1, "field", "Message", "", 0, 1200, 1000, 1300, editable = true, toggle = false, pkg = "com.whatsapp")
+        val split = Screen(1000, 2000, listOf(chatHalf), "Split", "com.google.android.youtube", keyboard = true,
+            jpeg = null, takenAt = 1L, pkgs = listOf("com.google.android.youtube", "com.whatsapp"))
+        assertNotNull(Guard.check(Move.Type("hi", submit = true), split))
+        val selfHalf = Element(1, "button", "Save key", "", 0, 1200, 1000, 1300, editable = false, toggle = false, pkg = "com.spacejump.app")
+        val withSelf = Screen(1000, 2000, listOf(selfHalf), "Split", "com.google.android.youtube", keyboard = false,
+            jpeg = null, takenAt = 1L, pkgs = listOf("com.google.android.youtube", "com.spacejump.app"))
+        assertNotNull(Guard.forbidden(Move.Tap(1), withSelf, "com.spacejump.app"))
+    }
 }

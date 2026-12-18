@@ -73,6 +73,7 @@ class OpenRouterPlanner(private val modelId: String, private val apiKey: String)
             .put("max_tokens", 1500)
             .put("temperature", 0)
             .put("provider", JSONObject().put("sort", "latency"))
+            .put("reasoning", JSONObject().put("effort", "low").put("exclude", true))
             .put(
                 "messages", JSONArray()
                     .put(JSONObject().put("role", "system").put("content", Brief.system))

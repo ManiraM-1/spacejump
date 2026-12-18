@@ -1,7 +1,7 @@
 package com.spacejump.app.agent
 
 enum class QuickCommand {
-    STOP, HOME, BACK, SCROLL_DOWN, SCROLL_UP;
+    STOP, HOME, BACK, SCROLL_DOWN, SCROLL_UP, CLOSE_ALL;
 
     companion object {
         private val fillers = setOf("please", "hey", "ok", "okay", "now", "just", "um", "uh", "spacejump")
@@ -11,6 +11,10 @@ enum class QuickCommand {
             BACK to setOf("back", "go back"),
             SCROLL_DOWN to setOf("scroll down", "scroll", "down"),
             SCROLL_UP to setOf("scroll up", "up"),
+            CLOSE_ALL to setOf(
+                "close everything", "close all", "close all apps", "close all the apps", "close the apps",
+                "clear everything", "clear all", "clear all apps", "clear all the apps", "close all windows",
+            ),
         )
 
         fun match(utterance: String): QuickCommand? {

@@ -21,8 +21,16 @@ class ScreenReader(private val screen: Rect) {
     private var scroller: AccessibilityNodeInfo? = null
     private var scrollerArea = 0L
 
-    fun read(root: AccessibilityNodeInfo): Reading {
-        visit(root, insideControl = false)
+    private var pkg = ""
+
+    fun read(root: AccessibilityNodeInfo): Reading = read(listOf(root))
+
+    /** Reads several windows into one list, as when two apps share the screen. */
+    fun read(roots: List<AccessibilityNodeInfo>): Reading {
+        for (root in roots) {
+            pkg = root.packageName?.toString().orEmpty()
+            visit(root, insideControl = false)
+        }
         return Reading(found.toList(), nodes.toMap(), scroller)
     }
 
@@ -57,7 +65,7 @@ class ScreenReader(private val screen: Rect) {
                         Element(
                             id = id, role = role, name = name, ref = ref,
                             left = box.left, top = box.top, right = box.right, bottom = box.bottom,
-                            editable = editable, toggle = toggle,
+                            editable = editable, toggle = toggle, pkg = pkg,
                         )
                     )
                     listedHere = control

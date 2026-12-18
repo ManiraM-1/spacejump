@@ -173,9 +173,12 @@ such as `en-IN` or `te-IN`.
 | "home", "go home" | Goes to the home screen |
 | "back", "go back" | Presses Back |
 | "scroll down", "scroll up" | Scrolls the current screen |
+| "close everything", "close all apps" | Opens recent apps and taps its Clear all button (after the countdown), then goes home |
+| "what are you doing?", "did you book it?" | Answers from what it has done so far, without opening any app |
 
 **It listens while you talk.** Safe steps, like opening the app you named, start after about
-three words. Typing, sending and answers wait until you finish the sentence.
+three words. Typing, sending and answers wait until you finish the sentence. If you pause
+on a word like "the" or "open", it waits 2 seconds for the rest before acting.
 
 **You can correct it.** Speak again while it's working, or within 5 seconds after it finishes,
 and it adjusts: *"open Maps"* … *"no, Chrome"*.
