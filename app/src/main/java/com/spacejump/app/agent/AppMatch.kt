@@ -15,6 +15,18 @@ object AppMatch {
         data object None : Result
     }
 
+    /** Other names people use for common apps, by package, because their labels differ by phone. */
+    private val aliases = mapOf(
+        "com.google.android.apps.nbu.paisa.user" to setOf("googlepay", "gpay", "gpe", "tez"),
+        "com.android.vending" to setOf("playstore", "googleplay", "googleplaystore", "play"),
+        "com.google.android.apps.maps" to setOf("googlemaps", "googlemap", "maps", "map"),
+        "com.whatsapp" to setOf("whatsapp", "watsapp", "whatsup"),
+        "com.phonepe.app" to setOf("phonepe", "phonepay"),
+        "net.one97.paytm" to setOf("paytm", "paytym"),
+        "com.google.android.youtube" to setOf("youtube", "yt"),
+        "com.google.android.dialer" to setOf("phone", "dialer", "phoneapp"),
+    )
+
     /** Words people add after an app's name that aren't part of it. */
     private val trailing = setOf("app", "apps", "application", "map", "please", "bro", "now")
 
@@ -54,6 +66,7 @@ object AppMatch {
 
     private fun exact(want: String, apps: List<App>): Result? {
         if (want.isEmpty()) return null
+        apps.firstOrNull { aliases[it.pkg]?.contains(want) == true }?.let { return Result.Found(it) }
         val ranked = apps.mapNotNull { app ->
             val have = squash(app.label)
             val score = when {

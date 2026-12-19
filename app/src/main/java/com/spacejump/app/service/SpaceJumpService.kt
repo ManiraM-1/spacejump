@@ -110,7 +110,7 @@ class SpaceJumpService : AccessibilityService() {
         overlay = statusOverlay
         statusOverlay.show()
 
-        val voice = Speaker(this, settings.language, onSpeaking = { on -> speech?.muted = on })
+        val voice = Speaker(this, settings.language, onSpeaking = { text -> speech?.speaking = text })
         speaker = voice
 
         val hands = AccessibilityPhone(this)
@@ -153,6 +153,10 @@ class SpaceJumpService : AccessibilityService() {
             },
             onNote = { note -> SessionBus.add(note) },
             choose = { guesses -> Hearing.pick(guesses, knownApps) },
+            onBargeIn = {
+                voice.quiet()
+                SessionBus.add("You spoke over me, so I stopped talking")
+            },
             onVoice = {
                 // While a video or music plays, its own sound would pause the work: wait for words instead.
                 val audio = getSystemService(AudioManager::class.java)
@@ -162,7 +166,7 @@ class SpaceJumpService : AccessibilityService() {
         speech = listener
         listener.start()
         sessionScope.launch {
-            knownApps = hands.appNames().map { AppMatch.App(it, it) }
+            knownApps = hands.installedApps()
             listener.bias = Hearing.biasing(knownApps)
         }
 

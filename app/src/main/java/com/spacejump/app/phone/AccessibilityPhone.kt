@@ -259,6 +259,8 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
 
     override suspend fun appNames(): List<String> = installed().map { it.first }
 
+    override suspend fun installedApps(): List<AppMatch.App> = installed().map { AppMatch.App(it.first, it.second) }
+
     private fun match(name: String): AppMatch.Result =
         AppMatch.find(name, installed().map { AppMatch.App(it.first, it.second) })
 
@@ -319,6 +321,31 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
         }
         global(AccessibilityService.GLOBAL_ACTION_HOME, "Home")
         noteEvent()
+    }
+
+    override suspend fun dismissRecentCards(selfPkg: String, max: Int): Int {
+        val b = bounds()
+        var closed = 0
+        repeat(max) {
+            val before = capture(includeImage = false)
+            val p = Path().apply {
+                moveTo(b.width() / 2f, b.height() * 0.5f)
+                lineTo(b.width() / 2f, b.height() * 0.06f)
+            }
+            try {
+                stroke(p, 200)
+            } catch (e: PhoneException) {
+                return closed
+            }
+            delay(450)
+            val after = capture(includeImage = false)
+            // The same screen after a swipe: nothing was left to close, or the swipe isn't how this phone does it.
+            if (after.contentPrint == before.contentPrint) return closed
+            closed++
+            // An empty recents screen closes itself and shows the home screen.
+            if (after.pkg != before.pkg) return closed
+        }
+        return closed
     }
 
     private fun homePackage(): String = try {

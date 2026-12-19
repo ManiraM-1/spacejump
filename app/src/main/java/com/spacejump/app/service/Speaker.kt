@@ -16,13 +16,15 @@ import java.util.Locale
 class Speaker(
     context: Context,
     private val language: String,
-    private val onSpeaking: (Boolean) -> Unit,
+    /** What is being said now, or null once it has finished. */
+    private val onSpeaking: (String?) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var ready = false
     private var pending: String? = null
     private var count = 0
     private var active = 0
+    private var current = ""
 
     private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
         main.post {
@@ -40,7 +42,10 @@ class Speaker(
     init {
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
-                main.post { if (active++ == 0) onSpeaking(true) }
+                main.post {
+                    active++
+                    onSpeaking(current)
+                }
             }
 
             override fun onDone(utteranceId: String?) = finished()
@@ -56,7 +61,7 @@ class Speaker(
         main.post {
             if (active > 0 && --active == 0) {
                 // The microphone can still catch the end of the sound for a moment.
-                main.postDelayed({ if (active == 0) onSpeaking(false) }, ECHO_TAIL_MS)
+                main.postDelayed({ if (active == 0) onSpeaking(null) }, ECHO_TAIL_MS)
             }
         }
     }
@@ -69,6 +74,7 @@ class Speaker(
             pending = clean
             return
         }
+        current = clean
         tts.speak(clean, TextToSpeech.QUEUE_FLUSH, Bundle(), "sj-${count++}")
     }
 
@@ -80,7 +86,7 @@ class Speaker(
         main.removeCallbacksAndMessages(null)
         tts.stop()
         tts.shutdown()
-        onSpeaking(false)
+        onSpeaking(null)
     }
 
     private companion object {

@@ -12,7 +12,8 @@ import android.speech.SpeechRecognizer
 /**
  * Listens continuously with Android's own speech recognizer. Each sentence arrives as a stream
  * of partial transcripts, then one final transcript; listening then starts again by itself.
- * While SpaceJump itself is speaking, what the microphone hears is ignored ([muted]).
+ * While SpaceJump itself is speaking ([speaking]), words that are only its own voice are
+ * ignored; anything else means the user is talking over it, and [onBargeIn] stops the voice.
  * Must be created and used on the main thread.
  */
 class SpeechListener(
@@ -27,6 +28,8 @@ class SpeechListener(
     private val onNote: (String) -> Unit = {},
     /** Picks the best of the recognizer's guesses for a finished sentence. */
     private val choose: (List<String>) -> String = { it.firstOrNull().orEmpty() },
+    /** The user started talking while SpaceJump was speaking. */
+    private val onBargeIn: () -> Unit = {},
 ) {
     /** App names and command words the recognizer is asked to expect (Android 13 and newer). */
     var bias: List<String> = emptyList()
@@ -36,12 +39,17 @@ class SpeechListener(
         const val RESTART_MS = 50L
     }
 
-    /** True while SpaceJump is talking: its own voice must not count as the user's. */
-    var muted = false
-        set(value) {
-            field = value
-            if (value) heardInSentence = false
-        }
+    /** What SpaceJump is saying right now, or null when it is quiet. */
+    var speaking: String? = null
+
+    /** Ignores SpaceJump's own voice. Other words while it speaks stop the voice, and are heard. */
+    private fun ownVoice(text: String): Boolean {
+        val now = speaking ?: return false
+        if (com.spacejump.app.agent.Echo.isEcho(text, now)) return true
+        speaking = null
+        onBargeIn()
+        return false
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
@@ -105,7 +113,7 @@ class SpeechListener(
     }
 
     private fun voice() {
-        if (muted) return
+        if (speaking != null) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastVoiceAt < VOICE_EVERY_MS) return
         lastVoiceAt = now
@@ -126,7 +134,7 @@ class SpeechListener(
 
         override fun onPartialResults(partialResults: Bundle?) {
             val text = firstResult(partialResults)
-            if (text.isNotBlank() && !muted) {
+            if (text.isNotBlank() && !ownVoice(text)) {
                 heardInSentence = true
                 onPartial(text)
             }
@@ -135,8 +143,9 @@ class SpeechListener(
         override fun onResults(results: Bundle?) {
             val guesses = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
             val text = if (guesses.size > 1) choose(guesses) else firstResult(results)
-            if (!muted && guesses.isNotEmpty() && text != guesses[0].trim()) onNote("Heard \u201C${guesses[0]}\u201D, took it as \u201C$text\u201D")
-            if (muted) {
+            val echo = text.isNotBlank() && ownVoice(text)
+            if (!echo && guesses.isNotEmpty() && text != guesses[0].trim()) onNote("Heard \u201C${guesses[0]}\u201D, took it as \u201C$text\u201D")
+            if (echo) {
                 if (text.isNotBlank()) onNote("Ignored while speaking: $text")
             } else if (text.isNotBlank() || heardInSentence) {
                 onFinal(text)
@@ -146,7 +155,7 @@ class SpeechListener(
         }
 
         override fun onError(error: Int) {
-            if (heardInSentence && !muted) onFinal("")
+            if (heardInSentence && speaking == null) onFinal("")
             heardInSentence = false
             if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                 onNote("Speech recognizer error $error, listening again")

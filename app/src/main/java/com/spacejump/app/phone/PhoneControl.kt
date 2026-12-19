@@ -1,5 +1,6 @@
 package com.spacejump.app.phone
 
+import com.spacejump.app.agent.AppMatch
 import com.spacejump.app.model.Move
 import com.spacejump.app.model.Screen
 import kotlinx.coroutines.delay
@@ -18,10 +19,19 @@ interface PhoneControl {
     /** The names of the apps that can be opened. */
     suspend fun appNames(): List<String> = emptyList()
 
+    /** The apps that can be opened, with their packages. */
+    suspend fun installedApps(): List<AppMatch.App> = appNames().map { AppMatch.App(it, it) }
+
     /** Closes the app in front (through the recent apps screen) and goes home. */
     suspend fun closeFrontApp(selfPkg: String) {
         perform(Move.Home, capture(includeImage = false))
     }
+
+    /**
+     * On the recent apps screen, swipes the app cards away one by one, at most [max], and
+     * returns how many went. Phones without such a screen return 0.
+     */
+    suspend fun dismissRecentCards(selfPkg: String, max: Int): Int = 0
 
     /** Waits until the screen differs from [from], for at most [ms]. True when it changed. */
     suspend fun waitChange(from: Int, ms: Long): Boolean {

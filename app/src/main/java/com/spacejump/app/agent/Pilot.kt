@@ -68,6 +68,12 @@ class Pilot(
         const val EARLIER_MAX = 4
         /** Coming back to the exact same screen this many times means it's going round in circles. */
         const val MAX_VISITS = 3
+        /** At most this many recent app cards are swiped away by "close everything". */
+        const val MAX_CARDS = 12
+        /** A reply that says nearly the same as the last one, this soon, isn't spoken again. */
+        const val REPEAT_QUIET_MS = 20_000L
+        /** Rounds in a row on a screen that shows the assistant almost nothing before handing back. */
+        const val MAX_HIDDEN_ROUNDS = 2
         /** After typing with submit, how long to wait for the results before looking again. */
         const val SUBMIT_WAIT_MS = 2000L
         /** With fewer named elements than this, the model gets a screenshot too. */
@@ -145,12 +151,25 @@ class Pilot(
     var talking = true
         private set
     private var lastSaid = ""
+    private var lastSaidAt = 0L
 
     private fun say(text: String) {
         val t = text.trim()
-        if (!talking || t.isEmpty() || t == lastSaid) return
+        if (!talking || t.isEmpty()) return
+        // The same message again a few seconds later is noise: say it once.
+        if (t == lastSaid || (Echo.sameMessage(t, lastSaid) && now() - lastSaidAt < REPEAT_QUIET_MS)) return
         lastSaid = t
+        lastSaidAt = now()
         speak(t)
+    }
+
+    /** The last instant command and how it went, for "did you…?" right after it. */
+    private var quickResult: String? = null
+    private var quickAt = 0L
+
+    private fun quickDone(result: String) {
+        quickResult = result
+        quickAt = now()
     }
 
     init {
@@ -310,7 +329,9 @@ class Pilot(
     /** "What are you doing?" or "did you book it?": answered from what was done, without the model. */
     private fun answerStatus(heard: String) {
         heardLine(heard)
-        val text = StatusQuestion.answer(report(), heard)
+        val missionAt = mission?.endedAt ?: if (running != null) now() else 0L
+        val quick = quickResult?.takeIf { quickAt >= missionAt }
+        val text = quick ?: StatusQuestion.answer(report(), heard)
         say(text)
         log("Answer: $text")
         onStep("Answered", text)
@@ -526,10 +547,16 @@ class Pilot(
                 phone.waitQuiet()
             } else {
                 log("No Clear all button on the recent apps screen. It showed: ${RecentsScreen.describe(recents)}")
-                say("I couldn't find the clear all button, so I went home.")
+                // Some phones have no button that the screen reader can see: swipe the cards away one by one.
+                countdown("Close all recent apps")
+                val closed = phone.dismissRecentCards(selfPkg, MAX_CARDS)
+                log("Swiped away $closed app cards")
+                if (closed > 0) result = "Closed $closed apps"
             }
             phone.perform(Move.Home, phone.capture(includeImage = false))
-            say(if (result == "Closed all apps") "Closed all apps." else "Done.")
+            val line = if (result.startsWith("Closed")) "$result." else "I couldn't close the apps on this phone, so I only went home."
+            say(line)
+            quickDone(if (result.startsWith("Closed")) "Yes. $line" else "No. $line")
             log("Done: $result")
             onStep("Done", result)
             show(AgentStatus(Phase.DONE, "Done", result))
@@ -548,6 +575,7 @@ class Pilot(
         try {
             phone.closeFrontApp(selfPkg)
             say("Closed.")
+            quickDone("Yes, I closed the app.")
             log("Done: Closed the app")
             onStep("Done", "Closed the app")
             show(AgentStatus(Phase.DONE, "Done", "Closed the app"))
@@ -640,6 +668,7 @@ class Pilot(
         var lastHistory = m.history.size
         /** For each exact screen, what was done the earlier times the mission was on it. */
         val fromHere = mutableMapOf<Int, MutableList<String>>()
+        var hidden = 0
         while (true) {
             if (rounds >= MAX_ROUNDS) throw Halt("Gave up", "No result after $MAX_ROUNDS tries")
             if (!m.final && earlyRounds >= MAX_EARLY_ROUNDS) {
@@ -655,10 +684,16 @@ class Pilot(
                 if (screen.contentPrint == lastPrint) {
                     markNothingChanged(m, lastHistory)
                     stuck++
-                    if (stuck >= MAX_STUCK_ROUNDS) throw Halt("Gave up", "The screen didn't change after $MAX_STUCK_ROUNDS tries")
+                    if (stuck >= MAX_STUCK_ROUNDS) {
+                        throw HandBack("The screen isn't changing, so I stopped. Carry on yourself, or tell me what to try.")
+                    }
                 } else {
                     stuck = 0
                 }
+            }
+            hidden = if (screen.namedCount < 2) hidden + 1 else 0
+            if (hidden >= MAX_HIDDEN_ROUNDS && !speaking) {
+                throw HandBack("This screen is hidden from me, so please carry on yourself. Tell me when you're done.")
             }
             val before = if (speaking) null else fromHere[screen.contentPrint]
             if (before != null && before.size >= MAX_VISITS - 1) {
@@ -679,7 +714,8 @@ class Pilot(
             log(timing.line(now()))
             if (!speaking) {
                 val did = m.history.drop(historyAt).filter { acts(it.first) }.joinToString(", ") { MoveCodec.encode(it.first) }
-                fromHere.getOrPut(screen.contentPrint) { mutableListOf() }.add(did.ifEmpty { "nothing" })
+                // A round that only waited or answered isn't a circle: the stuck check covers those.
+                if (did.isNotEmpty()) fromHere.getOrPut(screen.contentPrint) { mutableListOf() }.add(did)
             }
             when (end) {
                 RoundEnd.FINISHED -> return
@@ -699,7 +735,7 @@ class Pilot(
             is FastPath.Ask.Open -> ask.app
             is FastPath.Ask.Search -> ask.app
         }
-        val apps = appList ?: phone.appNames().map { AppMatch.App(it, it) }.also { appList = it }
+        val apps = appList ?: phone.installedApps().also { appList = it }
         if (apps.isNotEmpty() && AppMatch.find(name, apps) !is AppMatch.Result.Found) {
             log("Quick path: \u201C$name\u201D isn't an app on this phone, asking the model")
             return false
@@ -753,12 +789,12 @@ class Pilot(
     /** The whole app list, only when the user asks about the apps on the phone. */
     private suspend fun allAppsIfAsked(m: Mission): List<String> {
         if (Words.of(m.goal()).none { it in appWords }) return emptyList()
-        val list = appList ?: phone.appNames().map { AppMatch.App(it, it) }.also { appList = it }
+        val list = appList ?: phone.installedApps().also { appList = it }
         return list.map { it.label }.sorted().take(150)
     }
 
     private suspend fun appsFor(m: Mission): List<String> {
-        val list = appList ?: phone.appNames().map { AppMatch.App(it, it) }.also { appList = it }
+        val list = appList ?: phone.installedApps().also { appList = it }
         return AppMatch.nearest(m.goal(), list, MAX_APPS_SHOWN).map { it.label }
     }
 
@@ -891,6 +927,12 @@ class Pilot(
             onStep("Refused", it)
             return false
         }
+        val lastAct = m.history.lastOrNull { acts(it.first) }
+        if (move is Move.Launch && lastAct?.first == move && lastAct.second.startsWith("ok")) {
+            remember(m, move, "skipped: it was opened just now. Look at the screen it shows")
+            log("Skipped: ${move.app} was opened just now")
+            return true
+        }
         if (m.history.count { it.first == move && it.second.contains(NOTHING_CHANGED) } >= 2) {
             val why = "this did nothing twice. Try another way or ask the user"
             remember(m, move, "refused: $why")
@@ -943,7 +985,8 @@ class Pilot(
 
     private suspend fun countdown(what: String) {
         countingDown = true
-        say("$what. Say stop to cancel.")
+        // No command words in it: the user saying "stop" over it must not look like an echo.
+        say("$what in a few seconds.")
         try {
             // Speaking takes a moment, so the countdown gets a second more while talking, never less.
             val seconds = if (talking) COUNTDOWN_SECONDS + 1 else COUNTDOWN_SECONDS

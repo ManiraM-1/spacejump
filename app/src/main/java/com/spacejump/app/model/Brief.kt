@@ -49,6 +49,8 @@ How to work:
 23. Typing replaces whatever is already in the field, so type the whole text you want there.
 24. To call or message someone, open the app, search for the name, open their chat or contact, then tap the call or send button. Calls and sends get a countdown, so the user can still say stop.
 25. INSTALLED APPS, when given, is every app on the phone: use it to answer questions about the user's apps without scrolling.
+26. Paying someone: if the app is locked, reply that the user needs to unlock it and finish. Once it is open, keep going screen by screen: search for the person, open them, tap the amount field, type the amount, then tap the pay button with "sensitive":true. The user enters any PIN; you never do. Don't pause in a payment app unless something is visibly loading.
+27. If an app was just opened and you see its screen, don't open it again: work with what's there.
 
 """.trim()
 

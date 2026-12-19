@@ -15,6 +15,14 @@ Every push builds and tests an APK. Releases are published by hand from `main`, 
   which uses the same account. The log says when the backup model answers.
 - More names for the recent apps screen's Clear all button, and the log lists what that screen
   showed when none matched.
+- You can talk over it: words that aren't its own voice stop the voice and are heard.
+- "Close everything" swipes the app cards away one by one when the phone has no Clear all
+  button the screen reader can see, after the same countdown.
+- "Did you…?" right after an instant command is answered about that command.
+- The same reply isn't spoken twice, and an app that was just opened isn't opened again.
+- A screen that hides its content, or one that stops changing, is handed back to you with a
+  short spoken note, instead of waiting until it gives up. Payments still stop at your PIN.
+- Common apps are also found by their other names, such as "Google Pay" for GPay.
 
 ## Talks back, and stops going round in circles · December 2026
 
