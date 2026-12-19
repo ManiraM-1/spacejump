@@ -76,6 +76,8 @@ class TeluguTest {
         assertEquals(FastPath.Ask.Open("యూట్యూబ్"), FastPath.parse("ఓపెన్ యూట్యూబ్"))
         assertEquals(FastPath.Ask.Search("యూట్యూబ్", "తెలుగు పాటలు"), FastPath.parse("యూట్యూబ్ లో తెలుగు పాటలు సెర్చ్ చెయ్యి"))
         assertEquals(FastPath.Ask.Search("YouTube", "telugu songs"), FastPath.parse("YouTube lo telugu songs play cheyyi"))
+        assertEquals(FastPath.Ask.Open("WhatsApp"), FastPath.parse("WhatsApp teruvu"))
+        assertEquals(FastPath.Ask.Search("YouTube", "Telugu songs"), FastPath.parse("YouTube lo Telugu songs search cheyyi"))
     }
 
     @Test fun longerTeluguAsksGoToTheModel() {
@@ -93,6 +95,10 @@ class TeluguTest {
         assertEquals(QuickCommand.SCROLL_DOWN, QuickCommand.match("స్క్రోల్ డౌన్"))
         assertEquals(QuickCommand.HOME, QuickCommand.match("హోమ్"))
         assertEquals(QuickCommand.WAIT, QuickCommand.match("aagu bro"))
+        assertEquals(QuickCommand.STOP, QuickCommand.match("aapu"))
+        assertEquals(QuickCommand.NO, QuickCommand.match("vaddu"))
+        assertEquals(QuickCommand.BACK, QuickCommand.match("venakki"))
+        assertEquals(QuickCommand.SCROLL_DOWN, QuickCommand.match("కిందికి"))
         assertEquals(QuickCommand.SCROLL_UP, QuickCommand.match("scroll up"))
         assertNull(QuickCommand.match("యూట్యూబ్ లో పాటలు పెట్టు"))
         assertNull(QuickCommand.match("tell me a joke"))

@@ -143,8 +143,8 @@ The defaults work out of the box:
 You can type any other [OpenRouter model](https://openrouter.ai/models) ID that accepts
 images. Tap **Save models** afterwards.
 
-**Speech language** is optional. Leave it empty to use your phone's language, or enter a code
-such as `en-IN` or `te-IN`.
+**Speech language** starts on **Auto: English and Telugu**, which hears either language or
+the two mixed. Pick English or Telugu instead if you only speak one, or if Auto mishears you.
 
 ---
 
@@ -193,6 +193,12 @@ open straight away. Search works this way in YouTube, Play Store, Maps, Chrome a
 **App names don't have to be exact.** If speech hears a name slightly wrong, it still finds the
 closest app on your phone. When two apps fit, it asks which one you mean instead of guessing.
 
+**Telugu works too.** Say "YouTube open cheyyi", "WhatsApp teruvu" or "YouTube lo Telugu
+songs search cheyyi" and it opens the app straight away, even when speech writes the app's name
+in Telugu letters. The instant commands also work in Telugu: "aagu" (wait), "aapu" (stop),
+"vaddu" (no), "venakki" (back). It answers in the language you spoke. Telugu answers need a
+Telugu voice on your phone. Without one, it says so once and answers in English.
+
 **It listens while you talk.** Safe steps, like opening the app you named, start after about
 three words. Typing, sending and answers wait until you finish the sentence. If you pause
 on a word like "the" or "open", it waits 2 seconds for the rest before acting.
@@ -231,6 +237,8 @@ was heard, what the AI replied, and any error.
 | **Model Error** with "HTTP 404" or "no endpoints" | That model ID isn't available. Pick another, or reset to the defaults. |
 | It doesn't hear me | Check the microphone permission. Some phones also need the **Google** app installed and up to date, because it provides speech recognition. |
 | It beeps each time it starts listening | That's Android's speech recognizer. Some phones let you turn the sound off in the Google app's voice settings. |
+| Auto doesn't understand my English | Auto listens as Telugu, which also writes English words. On Android 14 and newer it also asks the phone to switch to English by itself, but not every phone does. If it keeps mishearing your English, pick **English (India)** in Settings. |
+| It answers in English when I speak Telugu | Your phone has no Telugu voice. Open **Settings**, search for **text to speech**, open the engine's settings, and install Telugu. |
 | It doesn't hear me without internet | SpaceJump then uses the phone's offline speech recognizer, which needs your language downloaded. Open **Settings**, search for **offline speech recognition** (on some phones it is under **Google → Voice**), and download your language. |
 | It stops listening after a while | Turn off battery optimisation: **Settings → Apps → SpaceJump → Battery → Unrestricted**. |
 | A banking or payment app shows black | Those apps block screen reading on purpose. SpaceJump can't operate them. |

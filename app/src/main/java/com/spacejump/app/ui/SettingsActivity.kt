@@ -8,6 +8,10 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -194,9 +198,21 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
+    /** A picker line, with an optional smaller grey note under it. */
+    private fun choice(name: String, note: String?, color: Int): CharSequence {
+        if (note == null) return name
+        val b = SpannableStringBuilder(name).append('\n')
+        val start = b.length
+        b.append(note)
+        b.setSpan(RelativeSizeSpan(0.85f), start, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        b.setSpan(ForegroundColorSpan(color), start, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return b
+    }
+
     private fun pickLanguage() {
         val codes = Names.languages.keys.toList()
-        val labels = Names.languages.values.toTypedArray()
+        val secondary = ContextCompat.getColor(this, R.color.text_secondary)
+        val labels: Array<CharSequence> = Names.languages.map { (code, name) -> choice(name, Names.languageNotes[code], secondary) }.toTypedArray()
         MaterialAlertDialogBuilder(this)
             .setTitle("Speech language")
             .setSingleChoiceItems(labels, codes.indexOf(settings.language).coerceAtLeast(0)) { dialog, which ->

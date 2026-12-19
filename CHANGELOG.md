@@ -3,6 +3,18 @@
 Every push builds and tests an APK. Releases are published by hand from `main`, on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Telugu · December 2026
+
+- New Speech language choice, **Auto: English and Telugu**, now the default. It hears either
+  language or both mixed. On Android 14 and newer it also asks the phone to switch between them.
+- App names spoken in Telugu letters ("యూట్యూబ్") are matched to the real app.
+- Telugu word order opens and searches apps without the AI: "YouTube open cheyyi",
+  "YouTube lo paatalu search cheyyi".
+- Instant commands in Telugu: aagu, aapu, vaddu, venakki, kindiki, paiki and more.
+- Answers come back in the language you spoke, using the phone's Telugu voice. Without one it
+  says so once and answers in English.
+- Offline listening tries the Telugu speech pack first, then English.
+
 ## Hears you better · December 2026
 
 - Asks the speech recognizer for up to five guesses per sentence and takes the one that is a
