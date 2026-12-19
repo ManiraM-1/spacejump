@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import com.spacejump.app.R
@@ -45,6 +46,8 @@ class SpaceJumpService : AccessibilityService() {
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "com.spacejump.app.STOP_SESSION"
         private const val IDLE_STOP_MS = 5 * 60_000L
+        /** The banner warns this long before the idle stop. */
+        private const val IDLE_WARN_MS = 30_000L
     }
 
     private var scope: CoroutineScope? = null
@@ -105,9 +108,10 @@ class SpaceJumpService : AccessibilityService() {
 
         val hands = AccessibilityPhone(this)
         phone = hands
+        val planner = BackedUpPlanner(main, backup)
         val agent = Pilot(
             phone = hands,
-            planner = BackedUpPlanner(main, backup),
+            planner = planner,
             scope = sessionScope,
             onStatus = { status ->
                 SessionBus.status.value = status
@@ -139,19 +143,40 @@ class SpaceJumpService : AccessibilityService() {
                 SessionBus.add(problem)
                 statusOverlay.update(AgentStatus(com.spacejump.app.agent.Phase.ERROR, "Speech", problem))
             },
+            onVoice = {
+                // While a video or music plays, its own sound would pause the work: wait for words instead.
+                val audio = getSystemService(AudioManager::class.java)
+                if (audio?.isMusicActive != true) agent.onVoice()
+            },
         )
         speech = listener
         listener.start()
 
         SessionBus.timeline.value = emptyList()
         lastHeardAt = SystemClock.elapsedRealtime()
+        sessionScope.launch { planner.warm() }
         sessionScope.launch {
+            var warned = false
             while (true) {
-                delay(30_000)
-                if (SystemClock.elapsedRealtime() - lastHeardAt > IDLE_STOP_MS) {
+                delay(5_000)
+                // Time spent on a task doesn't count as quiet time.
+                if (agent.busy) lastHeardAt = SystemClock.elapsedRealtime()
+                val quiet = SystemClock.elapsedRealtime() - lastHeardAt
+                if (quiet > IDLE_STOP_MS) {
                     SessionBus.add("No speech for 5 minutes, so the session stopped")
                     stopSession()
                     break
+                }
+                if (quiet > IDLE_STOP_MS - IDLE_WARN_MS) {
+                    if (!warned) {
+                        warned = true
+                        statusOverlay.update(
+                            AgentStatus(com.spacejump.app.agent.Phase.LISTENING, "Still listening?", "I'll stop in 30 seconds if I hear nothing")
+                        )
+                    }
+                } else if (warned) {
+                    warned = false
+                    statusOverlay.update(SessionBus.status.value)
                 }
             }
         }

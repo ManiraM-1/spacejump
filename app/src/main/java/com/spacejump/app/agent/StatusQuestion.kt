@@ -7,6 +7,10 @@ data class MissionReport(
     val lastStep: String?,
     val result: String?,
     val problem: String?,
+    /** The last text it typed or searched for, if any. */
+    val typed: String? = null,
+    /** The last app it opened, if any. */
+    val opened: String? = null,
 )
 
 /**
@@ -21,24 +25,64 @@ object StatusQuestion {
         "where are you", "how is it going", "how s it going", "status", "any update",
     ).map { Words.of(it) }
 
-    private val notAboutStatus = setOf("able", "can", "could", "help", "please")
+    private val notAboutStatus = setOf("able", "help")
 
-    private const val MAX_WORDS = 6
+    /** Polite openings that don't change the question: "could you please tell me what you did". */
+    private val polite = listOf(
+        "could you please tell me", "can you please tell me", "would you please tell me", "could you tell me",
+        "can you tell me", "would you tell me", "please tell me", "tell me", "hey", "bro", "so", "ok", "okay", "and",
+    ).map { Words.of(it) }.sortedByDescending { it.size }
+
+    private val searchWords = setOf("search", "searched", "type", "typed", "write", "wrote", "enter", "entered", "look", "looked")
+    private val openWords = setOf("open", "opened", "launch", "launched")
+
+    private const val MAX_WORDS = 10
+
+    fun withoutPoliteness(words: List<String>): List<String> {
+        var w = words
+        var changed = true
+        while (changed && w.isNotEmpty()) {
+            changed = false
+            for (p in polite) {
+                if (p.size <= w.size && w.subList(0, p.size) == p) {
+                    w = w.drop(p.size)
+                    changed = true
+                    break
+                }
+            }
+        }
+        while (w.isNotEmpty() && (w.last() == "bro" || w.last() == "please")) w = w.dropLast(1)
+        return w
+    }
 
     fun matches(utterance: String): Boolean {
-        val words = Words.of(utterance)
+        val words = withoutPoliteness(Words.of(utterance))
         if (words.isEmpty() || words.size > MAX_WORDS) return false
         if (words.any { it in notAboutStatus }) return false
         return openers.any { it.size <= words.size && words.subList(0, it.size) == it }
     }
 
-    fun answer(report: MissionReport?): String {
+    /** A question about SpaceJump's own work, even a long one: it needs an answer, never a move. */
+    fun aboutTheAssistant(utterance: String): Boolean {
+        val words = withoutPoliteness(Words.of(utterance))
+        if (words.size < 2 || words.first() !in Utterance.questionStarts) return false
+        return words.take(4).contains("you") && words.none { it in notAboutStatus }
+    }
+
+    fun answer(report: MissionReport?, question: String = ""): String {
         if (report == null) return "I haven't done anything yet. Tell me what you'd like."
-        val goal = report.goal.lineSequence().lastOrNull { it.isNotBlank() }.orEmpty().trim().take(80)
+        val asked = Words.of(question)
+        if (!report.running) {
+            if (asked.any { it in searchWords } && report.typed != null) return "I searched for \u201C${report.typed}\u201D."
+            if (asked.any { it in openWords } && report.opened != null) return "I opened ${report.opened}."
+        }
+        val goal = report.goal.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().take(80)
+        val result = report.result?.takeIf { it.isNotBlank() }?.let { Replies.clean(it) }
         return when {
-            report.running -> "I'm still working on \u201C$goal\u201D" + (report.lastStep?.let { ". Last step: $it" } ?: "") + "."
-            report.problem != null -> "No. I couldn't finish \u201C$goal\u201D: ${report.problem}"
-            else -> "I finished \u201C$goal\u201D" + (report.result?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ".")
+            report.running -> "I'm still working on it" + (report.lastStep?.let { ". Last step: $it" } ?: "") + "."
+            report.problem != null -> "No, I couldn't finish \u201C$goal\u201D: ${report.problem}"
+            result != null -> result
+            else -> "I finished \u201C$goal\u201D."
         }
     }
 }

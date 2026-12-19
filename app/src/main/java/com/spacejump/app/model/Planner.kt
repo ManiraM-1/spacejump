@@ -21,6 +21,9 @@ class PlannerException(message: String) : Exception(message)
 interface Planner {
     val name: String
     suspend fun plan(request: PlanRequest, onMove: suspend (Move) -> Unit)
+
+    /** Opens the connection ahead of the first request, so that request doesn't wait for it. */
+    suspend fun warm() {}
 }
 
 object Models {
@@ -70,7 +73,7 @@ class OpenRouterPlanner(private val modelId: String, private val apiKey: String)
         val body = JSONObject()
             .put("model", modelId)
             .put("stream", true)
-            .put("max_tokens", 1500)
+            .put("max_tokens", 400)
             .put("temperature", 0)
             .put("provider", JSONObject().put("sort", "latency"))
             .put("reasoning", JSONObject().put("effort", "low").put("exclude", true))
@@ -137,6 +140,18 @@ class OpenRouterPlanner(private val modelId: String, private val apiKey: String)
         }
     }
 
+    override suspend fun warm() {
+        try {
+            withContext(Dispatchers.IO) {
+                http.newCall(Request.Builder().url("https://openrouter.ai/api/v1/models").head().build()).execute().close()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Only a head start: the first real request connects anyway.
+        }
+    }
+
     private fun reason(body: String?): String {
         if (body.isNullOrBlank()) return ""
         return try {
@@ -150,6 +165,8 @@ class OpenRouterPlanner(private val modelId: String, private val apiKey: String)
 /** Uses [main]; if it fails before producing any move, asks [backup] instead. */
 class BackedUpPlanner(private val main: Planner, private val backup: Planner?) : Planner {
     override val name: String get() = main.name
+
+    override suspend fun warm() = main.warm()
 
     override suspend fun plan(request: PlanRequest, onMove: suspend (Move) -> Unit) {
         var produced = false

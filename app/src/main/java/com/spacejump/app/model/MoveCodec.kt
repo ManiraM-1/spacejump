@@ -28,6 +28,11 @@ object MoveCodec {
                 else -> null
             }
             "launch", "open" -> o.optString("app").trim().takeIf { it.isNotEmpty() }?.let { Move.Launch(it) }
+            "search" -> {
+                val app = o.optString("app").trim()
+                val q = o.optString("text").ifEmpty { o.optString("query") }.trim()
+                if (app.isEmpty() || q.isEmpty()) null else Move.Search(app, q)
+            }
             "split" -> o.optString("app").trim().takeIf { it.isNotEmpty() }?.let { Move.Split(it) }
             "back" -> Move.Back
             "home" -> Move.Home
@@ -50,6 +55,7 @@ object MoveCodec {
             }
             is Move.Scroll -> o.put("do", "scroll").put("dir", move.dir.name.lowercase())
             is Move.Launch -> o.put("do", "launch").put("app", move.app)
+            is Move.Search -> o.put("do", "search").put("app", move.app).put("text", move.query)
             is Move.Split -> o.put("do", "split").put("app", move.app)
             Move.Back -> o.put("do", "back")
             Move.Home -> o.put("do", "home")

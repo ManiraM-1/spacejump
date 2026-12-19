@@ -3,6 +3,7 @@ package com.spacejump.app.phone
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Path
@@ -13,6 +14,7 @@ import android.view.Display
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.spacejump.app.agent.AppMatch
 import com.spacejump.app.model.Dir
 import com.spacejump.app.model.Move
 import com.spacejump.app.model.Screen
@@ -111,6 +113,8 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
 
     override suspend fun fingerprint(): Int = capture(includeImage = false).fingerprint
 
+    override suspend fun screenshot(): ByteArray? = shot(bounds())
+
     override suspend fun waitQuiet() {
         val start = SystemClock.elapsedRealtime()
         while (SystemClock.elapsedRealtime() - start < QUIET_MAX_MS) {
@@ -133,6 +137,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
                 if (!scrollNode(scroller, move.dir)) scroll(move.dir)
             }
             is Move.Launch -> launch(move.app, beside = false)
+            is Move.Search -> search(move.app, move.query)
             is Move.Split -> split(move.app)
             Move.Back -> global(AccessibilityService.GLOBAL_ACTION_BACK, "Back")
             Move.Home -> global(AccessibilityService.GLOBAL_ACTION_HOME, "Home")
@@ -251,29 +256,76 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
         return list
     }
 
-    private fun squash(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+    override suspend fun appNames(): List<String> = installed().map { it.first }
 
-    private fun find(name: String): String? {
-        val want = squash(name)
-        if (want.isEmpty()) return null
-        val list = installed()
-        val ranked = list.mapNotNull { (label, pkg) ->
-            val have = squash(label)
-            val score = when {
-                have == want -> 0
-                have.startsWith(want) -> 1
-                want.startsWith(have) && have.length >= 3 -> 2
-                have.contains(want) -> 3
-                pkg.lowercase().contains(want) -> 4
-                else -> null
-            }
-            score?.let { Triple(it, label.length, pkg) }
+    private fun match(name: String): AppMatch.Result =
+        AppMatch.find(name, installed().map { AppMatch.App(it.first, it.second) })
+
+    /** The package for an app name the user said, allowing for speech getting it slightly wrong. */
+    private fun resolve(name: String): String {
+        var result = match(name)
+        if (result == AppMatch.Result.None) {
+            apps = null
+            result = match(name)
         }
-        return ranked.minWithOrNull(compareBy({ it.first }, { it.second }))?.third
+        return when (result) {
+            is AppMatch.Result.Found -> result.app.pkg
+            is AppMatch.Result.Unsure -> throw PhoneException(
+                "\"$name\" could be " + result.choices.joinToString(" or ") { it.label } + ". Ask the user which one"
+            )
+            AppMatch.Result.None -> throw PhoneException("No app called \"$name\" is installed. Ask the user which app they mean")
+        }
     }
 
-    private fun resolve(name: String): String =
-        find(name) ?: run { apps = null; find(name) } ?: throw PhoneException("\"$name\" isn't installed")
+    /** Opens an app straight on its search results, for apps whose search can be opened by a link. */
+    private suspend fun search(name: String, query: String) {
+        val pkg = resolve(name)
+        val q = Uri.encode(query)
+        val link = when (pkg) {
+            "com.google.android.youtube" -> "https://www.youtube.com/results?search_query=$q"
+            "com.android.vending" -> "market://search?q=$q"
+            "com.google.android.apps.maps" -> "geo:0,0?q=$q"
+            "com.android.chrome" -> "https://www.google.com/search?q=$q"
+            "com.spotify.music" -> "spotify:search:$q"
+            else -> throw PhoneException("This app can't open search results directly: open it and use its search box")
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            service.startActivity(intent)
+        } catch (e: Exception) {
+            throw PhoneException("This app didn't open its search: open it and use its search box")
+        }
+        if (waitFor(4000) { SplitState.shows(windowsNow(), pkg) }) delay(600)
+    }
+
+    override suspend fun closeFrontApp(selfPkg: String) {
+        val front = frontPackage()
+        val launcher = homePackage()
+        if (front.isNotEmpty() && front != selfPkg && front != launcher) {
+            global(AccessibilityService.GLOBAL_ACTION_RECENTS, "Recent apps")
+            delay(600)
+            val b = bounds()
+            val p = Path().apply {
+                moveTo(b.width() / 2f, b.height() * 0.5f)
+                lineTo(b.width() / 2f, b.height() * 0.08f)
+            }
+            try {
+                stroke(p, 220)
+            } catch (e: PhoneException) {
+                // The swipe didn't land: going home still gets the app out of the way.
+            }
+            delay(350)
+        }
+        global(AccessibilityService.GLOBAL_ACTION_HOME, "Home")
+        noteEvent()
+    }
+
+    private fun homePackage(): String = try {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        service.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName.orEmpty()
+    } catch (e: Exception) {
+        ""
+    }
 
     private fun startApp(pkg: String, name: String, beside: Boolean) {
         val intent = service.packageManager.getLaunchIntentForPackage(pkg)

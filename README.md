@@ -174,14 +174,26 @@ such as `en-IN` or `te-IN`.
 | "back", "go back" | Presses Back |
 | "scroll down", "scroll up" | Scrolls the current screen |
 | "close everything", "close all apps" | Opens recent apps and taps its Clear all button (after the countdown), then goes home |
-| "what are you doing?", "did you book it?" | Answers from what it has done so far, without opening any app |
+| "close it", "close this app" | Closes the app in front from the recent apps screen, then goes home |
+| "wait", "hold on" | Pauses the current task and keeps listening |
+| "go on", "carry on" | Carries on after "wait" |
+| "no", "not that" | Stops what it's doing; your next sentence says what to do instead |
+| "what are you doing?", "what did you search for?" | Answers from what it has done so far, without opening any app |
+
+**Plain requests skip the AI.** "Open YouTube", or "open YouTube and search for lo-fi music",
+open straight away. Search works this way in YouTube, Play Store, Maps, Chrome and Spotify.
+
+**App names don't have to be exact.** If speech hears a name slightly wrong, it still finds the
+closest app on your phone. When two apps fit, it asks which one you mean instead of guessing.
 
 **It listens while you talk.** Safe steps, like opening the app you named, start after about
 three words. Typing, sending and answers wait until you finish the sentence. If you pause
 on a word like "the" or "open", it waits 2 seconds for the rest before acting.
 
-**You can correct it.** Speak again while it's working, or within 5 seconds after it finishes,
-and it adjusts: *"open Maps"* … *"no, Chrome"*.
+**You can interrupt it.** The moment it hears your voice while it's working, it stops before
+the next tap and listens. If it was only noise, it carries on after a second and a half. Your
+new sentence corrects the task: *"open Maps"* … *"not Maps, Chrome"*. You can also correct it
+within 5 seconds after it finishes, or within 30 seconds after you say "no".
 
 ---
 

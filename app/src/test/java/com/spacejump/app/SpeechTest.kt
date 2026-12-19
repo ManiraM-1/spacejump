@@ -32,17 +32,19 @@ class SpeechTest {
         assertTrue(StatusQuestion.matches("is it done"))
         assertFalse(StatusQuestion.matches("are you able to open settings"))
         assertFalse(StatusQuestion.matches("open YouTube"))
-        assertFalse(StatusQuestion.matches("did you know that the weather in Chennai is hot today"))
+        assertFalse(StatusQuestion.matches("did you know that the weather in the city is hot today"))
     }
 
     @Test fun statusAnswersComeFromWhatHappened() {
         assertEquals("I haven't done anything yet. Tell me what you'd like.", StatusQuestion.answer(null))
-        val failed = MissionReport("go and book a taxi for me to Chennai", false, "Opened Uber", null, "Can't read the screen right now")
-        assertEquals("No. I couldn't finish \u201Cgo and book a taxi for me to Chennai\u201D: Can't read the screen right now", StatusQuestion.answer(failed))
+        val failed = MissionReport("book a taxi to the station", false, "Opened the taxi app", null, "Can't read the screen right now")
+        assertEquals("No, I couldn't finish \u201Cbook a taxi to the station\u201D: Can't read the screen right now", StatusQuestion.answer(failed))
         val busy = MissionReport("open YouTube", true, "Opened YouTube", null, null)
-        assertEquals("I'm still working on \u201Copen YouTube\u201D. Last step: Opened YouTube.", StatusQuestion.answer(busy))
+        assertEquals("I'm still working on it. Last step: Opened YouTube.", StatusQuestion.answer(busy))
         val done = MissionReport("check what is 120 + 60", false, null, "180", null)
-        assertEquals("I finished \u201Ccheck what is 120 + 60\u201D: 180", StatusQuestion.answer(done))
+        assertEquals("180", StatusQuestion.answer(done))
+        val plain = MissionReport("open YouTube", false, null, null, null)
+        assertEquals("I finished \u201Copen YouTube\u201D.", StatusQuestion.answer(plain))
     }
 
     @Test fun closeEverythingIsAQuickCommand() {

@@ -33,7 +33,17 @@ class Screen(
 ) {
     val fingerprint: Int = (listOf(pkg) + elements.map { "${it.role}:${it.left},${it.top},${it.right},${it.bottom}" }).hashCode()
 
+    /** Like [fingerprint], but also changes when text on screen changes, such as a typed word or a result. */
+    val contentPrint: Int = (listOf(pkg) + elements.map { "${it.role}:${it.name.take(60)}:${it.left},${it.top},${it.right},${it.bottom}" }).hashCode()
+
     fun element(id: Int): Element? = elements.firstOrNull { it.id == id }
+
+    /** The same reading with a screenshot added. */
+    fun withImage(image: ByteArray?): Screen =
+        Screen(widthPx, heightPx, elements, appLabel, pkg, keyboard, image, takenAt, pkgs)
+
+    /** How many elements have a name or label the model can read. */
+    val namedCount: Int get() = elements.count { it.name.isNotBlank() || it.ref.isNotBlank() }
 
     fun elementAt(x: Int, y: Int): Element? = elements.filter { it.contains(x, y) }.minByOrNull { it.area }
 
@@ -58,4 +68,10 @@ data class PlanRequest(
     val speaking: Boolean,
     val history: List<Pair<Move, String>>,
     val screen: Screen,
+    /** Installed apps whose names are closest to the goal's words. */
+    val apps: List<String> = emptyList(),
+    /** Short summaries of tasks finished a little earlier in this session, oldest first. */
+    val earlier: List<String> = emptyList(),
+    /** The user asked about SpaceJump's own work: the answer needs no moves. */
+    val askOnly: Boolean = false,
 )

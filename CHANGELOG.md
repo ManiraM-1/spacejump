@@ -3,6 +3,26 @@
 Every push to `main` builds a new APK, published on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Listens when interrupted, and faster · December 2026
+
+- Stops before the next tap as soon as it hears your voice, and plans again from what you
+  said. "Wait" pauses, "go on" carries on, "no" stops the current steps.
+- Your newest sentence is marked for the AI as a correction of what came before.
+- App names that speech gets slightly wrong still find the right app. When two apps fit, it
+  asks which one instead of opening a different app.
+- A tap that changes nothing is not repeated more than twice, and a task stops after three
+  rounds where the screen doesn't change.
+- Remembers the last three tasks for three minutes, so "close it" or "I asked you to…" make sense.
+- Questions like "could you tell me what you searched for?" are answered without any moves.
+- "Open X" and "open X and search for Y" run without the AI. Fewer AI rounds after typing,
+  screenshots only when the screen's text isn't enough, shorter AI answers, and the connection
+  to the AI is opened when the session starts.
+- On Android 13 and newer it tries one long listening session, so words between sentences
+  aren't lost.
+- "Close it" closes the app in front. Replies are one short line without dashes.
+- Time spent on a task no longer counts toward the 5-minute idle stop, and the pill warns 30
+  seconds before it.
+
 ## Fixes from the first phone test · December 2026
 
 - Calculator sums finish in one go: when the screen changes between key taps, each key is

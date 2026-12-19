@@ -8,6 +8,8 @@ sealed interface Move {
     data class Type(val text: String, val submit: Boolean = false, val sensitive: Boolean = false) : Move
     data class Scroll(val dir: Dir) : Move
     data class Launch(val app: String) : Move
+    /** Open an app straight on its search results, for apps that support a search link. */
+    data class Search(val app: String, val query: String) : Move
     data class Split(val app: String) : Move
     data object Back : Move
     data object Home : Move
@@ -30,6 +32,7 @@ sealed interface Move {
             is Type -> if (submit) "Typing and sending" else "Typing"
             is Scroll -> "Scrolling"
             is Launch -> "Opening $app"
+            is Search -> "Searching $app"
             is Split -> "Splitting screen with $app"
             Back -> "Going back"
             Home -> "Going home"

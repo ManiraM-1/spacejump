@@ -2,6 +2,7 @@ package com.spacejump.app.agent
 
 import android.os.SystemClock
 import com.spacejump.app.model.Anchor
+import com.spacejump.app.model.Brief
 import com.spacejump.app.model.Dir
 import com.spacejump.app.model.Move
 import com.spacejump.app.model.MoveCodec
@@ -37,7 +38,9 @@ class Pilot(
     private val clock: () -> Long = { SystemClock.elapsedRealtime() },
 ) {
     companion object {
-        const val MAX_ROUNDS = 10
+        const val MAX_ROUNDS = 20
+        /** Rounds in a row where the screen didn't change at all before the mission gives up. */
+        const val MAX_STUCK_ROUNDS = 3
         const val MAX_EARLY_ROUNDS = 4
         const val MAX_MOVES = 30
         const val COUNTDOWN_SECONDS = 3
@@ -50,6 +53,25 @@ class Pilot(
         const val FIRST_PAUSE_MS = 250L
         const val MAX_PAUSE_MS = 600L
         const val ANSWER_HOLD_MS = 3000L
+        /** After the voice starts, how long to wait for words before deciding it was only noise. */
+        const val VOICE_GRACE_MS = 1500L
+        /** The longest the work stays frozen on half-heard words without a full sentence. */
+        const val MAX_HUSH_MS = 8000L
+        /** After a pause that turned out to be noise, more noise is ignored for this long. */
+        const val NOISE_QUIET_MS = 5000L
+        /** After a "no", the next sentence still counts as a fix to the same task for this long. */
+        const val FIX_WINDOW_MS = 30_000L
+        /** Finished tasks stay in the model's view for this long, so "close it" or "I asked you to" make sense. */
+        const val EARLIER_KEEP_MS = 3 * 60_000L
+        const val EARLIER_MAX = 3
+        /** After typing with submit, how long to wait for the results before looking again. */
+        const val SUBMIT_WAIT_MS = 2000L
+        /** With fewer named elements than this, the model gets a screenshot too. */
+        const val IMAGE_MIN_NAMED = 12
+        const val MAX_APPS_SHOWN = 8
+        const val NOTHING_CHANGED = "but nothing changed on screen"
+
+        private fun secs(ms: Long) = String.format(java.util.Locale.US, "%.1fs", ms / 1000.0)
     }
 
     private class Mission {
@@ -65,6 +87,20 @@ class Pilot(
         var lead = ""
         var problem: String? = null
         var lastStep: String? = null
+        /** What was done, in words, for the "earlier" summary. */
+        val steps = mutableListOf<String>()
+        var typed: String? = null
+        var opened: String? = null
+        /** The user asked about SpaceJump's own work: moves other than reply and finish are skipped. */
+        var askOnly = false
+        /** A plain "open X" or "search for Y on X" that runs without the model. */
+        var fast: FastPath.Ask? = null
+        /** The user said "no": the next sentence fixes this task, even a little later. */
+        var waitingFix = false
+        /** Finish was refused once because the screen hadn't changed yet. */
+        var finishChecked = false
+        /** Summaries of tasks finished a little before this one. */
+        var before: List<String> = emptyList()
 
         fun goal(): String = (earlier + hearing).filter { it.isNotBlank() }.joinToString("\n")
     }
@@ -84,6 +120,20 @@ class Pilot(
     private var lastStatus: AgentStatus? = null
     private var linger: Job? = null
     private val speechTick = MutableStateFlow(0L)
+
+    /** Closed while the user is talking: no new move starts until it opens again. */
+    private val hush = MutableStateFlow(false)
+    private var hushTimer: Job? = null
+    /** "Wait" or "hold on": stays closed until "go on" or a new request. */
+    private var holdOn = false
+    private var noiseQuietUntil = 0L
+
+    private class Past(val mission: Any, val text: String, val at: Long)
+    private val past = ArrayDeque<Past>()
+    private var appList: List<AppMatch.App>? = null
+
+    /** True while a task is being carried out. */
+    val busy: Boolean get() = running != null
 
     init {
         show(AgentStatus.listening)
@@ -105,10 +155,14 @@ class Pilot(
             if (heard.isEmpty()) return
             if (bound != null) {
                 bound.hearing = said
-            } else if (Words.of(heard).size >= MIN_WORDS_TO_START && QuickCommand.match(heard) == null &&
-                !StatusQuestion.matches(heard)
-            ) {
-                begin(heard, final = false)
+            } else {
+                // Words while a task runs: freeze it until the sentence is complete.
+                if (running != null) hushNow(MAX_HUSH_MS)
+                if (Words.of(heard).size >= MIN_WORDS_TO_START && QuickCommand.match(heard) == null &&
+                    !StatusQuestion.matches(heard) && !Utterance.startsAsQuestion(heard)
+                ) {
+                    begin(heard, final = false)
+                }
             }
             tick()
             return
@@ -118,15 +172,28 @@ class Pilot(
         val command = if (bound == null || bound.lead.isEmpty()) QuickCommand.match(heard) else null
         when {
             command != null -> quick(command, heard)
-            heard.isEmpty() -> bound?.let { settle(it) }
-            bound == null && StatusQuestion.matches(heard) -> answerStatus(heard)
+            heard.isEmpty() -> {
+                if (bound != null) settle(bound) else release()
+            }
+            bound == null && StatusQuestion.matches(heard) -> {
+                answerStatus(heard)
+                release()
+            }
             Utterance.unfinished(said) -> hold(bound, said)
             bound != null -> {
                 heardLine(said)
                 bound.hearing = said
                 bound.lead = ""
                 bound.final = true
-                if (running == null) start(bound)
+                // A fresh "open X and search for Y" that started early can still take the quick path.
+                val fresh = bound.earlier.isEmpty() && bound.history.all { it.first is Move.Launch }
+                val ask = if (fresh) FastPath.parse(said) else null
+                if (ask != null) {
+                    bound.fast = ask
+                    start(bound)
+                } else if (running == null) {
+                    start(bound)
+                }
             }
             else -> {
                 heardLine(heard)
@@ -181,13 +248,50 @@ class Pilot(
             lastStep = it.lastStep,
             result = it.answer ?: it.note,
             problem = it.problem ?: if (it.cancelled) "it was stopped" else null,
+            typed = it.typed,
+            opened = it.opened,
         )
+    }
+
+    // ---- barge-in ----
+
+    /** The microphone heard a voice start. Nothing new is tapped until it's clear what was said. */
+    fun onVoice() {
+        if (running == null || countingDown || live != null || hush.value) return
+        if (now() < noiseQuietUntil) return
+        hushNow(VOICE_GRACE_MS)
+    }
+
+    /** Freezes the work; it opens again by itself after [ms] unless words or a command keep it closed. */
+    private fun hushNow(ms: Long) {
+        if (!hush.value) log("Listening: paused the work")
+        hush.value = true
+        show(AgentStatus.listening)
+        hushTimer?.cancel()
+        hushTimer = scope.launch {
+            delay(ms)
+            if (!holdOn) {
+                hush.value = false
+                // Only noise: don't let the same noise freeze the work again straight away.
+                if (ms == VOICE_GRACE_MS) noiseQuietUntil = now() + NOISE_QUIET_MS
+            }
+        }
+    }
+
+    private fun release() {
+        hushTimer?.cancel()
+        hushTimer = null
+        if (!holdOn) hush.value = false
+    }
+
+    private suspend fun awaitGate() {
+        if (hush.value) hush.first { !it }
     }
 
     /** "What are you doing?" or "did you book it?": answered from what was done, without the model. */
     private fun answerStatus(heard: String) {
         heardLine(heard)
-        val text = StatusQuestion.answer(report())
+        val text = StatusQuestion.answer(report(), heard)
         log("Answer: $text")
         onStep("Answered", text)
         show(AgentStatus(Phase.DONE, "Answer", text))
@@ -214,7 +318,9 @@ class Pilot(
 
     private fun begin(heard: String, final: Boolean): Mission {
         val current = mission
-        val recentlyEnded = current?.endedAt?.let { now() - it < AMEND_WINDOW_MS } == true
+        val window = if (current?.waitingFix == true) FIX_WINDOW_MS else AMEND_WINDOW_MS
+        val recentlyEnded = current?.endedAt?.let { now() - it < window } == true
+        val idle = running == null
         val target = if (current != null && !current.cancelled && (running != null || recentlyEnded)) {
             current.earlier.add(current.hearing)
             current.hearing = heard
@@ -222,20 +328,28 @@ class Pilot(
             current.endedAt = null
             current.answer = null
             current.problem = null
+            current.waitingFix = false
+            current.finishChecked = false
             current
         } else {
             Mission().also {
                 it.hearing = heard
                 it.final = final
+                it.before = earlierTasks()
+                appList = null
                 mission = it
             }
         }
+        target.askOnly = final && idle && StatusQuestion.aboutTheAssistant(heard)
+        target.fast = if (final && idle && !target.askOnly) FastPath.parse(heard) else null
         if (!final) live = target
         start(target)
         return target
     }
 
     private fun start(m: Mission) {
+        holdOn = false
+        release()
         val token = ++runToken
         running = token
         replaceJob { run(m, token) }
@@ -252,6 +366,8 @@ class Pilot(
 
     private fun halt(title: String) {
         mission?.cancelled = true
+        holdOn = false
+        release()
         linger?.cancel()
         live = null
         running = null
@@ -277,10 +393,51 @@ class Pilot(
     }
 
     private fun quick(command: QuickCommand, heard: String) {
-        if (command == QuickCommand.STOP) {
-            halt("Stopped")
-            return
+        when (command) {
+            QuickCommand.STOP -> {
+                halt("Stopped")
+                return
+            }
+            QuickCommand.WAIT -> {
+                log("Command: $heard")
+                if (running != null) {
+                    holdOn = true
+                    hushNow(Long.MAX_VALUE)
+                    show(AgentStatus(Phase.LISTENING, "Waiting", "Say \u201Cgo on\u201D when you're ready"))
+                }
+                return
+            }
+            QuickCommand.RESUME -> {
+                if (holdOn) {
+                    log("Command: $heard")
+                    holdOn = false
+                    release()
+                } else {
+                    heardLine(heard)
+                    begin(heard, final = true)
+                }
+                return
+            }
+            QuickCommand.NO -> {
+                log("Command: $heard")
+                holdOn = false
+                release()
+                val m = mission
+                val recent = m?.endedAt?.let { now() - it < FIX_WINDOW_MS } == true
+                if (m != null && !m.cancelled && (running != null || recent)) {
+                    m.waitingFix = true
+                    m.endedAt = now()
+                    running = null
+                    replaceJob {
+                        show(AgentStatus(Phase.LISTENING, "Okay", "What should I do instead?"))
+                    }
+                }
+                return
+            }
+            else -> Unit
         }
+        holdOn = false
+        release()
         mission?.cancelled = true
         live = null
         running = null
@@ -290,14 +447,18 @@ class Pilot(
             QuickCommand.BACK -> Move.Back
             QuickCommand.SCROLL_DOWN -> Move.Scroll(Dir.DOWN)
             QuickCommand.SCROLL_UP -> Move.Scroll(Dir.UP)
-            QuickCommand.CLOSE_ALL -> null
-            QuickCommand.STOP -> return
+            else -> null
         }
         log("Command: $heard")
-        if (move == null) {
+        if (command == QuickCommand.CLOSE_ALL) {
             replaceJob { closeAll(heard) }
             return
         }
+        if (command == QuickCommand.CLOSE_APP) {
+            replaceJob { closeApp(heard) }
+            return
+        }
+        if (move == null) return
         replaceJob {
             show(AgentStatus(Phase.ACTING, move.label, heard))
             try {
@@ -343,6 +504,43 @@ class Pilot(
         show(AgentStatus.listening)
     }
 
+    /** "Close it": closes the app in front through the recent apps screen, never SpaceJump itself. */
+    private suspend fun closeApp(heard: String) {
+        show(AgentStatus(Phase.ACTING, "Closing the app", heard))
+        try {
+            phone.closeFrontApp(selfPkg)
+            log("Done: Closed the app")
+            onStep("Done", "Closed the app")
+            show(AgentStatus(Phase.DONE, "Done", "Closed the app"))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            show(AgentStatus(Phase.ERROR, "Couldn't do that", e.message ?: ""))
+        }
+        delay(RESULT_HOLD_MS)
+        show(AgentStatus.listening)
+    }
+
+    /** One line about a task for the model's EARLIER list. */
+    private fun summary(m: Mission): String {
+        val said = (m.earlier + m.hearing).filter { it.isNotBlank() }.joinToString(" / ") { it.trim() }.take(160)
+        val did = m.steps.takeLast(6).joinToString(", ").ifEmpty { "nothing on screen" }
+        val result = (m.answer ?: m.note).takeIf { it.isNotBlank() }?.let { "; result: ${it.take(100)}" }.orEmpty()
+        val problem = m.problem?.let { "; problem: ${it.take(80)}" }.orEmpty()
+        return "\u201C$said\u201D: $did$result$problem"
+    }
+
+    private fun remembered(m: Mission) {
+        past.removeAll { it.mission === m }
+        past.addLast(Past(m, summary(m), now()))
+        while (past.size > EARLIER_MAX) past.removeFirst()
+    }
+
+    private fun earlierTasks(): List<String> {
+        val t = now()
+        return past.filter { t - it.at <= EARLIER_KEEP_MS }.takeLast(EARLIER_MAX).map { it.text }
+    }
+
     private suspend fun run(m: Mission, token: Int) {
         try {
             fly(m)
@@ -370,6 +568,7 @@ class Pilot(
                 running = null
                 if (mission === m) m.endedAt = now()
             }
+            remembered(m)
         }
         delay(RESULT_HOLD_MS)
         show(AgentStatus.listening)
@@ -385,33 +584,108 @@ class Pilot(
 
     private suspend fun fly(m: Mission) {
         val budget = Budget()
+        m.fast?.let { ask ->
+            m.fast = null
+            if (quickPath(m, ask, budget)) return
+        }
         var rounds = 0
         var earlyRounds = 0
+        var stuck = 0
+        var lastPrint: Int? = null
+        var lastHistory = m.history.size
         while (true) {
             if (rounds >= MAX_ROUNDS) throw Halt("Gave up", "No result after $MAX_ROUNDS tries")
             if (!m.final && earlyRounds >= MAX_EARLY_ROUNDS) {
                 while (!m.final) awaitSpeech()
             }
+            awaitGate()
             val began = now()
             phone.waitQuiet()
             val settled = now()
-            val screen = phone.capture(includeImage = true)
+            var screen = phone.capture(includeImage = false)
+            val speaking = !m.final
+            if (lastPrint != null && !speaking) {
+                if (screen.contentPrint == lastPrint) {
+                    markNothingChanged(m, lastHistory)
+                    stuck++
+                    if (stuck >= MAX_STUCK_ROUNDS) throw Halt("Gave up", "The screen didn't change after $MAX_STUCK_ROUNDS tries")
+                } else {
+                    stuck = 0
+                }
+            }
+            if (wantsImage(screen, m)) screen = screen.withImage(phone.screenshot())
             val read = now()
             Guard.handBack(screen)?.let { throw HandBack(it) }
-            val speaking = !m.final
             val askedWith = m.hearing
             rounds++
             if (speaking) earlyRounds++
             show(AgentStatus(Phase.THINKING, "Thinking", m.hearing))
+            lastPrint = screen.contentPrint
+            lastHistory = m.history.size
             val timing = Timing(rounds, settled - began, read - settled, read)
             val end = round(m, screen, speaking, budget, timing)
             log(timing.line(now()))
             when (end) {
                 RoundEnd.FINISHED -> return
                 RoundEnd.LOOK_AGAIN -> Unit
-                RoundEnd.WAIT_FOR_SPEECH -> awaitChangeFrom(m, askedWith)
+                RoundEnd.WAIT_FOR_SPEECH -> {
+                    lastPrint = null
+                    awaitChangeFrom(m, askedWith)
+                }
             }
         }
+    }
+
+    /** "Open X" or "search for Y on X" without the model. False when it didn't work, so the model takes over. */
+    private suspend fun quickPath(m: Mission, ask: FastPath.Ask, budget: Budget): Boolean {
+        val started = now()
+        val move = when (ask) {
+            is FastPath.Ask.Open -> Move.Launch(ask.app)
+            is FastPath.Ask.Search -> Move.Search(ask.app, ask.query)
+        }
+        log("Quick: ${MoveCodec.encode(move)}")
+        show(AgentStatus(Phase.ACTING, move.label, m.hearing))
+        val screen = try {
+            phone.capture(includeImage = false)
+        } catch (e: PhoneException) {
+            return false
+        }
+        val ok = carryOut(move, m, screen, budget)
+        log("Quick path: ${if (ok) "done" else "didn't work, asking the model"} in ${secs(now() - started)}")
+        if (!ok) return false
+        m.note = when (ask) {
+            is FastPath.Ask.Open -> "Opened ${ask.app}"
+            is FastPath.Ask.Search -> "Searched ${ask.app} for \u201C${ask.query}\u201D"
+        }
+        return true
+    }
+
+    /** The moves of the last round left the screen exactly as it was: say so in the history. */
+    private fun markNothingChanged(m: Mission, from: Int) {
+        if (mission !== m) return
+        for (i in from until m.history.size) {
+            val (move, outcome) = m.history[i]
+            if (outcome.startsWith("ok") && acts(move) && !outcome.contains(NOTHING_CHANGED)) {
+                m.history[i] = move to "$outcome, $NOTHING_CHANGED"
+            }
+        }
+    }
+
+    private fun acts(move: Move) = when (move) {
+        is Move.Pause, is Move.Reply, is Move.Finish -> false
+        else -> true
+    }
+
+    /** A screenshot only helps when the element list says little, or something just went wrong. */
+    private fun wantsImage(screen: Screen, m: Mission): Boolean {
+        if (screen.namedCount < IMAGE_MIN_NAMED) return true
+        val last = m.history.lastOrNull()?.second ?: return false
+        return last.startsWith("failed") || last.startsWith("refused") || last.contains(NOTHING_CHANGED)
+    }
+
+    private suspend fun appsFor(m: Mission): List<String> {
+        val list = appList ?: phone.appNames().map { AppMatch.App(it, it) }.also { appList = it }
+        return AppMatch.nearest(m.goal(), list, MAX_APPS_SHOWN).map { it.label }
     }
 
     /** Where a round's time went, logged so a slow session can be read from the session log. */
@@ -423,13 +697,16 @@ class Pilot(
             return "Round $round: settle ${secs(settleMs)}, read ${secs(readMs)}, $first, total ${secs(doneAt - askedAt + settleMs + readMs)}"
         }
 
-        private fun secs(ms: Long) = String.format(java.util.Locale.US, "%.1fs", ms / 1000.0)
     }
 
     private suspend fun round(m: Mission, screen: Screen, speaking: Boolean, budget: Budget, timing: Timing): RoundEnd {
-        val request = PlanRequest(m.goal(), speaking, m.history.toList(), screen)
+        val request = PlanRequest(
+            goal = m.goal(), speaking = speaking, history = m.history.toList(), screen = screen,
+            apps = appsFor(m), earlier = m.before, askOnly = m.askOnly,
+        )
         var end = RoundEnd.LOOK_AGAIN
         var touched = false
+        var lastAct: Move? = null
         var first = true
         coroutineScope {
             val moves = Channel<Move>(Channel.UNLIMITED)
@@ -448,23 +725,34 @@ class Pilot(
                 for (move in moves) {
                     if (timing.firstMoveAt == null) timing.firstMoveAt = now()
                     log("Plan: ${MoveCodec.encode(move)}")
+                    awaitGate()
                     val leading = first
                     first = false
                     if (speaking && move is Move.Pause) continue
+                    if (m.askOnly && move !is Move.Reply && move !is Move.Finish) {
+                        log("Skipped: a question needs no moves")
+                        continue
+                    }
                     if (speaking && !allowedWhileSpeaking(move, m.hearing)) {
                         end = RoundEnd.WAIT_FOR_SPEECH
                         break
                     }
                     when (move) {
                         is Move.Finish -> {
+                            if (needsCheck(lastAct) && !m.finishChecked && unchanged(screen)) {
+                                m.finishChecked = true
+                                remember(m, move, "not accepted yet: the screen hasn't changed")
+                                break
+                            }
                             m.note = move.note
                             end = RoundEnd.FINISHED
                         }
                         is Move.Reply -> {
-                            m.answer = move.text
-                            log("Answer: ${move.text}")
-                            onStep("Answered", move.text)
-                            show(AgentStatus(Phase.ACTING, "Answer", move.text))
+                            val text = Replies.clean(move.text)
+                            m.answer = text
+                            log("Answer: $text")
+                            onStep("Answered", text)
+                            show(AgentStatus(Phase.ACTING, "Answer", text))
                         }
                         is Move.Pause -> {
                             show(AgentStatus(Phase.ACTING, move.label, m.hearing))
@@ -486,6 +774,7 @@ class Pilot(
                             }
                             val ok = carryOut(act, m, base, budget)
                             touched = true
+                            lastAct = act
                             if (!ok) break
                         }
                     }
@@ -499,11 +788,30 @@ class Pilot(
         return end
     }
 
+    /** Finishing right after a tap or a submitted search is checked: the screen must have changed. */
+    private fun needsCheck(last: Move?) = last is Move.Tap || last is Move.TapAt || (last is Move.Type && last.submit)
+
+    private suspend fun unchanged(before: Screen): Boolean {
+        phone.waitQuiet()
+        val after = try {
+            phone.capture(includeImage = false)
+        } catch (e: PhoneException) {
+            return false
+        }
+        return after.contentPrint == before.contentPrint
+    }
+
     private suspend fun carryOut(move: Move, m: Mission, screen: Screen, budget: Budget): Boolean {
         Guard.forbidden(move, screen, selfPkg)?.let {
             remember(m, move, "refused: $it")
             log("Refused: $it")
             onStep("Refused", it)
+            return false
+        }
+        if (m.history.count { it.first == move && it.second.contains(NOTHING_CHANGED) } >= 2) {
+            val why = "this did nothing twice. Try another way or ask the user"
+            remember(m, move, "refused: $why")
+            log("Refused: ${MoveCodec.encode(move)} did nothing twice")
             return false
         }
         Guard.check(move, screen)?.let { countdown(it) }
@@ -514,10 +822,22 @@ class Pilot(
         return try {
             phone.perform(move, screen)
             remember(m, move, "ok$what")
+            when (move) {
+                is Move.Type -> m.typed = move.text
+                is Move.Search -> {
+                    m.typed = move.query
+                    m.opened = move.app
+                }
+                is Move.Launch -> m.opened = move.app
+                else -> Unit
+            }
             describe(move, screen)?.let { (step, detail) ->
-                m.lastStep = if (detail.isEmpty()) step else "$step $detail"
+                val line = if (detail.isEmpty()) step else "$step $detail"
+                m.lastStep = line
+                if (mission === m) m.steps.add(line)
                 onStep(step, detail)
             }
+            if (move is Move.Type && move.submit) phone.waitChange(screen.fingerprint, SUBMIT_WAIT_MS)
             true
         } catch (e: PhoneException) {
             remember(m, move, "failed$what: ${e.message}")
@@ -554,6 +874,7 @@ class Pilot(
         is Move.Type -> (if (move.submit) "Sent" else "Typed") to move.text.take(60)
         is Move.Scroll -> "Scrolled" to move.dir.name.lowercase()
         is Move.Launch -> "Opened" to move.app
+        is Move.Search -> "Searched" to "${move.app} for \u201C${move.query.take(50)}\u201D"
         is Move.Split -> "Split screen" to move.app
         Move.Back -> "Went back" to ""
         Move.Home -> "Went home" to ""

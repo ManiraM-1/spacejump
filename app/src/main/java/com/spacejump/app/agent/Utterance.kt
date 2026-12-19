@@ -19,10 +19,28 @@ object Utterance {
         "is", "are",
     )
 
+    private val prepositions = setOf("to", "for", "in", "into", "on", "onto", "at", "of", "with", "from", "about", "by", "near", "like")
+
+    /** Words that start a question. A question can end on "for" or "about" and still be complete. */
+    val questionStarts = setOf(
+        "what", "who", "whom", "whose", "where", "when", "which", "why", "how",
+        "did", "do", "does", "is", "are", "was", "were", "have", "has", "had", "can", "could", "would", "will",
+    )
+
     fun unfinished(text: String): Boolean {
         val words = Words.of(text)
         if (words.isEmpty()) return false
-        return words.last() in needsMore
+        val last = words.last()
+        if (last !in needsMore) return false
+        if (words.size >= 3 && words.first() in questionStarts && last in prepositions) return false
+        return true
+    }
+
+    /** True when the start of a sentence looks like a question, so it shouldn't start any moves early. */
+    fun startsAsQuestion(text: String): Boolean {
+        val words = StatusQuestion.withoutPoliteness(Words.of(text))
+        val first = words.firstOrNull() ?: return false
+        return first in questionStarts || first == "tell"
     }
 
     /** The held start of a sentence followed by what came after it. */

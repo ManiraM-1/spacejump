@@ -1,10 +1,10 @@
 package com.spacejump.app.agent
 
 enum class QuickCommand {
-    STOP, HOME, BACK, SCROLL_DOWN, SCROLL_UP, CLOSE_ALL;
+    STOP, HOME, BACK, SCROLL_DOWN, SCROLL_UP, CLOSE_ALL, CLOSE_APP, WAIT, RESUME, NO;
 
     companion object {
-        private val fillers = setOf("please", "hey", "ok", "okay", "now", "just", "um", "uh", "spacejump")
+        private val fillers = setOf("please", "hey", "ok", "okay", "now", "just", "um", "uh", "spacejump", "bro")
         private val phrases = mapOf(
             STOP to setOf("stop", "stop it", "cancel", "cancel that", "never mind", "nevermind", "abort", "enough"),
             HOME to setOf("home", "go home", "home screen", "go to home", "go to the home screen"),
@@ -15,6 +15,16 @@ enum class QuickCommand {
                 "close everything", "close all", "close all apps", "close all the apps", "close the apps",
                 "clear everything", "clear all", "clear all apps", "clear all the apps", "close all windows",
             ),
+            CLOSE_APP to setOf(
+                "close it", "close this", "close this app", "close the app", "close app", "close that", "close that app",
+                "exit", "exit the app", "exit this app", "quit", "quit the app", "quit this app",
+            ),
+            WAIT to setOf(
+                "wait", "wait a sec", "wait a second", "wait a minute", "wait a moment", "hold on", "hold on a sec",
+                "hold on a second", "one second", "one sec", "a second", "hang on", "give me a second",
+            ),
+            RESUME to setOf("go on", "carry on", "continue", "keep going", "go ahead", "resume"),
+            NO to setOf("no", "no no", "not that", "not this", "wrong", "that's wrong", "that s wrong", "that is wrong", "nope"),
         )
 
         fun match(utterance: String): QuickCommand? {
