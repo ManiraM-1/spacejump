@@ -303,8 +303,10 @@ Each task is limited to 30 moves and 10 rounds, so it can't run away.
 
 ### With GitHub Actions (no Android Studio needed)
 
-Every push to `main` builds an APK and publishes it as a release, through
-[`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml). In a fork:
+Every push builds and tests an APK, through
+[`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml), and keeps it under the
+run's **Artifacts**. To publish a release, open **Actions → Build APK → Run workflow**, pick
+`main`, tick **Publish this build on the Releases page**, and run it. In a fork:
 
 1. Create a signing key on your computer:
 

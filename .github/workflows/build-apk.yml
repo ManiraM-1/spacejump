@@ -8,6 +8,11 @@ on:
       - ".github/ISSUE_TEMPLATE/**"
       - ".github/pull_request_template.md"
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish this build on the Releases page"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -56,9 +61,10 @@ jobs:
           name: SpaceJump-${{ github.run_number }}
           path: SpaceJump-${{ github.run_number }}.apk
 
-      # Every branch is tested and built; only main publishes a release.
+      # Every push is tested and built. A release is published only when someone runs this
+      # workflow by hand on main with "publish" ticked.
       - name: Publish release
-        if: env.SIGNING_KEYSTORE_PATH != '' && github.ref == 'refs/heads/main'
+        if: env.SIGNING_KEYSTORE_PATH != '' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}

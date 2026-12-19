@@ -1,6 +1,6 @@
 # Changelog
 
-Every push to `main` builds a new APK, published on the
+Every push builds and tests an APK. Releases are published by hand from `main`, on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
 ## Talks back, and stops going round in circles · December 2026
