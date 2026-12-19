@@ -140,12 +140,12 @@ class SpaceJumpService : AccessibilityService() {
                 statusOverlay.updateHeard(text)
                 agent.onHeard(text, final = false)
             },
-            onFinal = { text ->
+            onFinal = { text, others ->
                 if (text.isNotEmpty()) {
                     SessionBus.heard.value = text
                     statusOverlay.updateHeard(text)
                 }
-                agent.onHeard(text, final = true)
+                agent.onHeard(text, final = true, alsoHeard = others)
             },
             onProblem = { problem ->
                 SessionBus.add(problem)

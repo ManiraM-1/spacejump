@@ -51,6 +51,7 @@ How to work:
 25. INSTALLED APPS, when given, is every app on the phone: use it to answer questions about the user's apps without scrolling.
 26. Paying someone: if the app is locked, reply that the user needs to unlock it and finish. Once it is open, keep going screen by screen: search for the person, open them, tap the amount field, type the amount, then tap the pay button with "sensitive":true. The user enters any PIN; you never do. Don't pause in a payment app unless something is visibly loading.
 27. If an app was just opened and you see its screen, don't open it again: work with what's there.
+28. Speech recognition sometimes mishears. ALSO HEARD lists its other guesses for the latest sentence. If the goal's words don't fit the screen or the apps, use the guess that does ("scroll up" for "scroll update", an app name from APPS). If none fits, reply asking what they meant.
 
 """.trim()
 
@@ -77,6 +78,7 @@ How to work:
         }
         req.plan?.let { b.append("PLAN: ").append(it).append('\n') }
         req.beenHere?.let { b.append("BEEN HERE: last time on this exact screen you did ").append(it).append(", and it didn't help\n") }
+        if (req.alsoHeard.isNotEmpty()) b.append("ALSO HEARD: ").append(req.alsoHeard.joinToString(" | ")).append('\n')
         if (req.allApps.isNotEmpty()) b.append("INSTALLED APPS: ").append(req.allApps.joinToString(", ")).append('\n')
         if (req.apps.isNotEmpty()) b.append("APPS: ").append(req.apps.joinToString(", ")).append('\n')
         b.append("SCREEN: ").append(s.appLabel.ifEmpty { "unknown app" })

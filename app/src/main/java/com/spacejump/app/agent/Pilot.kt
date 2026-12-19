@@ -109,6 +109,8 @@ class Pilot(
         var waitingFix = false
         /** Finish was refused once because the screen hadn't changed yet. */
         var finishChecked = false
+        /** Other guesses the recognizer made for the latest sentence. */
+        var alsoHeard: List<String> = emptyList()
         /** The model's own short plan for the task, kept from round to round. */
         var plan: String? = null
         /** Summaries of tasks finished a little before this one. */
@@ -143,6 +145,8 @@ class Pilot(
     private class Past(val mission: Any, val text: String, val at: Long)
     private val past = ArrayDeque<Past>()
     private var appList: List<AppMatch.App>? = null
+    /** The recognizer's other guesses for the sentence that was just finished. */
+    private var nextAlso: List<String> = emptyList()
 
     /** True while a task is being carried out. */
     val busy: Boolean get() = running != null
@@ -180,8 +184,9 @@ class Pilot(
 
     // ---- speech in ----
 
-    fun onHeard(text: String, final: Boolean) {
+    fun onHeard(text: String, final: Boolean, alsoHeard: List<String> = emptyList()) {
         val heard = text.trim()
+        if (final) nextAlso = alsoHeard.filter { !Words.same(it, heard) }.take(3)
         if (countingDown) abandonCountdown()
         linger?.cancel()
         linger = null
@@ -222,6 +227,7 @@ class Pilot(
                 bound.hearing = said
                 bound.lead = ""
                 bound.final = true
+                bound.alsoHeard = nextAlso
                 // A fresh "open X and search for Y" that started early can still take the quick path.
                 val fresh = bound.earlier.isEmpty() && bound.history.all { it.first is Move.Launch }
                 val ask = if (fresh) FastPath.parse(said) else null
@@ -381,6 +387,7 @@ class Pilot(
                 mission = it
             }
         }
+        target.alsoHeard = if (final) nextAlso else emptyList()
         target.askOnly = final && idle && StatusQuestion.aboutTheAssistant(heard)
         target.fast = if (final && idle && !target.askOnly) FastPath.parse(heard) else null
         if (!final) live = target
@@ -815,7 +822,7 @@ class Pilot(
         val request = PlanRequest(
             goal = m.goal(), speaking = speaking, history = m.history.toList(), screen = screen,
             apps = appsFor(m), earlier = m.before, askOnly = m.askOnly,
-            plan = m.plan, beenHere = beenHere, allApps = allAppsIfAsked(m),
+            plan = m.plan, beenHere = beenHere, allApps = allAppsIfAsked(m), alsoHeard = m.alsoHeard,
         )
         var end = RoundEnd.LOOK_AGAIN
         var touched = false

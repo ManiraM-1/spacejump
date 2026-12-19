@@ -231,6 +231,7 @@ was heard, what the AI replied, and any error.
 | **Model Error** with "HTTP 404" or "no endpoints" | That model ID isn't available. Pick another, or reset to the defaults. |
 | It doesn't hear me | Check the microphone permission. Some phones also need the **Google** app installed and up to date, because it provides speech recognition. |
 | It beeps each time it starts listening | That's Android's speech recognizer. Some phones let you turn the sound off in the Google app's voice settings. |
+| It doesn't hear me without internet | SpaceJump then uses the phone's offline speech recognizer, which needs your language downloaded. Open **Settings**, search for **offline speech recognition** (on some phones it is under **Google → Voice**), and download your language. |
 | It stops listening after a while | Turn off battery optimisation: **Settings → Apps → SpaceJump → Battery → Unrestricted**. |
 | A banking or payment app shows black | Those apps block screen reading on purpose. SpaceJump can't operate them. |
 | "App not installed" when updating | The new APK was signed with a different key. Uninstall SpaceJump, then install the new APK. |

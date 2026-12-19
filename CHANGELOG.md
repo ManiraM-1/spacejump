@@ -23,6 +23,11 @@ Every push builds and tests an APK. Releases are published by hand from `main`, 
 - A screen that hides its content, or one that stops changing, is handed back to you with a
   short spoken note, instead of waiting until it gives up. Payments still stop at your PIN.
 - Common apps are also found by their other names, such as "Google Pay" for GPay.
+- The AI also sees the recognizer's other guesses for what you just said, so it can pick the
+  one that fits the screen ("scroll up" when it heard "scroll update"). Instant commands
+  don't wait for this.
+- With no internet, it switches to the phone's own offline speech recognizer, if the phone has
+  one for your language, and tries online again every minute. Nothing extra is added to the app.
 
 ## Talks back, and stops going round in circles · December 2026
 

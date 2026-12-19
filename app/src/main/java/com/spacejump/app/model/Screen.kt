@@ -80,4 +80,6 @@ data class PlanRequest(
     val beenHere: String? = null,
     /** Every app on the phone, sent only when the user asks about their apps. */
     val allApps: List<String> = emptyList(),
+    /** The speech recognizer's other guesses for the latest sentence. */
+    val alsoHeard: List<String> = emptyList(),
 )

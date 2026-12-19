@@ -8,6 +8,7 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import com.spacejump.app.agent.ListenMode
 
 /**
  * Listens continuously with Android's own speech recognizer. Each sentence arrives as a stream
@@ -20,7 +21,8 @@ class SpeechListener(
     private val context: Context,
     private val language: String,
     private val onPartial: (String) -> Unit,
-    private val onFinal: (String) -> Unit,
+    /** A finished sentence, and the recognizer's other guesses for it. */
+    private val onFinal: (String, List<String>) -> Unit,
     private val onProblem: (String) -> Unit,
     /** The microphone heard a voice start, before any words are known. */
     private val onVoice: () -> Unit = {},
@@ -56,6 +58,25 @@ class SpeechListener(
     private var running = false
     private var heardInSentence = false
     private var lastVoiceAt = 0L
+    private var mode = ListenMode.Mode.ONLINE
+    private var offlineSince = 0L
+    /** False once the offline recognizer turned out to lack the language. */
+    private var offlineUsable = true
+
+    private fun offlineAvailable(): Boolean =
+        offlineUsable && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+
+    private fun switchTo(next: ListenMode.Mode) {
+        if (next == mode) return
+        mode = next
+        if (next == ListenMode.Mode.OFFLINE) {
+            offlineSince = android.os.SystemClock.elapsedRealtime()
+            onNote("No internet, so I'm listening with the phone's offline recognizer")
+        } else {
+            onNote("Listening online again")
+        }
+    }
 
     fun start() {
         if (running) return
@@ -78,11 +99,18 @@ class SpeechListener(
 
     private fun create() {
         recognizer?.destroy()
-        recognizer = SpeechRecognizer.createSpeechRecognizer(context).also { it.setRecognitionListener(listener) }
+        val offline = mode == ListenMode.Mode.OFFLINE && offlineAvailable() &&
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+        recognizer = (if (offline) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context))
+            .also { it.setRecognitionListener(listener) }
     }
 
     private fun listen() {
         if (!running) return
+        if (ListenMode.retryOnline(mode, offlineSince, android.os.SystemClock.elapsedRealtime())) {
+            switchTo(ListenMode.Mode.ONLINE)
+            create()
+        }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
@@ -148,17 +176,26 @@ class SpeechListener(
             if (echo) {
                 if (text.isNotBlank()) onNote("Ignored while speaking: $text")
             } else if (text.isNotBlank() || heardInSentence) {
-                onFinal(text)
+                onFinal(text, guesses.map { it.trim() }.filter { it.isNotEmpty() && it != text }.take(3))
             }
             heardInSentence = false
             restart(RESTART_MS, recreate = false)
         }
 
         override fun onError(error: Int) {
-            if (heardInSentence && speaking == null) onFinal("")
+            if (heardInSentence && speaking == null) onFinal("", emptyList())
             heardInSentence = false
             if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                 onNote("Speech recognizer error $error, listening again")
+            }
+            if (ListenMode.packMissing(error) && mode == ListenMode.Mode.OFFLINE) {
+                offlineUsable = false
+                onNote("The phone has no offline speech pack for this language. Without internet I can't hear you")
+            }
+            ListenMode.afterError(mode, error, offlineAvailable())?.let { next ->
+                switchTo(next)
+                restart(RESTART_MS, recreate = true)
+                return
             }
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> restart(RESTART_MS, recreate = false)
