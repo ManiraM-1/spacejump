@@ -178,7 +178,14 @@ such as `en-IN` or `te-IN`.
 | "wait", "hold on" | Pauses the current task and keeps listening |
 | "go on", "carry on" | Carries on after "wait" |
 | "no", "not that" | Stops what it's doing; your next sentence says what to do instead |
+| "be quiet", "stop talking" | Stops speaking out loud (it still shows everything on the pill) |
+| "talk to me", "speak" | Speaks out loud again |
 | "what are you doing?", "what did you search for?" | Answers from what it has done so far, without opening any app |
+
+**It talks back.** It says its answers out loud, its plan for longer tasks, and short notes
+like "Opening YouTube". Taps and scrolls stay silent. While it speaks it doesn't listen, so it
+never takes its own voice for yours. You can also just chat with it or ask it things that
+don't need the phone.
 
 **Plain requests skip the AI.** "Open YouTube", or "open YouTube and search for lo-fi music",
 open straight away. Search works this way in YouTube, Play Store, Maps, Chrome and Spotify.

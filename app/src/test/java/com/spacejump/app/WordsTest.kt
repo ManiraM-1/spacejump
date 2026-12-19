@@ -67,6 +67,9 @@ class WordsTest {
         assertNull(FastPath.parse("open settings and turn off wifi"))
         assertNull(FastPath.parse("what is the time"))
         assertNull(FastPath.parse("open YouTube then split it with Chrome"))
+        assertNull(FastPath.parse("search for the price in this app"))
+        assertNull(FastPath.parse("find the search box in this app"))
+        assertNull(FastPath.parse("open it"))
     }
 
     @Test fun politeAndLongerStatusQuestionsAreRecognised() {

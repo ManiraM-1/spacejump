@@ -38,6 +38,7 @@ object MoveCodec {
             "home" -> Move.Home
             "recents", "recent" -> Move.Recents
             "pause", "wait" -> Move.Pause(o.optLong("ms", 800L).coerceIn(0L, 5000L))
+            "plan", "note" -> o.optString("text").trim().takeIf { it.isNotEmpty() }?.let { Move.Plan(it) }
             "reply", "say" -> o.optString("text").trim().takeIf { it.isNotEmpty() }?.let { Move.Reply(it) }
             "finish", "done" -> Move.Finish(o.optString("note").trim())
             else -> null
@@ -61,6 +62,7 @@ object MoveCodec {
             Move.Home -> o.put("do", "home")
             Move.Recents -> o.put("do", "recents")
             is Move.Pause -> o.put("do", "pause").put("ms", move.ms)
+            is Move.Plan -> o.put("do", "plan").put("text", move.text)
             is Move.Reply -> o.put("do", "reply").put("text", move.text)
             is Move.Finish -> o.put("do", "finish").put("note", move.note)
         }

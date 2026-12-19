@@ -74,4 +74,10 @@ data class PlanRequest(
     val earlier: List<String> = emptyList(),
     /** The user asked about SpaceJump's own work: the answer needs no moves. */
     val askOnly: Boolean = false,
+    /** The plan the model gave earlier in this task. */
+    val plan: String? = null,
+    /** What was done the last time the task was on this exact screen, when it has been here before. */
+    val beenHere: String? = null,
+    /** Every app on the phone, sent only when the user asks about their apps. */
+    val allApps: List<String> = emptyList(),
 )

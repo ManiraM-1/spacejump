@@ -36,6 +36,8 @@ class Pilot(
     private val selfPkg: String,
     private val onStep: (String, String) -> Unit = { _, _ -> },
     private val clock: () -> Long = { SystemClock.elapsedRealtime() },
+    /** Says something out loud: answers and short notes on what it's doing. */
+    private val speak: (String) -> Unit = {},
 ) {
     companion object {
         const val MAX_ROUNDS = 20
@@ -54,7 +56,7 @@ class Pilot(
         const val MAX_PAUSE_MS = 600L
         const val ANSWER_HOLD_MS = 3000L
         /** After the voice starts, how long to wait for words before deciding it was only noise. */
-        const val VOICE_GRACE_MS = 1500L
+        const val VOICE_GRACE_MS = 2500L
         /** The longest the work stays frozen on half-heard words without a full sentence. */
         const val MAX_HUSH_MS = 8000L
         /** After a pause that turned out to be noise, more noise is ignored for this long. */
@@ -62,8 +64,10 @@ class Pilot(
         /** After a "no", the next sentence still counts as a fix to the same task for this long. */
         const val FIX_WINDOW_MS = 30_000L
         /** Finished tasks stay in the model's view for this long, so "close it" or "I asked you to" make sense. */
-        const val EARLIER_KEEP_MS = 3 * 60_000L
-        const val EARLIER_MAX = 3
+        const val EARLIER_KEEP_MS = 10 * 60_000L
+        const val EARLIER_MAX = 4
+        /** Coming back to the exact same screen this many times means it's going round in circles. */
+        const val MAX_VISITS = 3
         /** After typing with submit, how long to wait for the results before looking again. */
         const val SUBMIT_WAIT_MS = 2000L
         /** With fewer named elements than this, the model gets a screenshot too. */
@@ -99,6 +103,8 @@ class Pilot(
         var waitingFix = false
         /** Finish was refused once because the screen hadn't changed yet. */
         var finishChecked = false
+        /** The model's own short plan for the task, kept from round to round. */
+        var plan: String? = null
         /** Summaries of tasks finished a little before this one. */
         var before: List<String> = emptyList()
 
@@ -134,6 +140,18 @@ class Pilot(
 
     /** True while a task is being carried out. */
     val busy: Boolean get() = running != null
+
+    /** Whether SpaceJump talks back. "Be quiet" turns it off, "talk to me" turns it on. */
+    var talking = true
+        private set
+    private var lastSaid = ""
+
+    private fun say(text: String) {
+        val t = text.trim()
+        if (!talking || t.isEmpty() || t == lastSaid) return
+        lastSaid = t
+        speak(t)
+    }
 
     init {
         show(AgentStatus.listening)
@@ -272,6 +290,7 @@ class Pilot(
             delay(ms)
             if (!holdOn) {
                 hush.value = false
+                log("Listening: no words heard, carrying on")
                 // Only noise: don't let the same noise freeze the work again straight away.
                 if (ms == VOICE_GRACE_MS) noiseQuietUntil = now() + NOISE_QUIET_MS
             }
@@ -292,6 +311,7 @@ class Pilot(
     private fun answerStatus(heard: String) {
         heardLine(heard)
         val text = StatusQuestion.answer(report(), heard)
+        say(text)
         log("Answer: $text")
         onStep("Answered", text)
         show(AgentStatus(Phase.DONE, "Answer", text))
@@ -398,9 +418,23 @@ class Pilot(
                 halt("Stopped")
                 return
             }
+            QuickCommand.QUIET -> {
+                log("Command: $heard")
+                say("Okay, I'll stay quiet.")
+                talking = false
+                return
+            }
+            QuickCommand.TALK -> {
+                log("Command: $heard")
+                talking = true
+                lastSaid = ""
+                say("Okay, I'll talk.")
+                return
+            }
             QuickCommand.WAIT -> {
                 log("Command: $heard")
                 if (running != null) {
+                    say("Okay, waiting.")
                     holdOn = true
                     hushNow(Long.MAX_VALUE)
                     show(AgentStatus(Phase.LISTENING, "Waiting", "Say \u201Cgo on\u201D when you're ready"))
@@ -411,6 +445,7 @@ class Pilot(
                 if (holdOn) {
                     log("Command: $heard")
                     holdOn = false
+                    say("Carrying on.")
                     release()
                 } else {
                     heardLine(heard)
@@ -428,6 +463,7 @@ class Pilot(
                     m.waitingFix = true
                     m.endedAt = now()
                     running = null
+                    say("Okay. What should I do instead?")
                     replaceJob {
                         show(AgentStatus(Phase.LISTENING, "Okay", "What should I do instead?"))
                     }
@@ -492,6 +528,7 @@ class Pilot(
                 log("No Clear all button on the recent apps screen")
             }
             phone.perform(Move.Home, phone.capture(includeImage = false))
+            say(if (result == "Closed all apps") "Closed all apps." else "Done.")
             log("Done: $result")
             onStep("Done", result)
             show(AgentStatus(Phase.DONE, "Done", result))
@@ -509,6 +546,7 @@ class Pilot(
         show(AgentStatus(Phase.ACTING, "Closing the app", heard))
         try {
             phone.closeFrontApp(selfPkg)
+            say("Closed.")
             log("Done: Closed the app")
             onStep("Done", "Closed the app")
             show(AgentStatus(Phase.DONE, "Done", "Closed the app"))
@@ -545,6 +583,7 @@ class Pilot(
         try {
             fly(m)
             val result = m.answer ?: m.note
+            if (m.answer == null) say("Done.")
             log("Done" + if (result.isNotEmpty()) ": $result" else "")
             onStep("Done", result)
             show(AgentStatus(Phase.DONE, "Done", result))
@@ -552,16 +591,21 @@ class Pilot(
             throw e
         } catch (e: HandBack) {
             m.problem = "it needs you: ${e.message}"
+            say(e.message ?: "")
             log("Your turn: ${e.message}")
             onStep("Your turn", e.message ?: "")
             show(AgentStatus(Phase.DONE, "Your turn", e.message ?: ""))
         } catch (e: Halt) {
+            say(if (e.title == "Gave up") "I couldn't get that done, so I stopped. Tell me another way to try." else e.message ?: "")
             fail(m, e.title, e.message ?: "")
         } catch (e: PlannerException) {
+            say("I couldn't reach the AI just now.")
             fail(m, "Model problem", e.message ?: "")
         } catch (e: PhoneException) {
+            say("The phone didn't let me do that.")
             fail(m, "Phone problem", e.message ?: "")
         } catch (e: Exception) {
+            say("Something went wrong.")
             fail(m, "Something went wrong", e.message ?: e.javaClass.simpleName)
         } finally {
             if (running == token) {
@@ -593,6 +637,8 @@ class Pilot(
         var stuck = 0
         var lastPrint: Int? = null
         var lastHistory = m.history.size
+        /** For each exact screen, what was done the earlier times the mission was on it. */
+        val fromHere = mutableMapOf<Int, MutableList<String>>()
         while (true) {
             if (rounds >= MAX_ROUNDS) throw Halt("Gave up", "No result after $MAX_ROUNDS tries")
             if (!m.final && earlyRounds >= MAX_EARLY_ROUNDS) {
@@ -613,6 +659,10 @@ class Pilot(
                     stuck = 0
                 }
             }
+            val before = if (speaking) null else fromHere[screen.contentPrint]
+            if (before != null && before.size >= MAX_VISITS - 1) {
+                throw Halt("Gave up", "I kept coming back to the same screen")
+            }
             if (wantsImage(screen, m)) screen = screen.withImage(phone.screenshot())
             val read = now()
             Guard.handBack(screen)?.let { throw HandBack(it) }
@@ -623,8 +673,13 @@ class Pilot(
             lastPrint = screen.contentPrint
             lastHistory = m.history.size
             val timing = Timing(rounds, settled - began, read - settled, read)
-            val end = round(m, screen, speaking, budget, timing)
+            val historyAt = m.history.size
+            val end = round(m, screen, speaking, budget, timing, before?.lastOrNull())
             log(timing.line(now()))
+            if (!speaking) {
+                val did = m.history.drop(historyAt).filter { acts(it.first) }.joinToString(", ") { MoveCodec.encode(it.first) }
+                fromHere.getOrPut(screen.contentPrint) { mutableListOf() }.add(did.ifEmpty { "nothing" })
+            }
             when (end) {
                 RoundEnd.FINISHED -> return
                 RoundEnd.LOOK_AGAIN -> Unit
@@ -672,7 +727,7 @@ class Pilot(
     }
 
     private fun acts(move: Move) = when (move) {
-        is Move.Pause, is Move.Reply, is Move.Finish -> false
+        is Move.Pause, is Move.Plan, is Move.Reply, is Move.Finish -> false
         else -> true
     }
 
@@ -681,6 +736,15 @@ class Pilot(
         if (screen.namedCount < IMAGE_MIN_NAMED) return true
         val last = m.history.lastOrNull()?.second ?: return false
         return last.startsWith("failed") || last.startsWith("refused") || last.contains(NOTHING_CHANGED)
+    }
+
+    private val appWords = setOf("app", "apps", "application", "applications", "game", "games", "installed")
+
+    /** The whole app list, only when the user asks about the apps on the phone. */
+    private suspend fun allAppsIfAsked(m: Mission): List<String> {
+        if (Words.of(m.goal()).none { it in appWords }) return emptyList()
+        val list = appList ?: phone.appNames().map { AppMatch.App(it, it) }.also { appList = it }
+        return list.map { it.label }.sorted().take(150)
     }
 
     private suspend fun appsFor(m: Mission): List<String> {
@@ -699,10 +763,13 @@ class Pilot(
 
     }
 
-    private suspend fun round(m: Mission, screen: Screen, speaking: Boolean, budget: Budget, timing: Timing): RoundEnd {
+    private suspend fun round(
+        m: Mission, screen: Screen, speaking: Boolean, budget: Budget, timing: Timing, beenHere: String?,
+    ): RoundEnd {
         val request = PlanRequest(
             goal = m.goal(), speaking = speaking, history = m.history.toList(), screen = screen,
             apps = appsFor(m), earlier = m.before, askOnly = m.askOnly,
+            plan = m.plan, beenHere = beenHere, allApps = allAppsIfAsked(m),
         )
         var end = RoundEnd.LOOK_AGAIN
         var touched = false
@@ -728,8 +795,8 @@ class Pilot(
                     awaitGate()
                     val leading = first
                     first = false
-                    if (speaking && move is Move.Pause) continue
-                    if (m.askOnly && move !is Move.Reply && move !is Move.Finish) {
+                    if (speaking && (move is Move.Pause || move is Move.Plan)) continue
+                    if (m.askOnly && move !is Move.Reply && move !is Move.Finish && move !is Move.Plan) {
                         log("Skipped: a question needs no moves")
                         continue
                     }
@@ -747,9 +814,15 @@ class Pilot(
                             m.note = move.note
                             end = RoundEnd.FINISHED
                         }
+                        is Move.Plan -> {
+                            m.plan = move.text.take(200)
+                            log("Plan for the task: ${m.plan}")
+                            say(Replies.clean(move.text))
+                        }
                         is Move.Reply -> {
                             val text = Replies.clean(move.text)
                             m.answer = text
+                            say(text)
                             log("Answer: $text")
                             onStep("Answered", text)
                             show(AgentStatus(Phase.ACTING, "Answer", text))
@@ -831,6 +904,7 @@ class Pilot(
                 is Move.Launch -> m.opened = move.app
                 else -> Unit
             }
+            note(move)?.let { say(it) }
             describe(move, screen)?.let { (step, detail) ->
                 val line = if (detail.isEmpty()) step else "$step $detail"
                 m.lastStep = line
@@ -859,8 +933,11 @@ class Pilot(
 
     private suspend fun countdown(what: String) {
         countingDown = true
+        say("$what. Say stop to cancel.")
         try {
-            for (left in COUNTDOWN_SECONDS downTo 1) {
+            // Speaking takes a moment, so the countdown gets a second more while talking, never less.
+            val seconds = if (talking) COUNTDOWN_SECONDS + 1 else COUNTDOWN_SECONDS
+            for (left in seconds downTo 1) {
                 show(AgentStatus(Phase.CONFIRMING, "Confirming", what, left))
                 delay(1000)
             }
@@ -882,11 +959,19 @@ class Pilot(
         else -> null
     }
 
+    /** The short spoken note for a step worth hearing about. Taps and scrolls stay silent. */
+    private fun note(move: Move): String? = when (move) {
+        is Move.Launch -> "Opening ${move.app}."
+        is Move.Search -> "Searching ${move.app} for ${move.query.take(60)}."
+        is Move.Split -> "Putting ${move.app} beside it."
+        is Move.Type -> if (move.submit) "Entering ${move.text.take(40)}." else null
+        else -> null
+    }
+
     private fun dependsOnLayout(move: Move) = move is Move.Tap || move is Move.TapAt
 
     /** While the user is still talking, only moves that can't go wrong whatever they say next. */
     private fun allowedWhileSpeaking(move: Move, hearing: String): Boolean = when (move) {
-        Move.Back, Move.Home, is Move.Scroll -> true
         is Move.Launch -> {
             val said = Words.of(hearing)
             val app = Words.of(move.app)

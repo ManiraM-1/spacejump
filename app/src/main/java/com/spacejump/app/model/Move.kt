@@ -15,6 +15,8 @@ sealed interface Move {
     data object Home : Move
     data object Recents : Move
     data class Pause(val ms: Long) : Move
+    /** The model's short plan for the task, said out loud and kept for later rounds. */
+    data class Plan(val text: String) : Move
     data class Reply(val text: String) : Move
     data class Finish(val note: String) : Move
 
@@ -38,6 +40,7 @@ sealed interface Move {
             Home -> "Going home"
             Recents -> "Opening recent apps"
             is Pause -> "Waiting"
+            is Plan -> "Planning"
             is Reply -> "Answer"
             is Finish -> "Done"
         }

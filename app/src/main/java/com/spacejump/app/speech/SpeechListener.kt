@@ -2,7 +2,6 @@ package com.spacejump.app.speech
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -12,11 +11,8 @@ import android.speech.SpeechRecognizer
 
 /**
  * Listens continuously with Android's own speech recognizer. Each sentence arrives as a stream
- * of partial transcripts, then one final transcript.
- *
- * On Android 13 and newer it first tries one long "segmented" session that hands back each
- * sentence without stopping, so nothing said between sentences is lost. If the phone's
- * recognizer doesn't support that, it falls back to starting again after every sentence.
+ * of partial transcripts, then one final transcript; listening then starts again by itself.
+ * While SpaceJump itself is speaking, what the microphone hears is ignored ([muted]).
  * Must be created and used on the main thread.
  */
 class SpeechListener(
@@ -27,23 +23,25 @@ class SpeechListener(
     private val onProblem: (String) -> Unit,
     /** The microphone heard a voice start, before any words are known. */
     private val onVoice: () -> Unit = {},
+    /** A recognizer error worth writing to the session log, to tell why something wasn't heard. */
+    private val onNote: (String) -> Unit = {},
 ) {
     private companion object {
-        /** How long one segmented session runs before it is started again. */
-        const val SEGMENT_SESSION_MS = 60_000L
         const val VOICE_EVERY_MS = 700L
+        const val RESTART_MS = 50L
     }
+
+    /** True while SpaceJump is talking: its own voice must not count as the user's. */
+    var muted = false
+        set(value) {
+            field = value
+            if (value) heardInSentence = false
+        }
 
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var running = false
     private var heardInSentence = false
-    /** Whether to try a segmented session; switched off for good if the recognizer refuses one. */
-    private var segmented = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    private var segmentStartedAt = 0L
-    private var segmentResults = 0
-    private var partialsInSegment = false
-    private var segmentsWithoutPartials = 0
     private var lastVoiceAt = 0L
 
     fun start() {
@@ -79,14 +77,8 @@ class SpeechListener(
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
             if (language.isNotBlank()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
-            if (segmented && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, SEGMENT_SESSION_MS)
-            }
         }
         heardInSentence = false
-        segmentStartedAt = android.os.SystemClock.elapsedRealtime()
-        segmentResults = 0
         try {
             recognizer?.startListening(intent)
         } catch (e: Exception) {
@@ -105,6 +97,7 @@ class SpeechListener(
     }
 
     private fun voice() {
+        if (muted) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastVoiceAt < VOICE_EVERY_MS) return
         lastVoiceAt = now
@@ -125,54 +118,31 @@ class SpeechListener(
 
         override fun onPartialResults(partialResults: Bundle?) {
             val text = firstResult(partialResults)
-            if (text.isNotBlank()) {
+            if (text.isNotBlank() && !muted) {
                 heardInSentence = true
-                partialsInSegment = true
                 onPartial(text)
             }
         }
 
         override fun onResults(results: Bundle?) {
             val text = firstResult(results)
-            if (text.isNotBlank() || heardInSentence) onFinal(text)
-            heardInSentence = false
-            restart(0, recreate = false)
-        }
-
-        /** One sentence of a segmented session: the session keeps listening. */
-        override fun onSegmentResults(segmentResults: Bundle) {
-            val text = firstResult(segmentResults)
-            if (text.isNotBlank() || heardInSentence) onFinal(text)
-            heardInSentence = false
-            this@SpeechListener.segmentResults++
-            // Stopping on interruptions needs the words as they come. Without them, use the classic way.
-            segmentsWithoutPartials = if (partialsInSegment) 0 else segmentsWithoutPartials + 1
-            partialsInSegment = false
-            if (segmentsWithoutPartials >= 2 && segmented) {
-                segmented = false
-                recognizer?.cancel()
-                restart(0, recreate = true)
+            if (muted) {
+                if (text.isNotBlank()) onNote("Ignored while speaking: $text")
+            } else if (text.isNotBlank() || heardInSentence) {
+                onFinal(text)
             }
-        }
-
-        override fun onEndOfSegmentedSession() {
-            restart(0, recreate = false)
+            heardInSentence = false
+            restart(RESTART_MS, recreate = false)
         }
 
         override fun onError(error: Int) {
-            if (heardInSentence) onFinal("")
+            if (heardInSentence && !muted) onFinal("")
             heardInSentence = false
-            // A recognizer that can't do segmented sessions fails straight away: stop asking for one.
-            val quick = android.os.SystemClock.elapsedRealtime() - segmentStartedAt < 1500
-            if (segmented && segmentResults == 0 && quick &&
-                error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-            ) {
-                segmented = false
-                restart(0, recreate = true)
-                return
+            if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                onNote("Speech recognizer error $error, listening again")
             }
             when (error) {
-                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> restart(0, recreate = false)
+                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> restart(RESTART_MS, recreate = false)
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> restart(400, recreate = true)
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
                     onProblem("Microphone permission is missing")

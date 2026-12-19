@@ -3,6 +3,23 @@
 Every push to `main` builds a new APK, published on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Talks back, and stops going round in circles · December 2026
+
+- Speaks its answers, its plan for longer tasks, and short notes on bigger steps. "Be quiet"
+  and "talk to me" turn the voice off and on. It doesn't listen while it speaks.
+- Typing replaces what a field already holds. Before, typing a name into a search box that
+  already had it made the name twice, so nothing matched and it kept trying.
+- Coming back to the exact same screen a third time ends the task, and the AI is told when
+  it's been on a screen before and what didn't work there.
+- Talks more like a chat: it can just answer questions, gives a short plan and sticks to it,
+  and sees the full app list when you ask about your apps.
+- Starting early while you're still talking only opens an app now. It no longer presses Back
+  or Home on half a sentence.
+- Listening goes back to restarting after each sentence, because the long listening session
+  missed what was said on some phones. Speech errors are written to the session log.
+- Waits 2.5 seconds for words after it hears a voice, instead of 1.5.
+- Starting a call gets the countdown, like sending a message.
+
 ## Listens when interrupted, and faster · December 2026
 
 - Stops before the next tap as soon as it hears your voice, and plans again from what you
@@ -17,8 +34,6 @@ Every push to `main` builds a new APK, published on the
 - "Open X" and "open X and search for Y" run without the AI. Fewer AI rounds after typing,
   screenshots only when the screen's text isn't enough, shorter AI answers, and the connection
   to the AI is opened when the session starts.
-- On Android 13 and newer it tries one long listening session, so words between sentences
-  aren't lost.
 - "Close it" closes the app in front. Replies are one short line without dashes.
 - Time spent on a task no longer counts toward the 5-minute idle stop, and the pill warns 30
   seconds before it.

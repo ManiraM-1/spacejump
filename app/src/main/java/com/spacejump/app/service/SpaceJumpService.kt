@@ -54,6 +54,7 @@ class SpaceJumpService : AccessibilityService() {
     private var pilot: Pilot? = null
     private var phone: AccessibilityPhone? = null
     private var speech: SpeechListener? = null
+    private var speaker: Speaker? = null
     private var overlay: StatusOverlay? = null
     private var lastHeardAt = 0L
 
@@ -106,6 +107,9 @@ class SpaceJumpService : AccessibilityService() {
         overlay = statusOverlay
         statusOverlay.show()
 
+        val voice = Speaker(this, settings.language, onSpeaking = { on -> speech?.muted = on })
+        speaker = voice
+
         val hands = AccessibilityPhone(this)
         phone = hands
         val planner = BackedUpPlanner(main, backup)
@@ -120,6 +124,7 @@ class SpaceJumpService : AccessibilityService() {
             log = { SessionBus.add(it) },
             selfPkg = packageName,
             onStep = { what, detail -> SessionBus.step(what, detail) },
+            speak = { text -> voice.say(text) },
         )
         pilot = agent
 
@@ -143,6 +148,7 @@ class SpaceJumpService : AccessibilityService() {
                 SessionBus.add(problem)
                 statusOverlay.update(AgentStatus(com.spacejump.app.agent.Phase.ERROR, "Speech", problem))
             },
+            onNote = { note -> SessionBus.add(note) },
             onVoice = {
                 // While a video or music plays, its own sound would pause the work: wait for words instead.
                 val audio = getSystemService(AudioManager::class.java)
@@ -181,6 +187,7 @@ class SpaceJumpService : AccessibilityService() {
             }
         }
 
+        voice.say("I'm listening.")
         SessionBus.running.value = true
         SessionBus.add("Session started with ${main.name}" + (backup?.let { ", backup ${it.name}" } ?: ""))
         return null
@@ -190,6 +197,8 @@ class SpaceJumpService : AccessibilityService() {
         if (pilot == null) return
         speech?.stop()
         speech = null
+        speaker?.shutdown()
+        speaker = null
         pilot?.shutdown()
         pilot = null
         phone = null

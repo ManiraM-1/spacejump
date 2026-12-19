@@ -1,7 +1,7 @@
 package com.spacejump.app.agent
 
 enum class QuickCommand {
-    STOP, HOME, BACK, SCROLL_DOWN, SCROLL_UP, CLOSE_ALL, CLOSE_APP, WAIT, RESUME, NO;
+    STOP, HOME, BACK, SCROLL_DOWN, SCROLL_UP, CLOSE_ALL, CLOSE_APP, WAIT, RESUME, NO, QUIET, TALK;
 
     companion object {
         private val fillers = setOf("please", "hey", "ok", "okay", "now", "just", "um", "uh", "spacejump", "bro")
@@ -22,6 +22,14 @@ enum class QuickCommand {
             WAIT to setOf(
                 "wait", "wait a sec", "wait a second", "wait a minute", "wait a moment", "hold on", "hold on a sec",
                 "hold on a second", "one second", "one sec", "a second", "hang on", "give me a second",
+            ),
+            QUIET to setOf(
+                "be quiet", "stop talking", "don't talk", "don t talk", "quiet", "silence", "mute", "shut up",
+                "stop speaking", "no voice", "talk less",
+            ),
+            TALK to setOf(
+                "talk to me", "speak", "speak up", "talk", "start talking", "unmute", "talk back", "speak to me",
+                "voice on",
             ),
             RESUME to setOf("go on", "carry on", "continue", "keep going", "go ahead", "resume"),
             NO to setOf("no", "no no", "not that", "not this", "wrong", "that's wrong", "that s wrong", "that is wrong", "nope"),

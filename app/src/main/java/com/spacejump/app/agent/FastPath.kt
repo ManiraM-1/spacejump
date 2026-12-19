@@ -13,6 +13,9 @@ object FastPath {
 
     private val openers = listOf("open", "launch", "start")
     private val fillers = setOf("please", "hey", "ok", "okay", "now", "just", "bro", "spacejump", "can", "could", "you", "the", "app")
+    /** "Search for X in this app" names no app: the model works out what is meant. */
+    private val notAnApp = setOf("this", "that", "here", "it", "my", "phone", "the", "screen", "page", "there", "chat")
+
     /** Words that mean there's more to do than one open or one search. */
     private val more = setOf("then", "after", "also", "split", "send", "message", "call", "book", "buy", "pay", "order", "tell", "read", "check", "share", "post")
 
@@ -31,12 +34,12 @@ object FastPath {
         if (words.any { it in more }) return null
 
         // "search for Y on X", "search Y in X", "play Y on YouTube"
-        if (words[0] == "search" || words[0] == "play" || words[0] == "find") {
+        if (words[0] == "search" || words[0] == "play") {
             val start = if (words.getOrNull(1) == "for") 2 else 1
             val at = (words.size - 1 downTo start + 1).firstOrNull { words[it] == "on" || words[it] == "in" } ?: return null
             if (at == words.lastIndex) return null
             val app = name(at + 1, words.size)
-            if (app.isEmpty() || app.size > 3) return null
+            if (app.isEmpty() || app.size > 3 || app.all { it.lowercase() in notAnApp }) return null
             if (words[0] == "play" && app.joinToString("").lowercase() != "youtube") return null
             return Ask.Search(app.joinToString(" "), said(start, at))
         }
@@ -46,14 +49,14 @@ object FastPath {
         val and = rest.indexOf("and")
         if (and < 0) {
             val app = name(1, words.size)
-            if (app.isEmpty() || app.size > 4) return null
+            if (app.isEmpty() || app.size > 4 || app.all { it.lowercase() in notAnApp }) return null
             return Ask.Open(app.joinToString(" "))
         }
         // "open X and search for Y", with nothing after Y
         val app = name(1, 1 + and)
         val tail = rest.drop(and + 1)
         if (app.isEmpty() || app.size > 3 || tail.isEmpty() || "and" in tail) return null
-        if (tail[0] != "search" && tail[0] != "find") return null
+        if (tail[0] != "search") return null
         val from = 1 + and + 1 + if (tail.getOrNull(1) == "for") 2 else 1
         if (from >= words.size) return null
         return Ask.Search(app.joinToString(" "), said(from, words.size))

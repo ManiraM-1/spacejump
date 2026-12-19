@@ -18,6 +18,11 @@ object Guard {
         "send", "post", "publish", "tweet", "reply", "comment", "submit", "upload", "share post",
     ).map { Words.of(it) }
 
+    /** Starting a call reaches another person, like sending a message. */
+    private val calling = listOf(
+        "call", "voice call", "video call", "audio call", "dial", "start call", "call now",
+    ).map { Words.of(it) }
+
     private val destructive = listOf(
         "delete", "remove", "uninstall", "erase", "clear all", "clear data", "reset", "block",
         "unfollow", "sign out", "log out", "logout", "deactivate", "discard",
@@ -77,7 +82,7 @@ object Guard {
         if (target.editable || target.toggle) return null
         val nameWords = Words.of(target.name).takeIf { it.size <= LONGEST_BUTTON_NAME } ?: emptyList()
         val refWords = Words.of(target.ref)
-        val hit = listOf(money, outgoing, destructive).any { group ->
+        val hit = listOf(money, outgoing, calling, destructive).any { group ->
             group.any { Words.containsPhrase(nameWords, it) || Words.containsPhrase(refWords, it) }
         }
         if (hit) return "Tap \u201C${target.name.ifEmpty { target.ref }.take(40)}\u201D"

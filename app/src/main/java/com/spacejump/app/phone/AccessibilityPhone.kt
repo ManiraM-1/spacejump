@@ -145,7 +145,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
                 global(AccessibilityService.GLOBAL_ACTION_RECENTS, "Recent apps")
                 delay(350)
             }
-            is Move.Pause, is Move.Reply, is Move.Finish -> Unit
+            is Move.Pause, is Move.Plan, is Move.Reply, is Move.Finish -> Unit
         }
         noteEvent()
     }
@@ -219,9 +219,10 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
         val field = service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: focusOnlyField(screen)
             ?: throw PhoneException("No text field is selected: tap one first")
         if (field.isPassword) throw PhoneException("SpaceJump never types passwords. Please type it yourself")
-        val current = if (field.isShowingHintText || field.isPassword) "" else field.text?.toString().orEmpty()
+        // The field's old text is replaced, not added to: typing the same name again into a search
+        // box that already holds it used to make "NameName" and nothing matched.
         val args = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, current + text)
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
             throw PhoneException("This field won't take text")
@@ -453,7 +454,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
         /** The screen counts as settled after this long with no accessibility events... */
         const val QUIET_GAP_MS = 200L
         /** ...or after this long at most, because video and animations never stop sending events. */
-        const val QUIET_MAX_MS = 900L
+        const val QUIET_MAX_MS = 700L
         const val ROOT_TRIES = 15
         const val ROOT_RETRY_MS = 100L
     }
