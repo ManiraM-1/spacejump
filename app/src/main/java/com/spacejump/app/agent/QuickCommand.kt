@@ -35,11 +35,43 @@ enum class QuickCommand {
             NO to setOf("no", "no no", "not that", "not this", "wrong", "that's wrong", "that s wrong", "that is wrong", "nope"),
         )
 
+        /** Telugu words for the instant commands, written loosely in Latin letters (see [Telugu.loose]). */
+        private val telugu = mapOf(
+            STOP to setOf("apu", "apey", "apeyi", "apandi", "stop cheyi", "chalu", "cancel cheyi", "stap", "stop"),
+            HOME to setOf("home ki velu", "hom ki velu", "hom", "home"),
+            BACK to setOf("venaki", "venaki velu", "back velu", "back ki velu", "venakaki", "byak", "bak", "byak velu"),
+            SCROLL_DOWN to setOf("kindiki", "kindaki"),
+            SCROLL_UP to setOf("paiki", "piki"),
+            CLOSE_APP to setOf("muyi", "museyi", "musey", "close cheyi", "muyu"),
+            CLOSE_ALL to setOf("anni muyi", "anni museyi", "anni close cheyi", "motam museyi", "anni clear cheyi"),
+            WAIT to setOf("agu", "agandi", "oka nimisham", "oka nimisham agu", "konchem agu", "ok nimisham", "oka seconu"),
+            RESUME to setOf("konasaginchu", "kanivu", "continue cheyi", "kaniyi"),
+            NO to setOf("vadu", "kadu", "adi kadu", "vadu vadu", "kadu kadu", "ala kadu"),
+            QUIET to setOf("matladaku", "maatladaku", "nisabdanga undu", "matladakandi"),
+            TALK to setOf("matladu", "matladandi", "naatho matladu", "natho matladu"),
+        )
+        private val teluguFillers = setOf("bro", "ra", "andi", "please", "plis", "konchem", "ok", "okay")
+
         fun match(utterance: String): QuickCommand? {
             val kept = Words.of(utterance).filter { it !in fillers }
             val collapsed = kept.filterIndexed { i, w -> i == 0 || kept[i - 1] != w }.joinToString(" ")
             if (collapsed.isEmpty()) return null
-            return phrases.entries.firstOrNull { collapsed in it.value }?.key
+            phrases.entries.firstOrNull { collapsed in it.value }?.key?.let { return it }
+            return matchTelugu(utterance)
+        }
+
+        private fun matchTelugu(utterance: String): QuickCommand? {
+            val loose = Telugu.words(utterance).filter { it !in teluguFillers }
+            if (loose.isEmpty() || loose.size > 4) return null
+            val said = loose.joinToString(" ")
+            telugu.entries.firstOrNull { said in it.value }?.key?.let { return it }
+            // English commands written in Telugu script, like "స్క్రోల్ డౌన్" for "scroll down".
+            if (!Telugu.has(utterance)) return null
+            val shape = loose.map { Telugu.skeleton(it) }
+            if (shape.joinToString("").length < 3) return null
+            return phrases.entries.firstOrNull { (_, set) ->
+                set.any { phrase -> Words.of(phrase).map { Telugu.skeleton(it) } == shape }
+            }?.key
         }
     }
 }

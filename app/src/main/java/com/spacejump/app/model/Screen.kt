@@ -82,4 +82,6 @@ data class PlanRequest(
     val allApps: List<String> = emptyList(),
     /** The speech recognizer's other guesses for the latest sentence. */
     val alsoHeard: List<String> = emptyList(),
+    /** The phone can't speak Telugu, so replies must be in English. */
+    val englishOnly: Boolean = false,
 )

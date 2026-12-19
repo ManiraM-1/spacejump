@@ -6,6 +6,8 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.spacejump.app.agent.SpeechLanguage
+import com.spacejump.app.agent.Telugu
 import java.util.Locale
 
 /**
@@ -18,7 +20,12 @@ class Speaker(
     private val language: String,
     /** What is being said now, or null once it has finished. */
     private val onSpeaking: (String?) -> Unit,
+    /** Called once the voices are known: whether the phone can speak Telugu. */
+    private val onVoices: (teluguVoice: Boolean) -> Unit = {},
 ) {
+    private var english: Locale = Locale.getDefault()
+    private var telugu: Locale? = null
+    private var spokenIn: Locale? = null
     private val main = Handler(Looper.getMainLooper())
     private var ready = false
     private var pending: String? = null
@@ -30,8 +37,11 @@ class Speaker(
         main.post {
             ready = status == TextToSpeech.SUCCESS
             if (ready) {
-                val locale = language.takeIf { it.isNotBlank() }?.let { Locale.forLanguageTag(it) } ?: Locale.getDefault()
-                if (tts.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) tts.language = locale
+                val wanted = Locale.forLanguageTag(SpeechLanguage.englishVoice(language))
+                english = if (tts.isLanguageAvailable(wanted) >= TextToSpeech.LANG_AVAILABLE) wanted else Locale.getDefault()
+                val te = Locale.forLanguageTag(SpeechLanguage.TELUGU)
+                telugu = te.takeIf { tts.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE }
+                onVoices(telugu != null)
                 tts.setSpeechRate(1.1f)
                 pending?.let { say(it) }
             }
@@ -75,6 +85,12 @@ class Speaker(
             return
         }
         current = clean
+        // Telugu script is read with the Telugu voice when the phone has one.
+        val locale = telugu?.takeIf { Telugu.has(clean) } ?: english
+        if (locale != spokenIn) {
+            tts.language = locale
+            spokenIn = locale
+        }
         tts.speak(clean, TextToSpeech.QUEUE_FLUSH, Bundle(), "sj-${count++}")
     }
 

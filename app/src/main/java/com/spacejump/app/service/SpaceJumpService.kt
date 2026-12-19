@@ -110,7 +110,14 @@ class SpaceJumpService : AccessibilityService() {
         overlay = statusOverlay
         statusOverlay.show()
 
-        val voice = Speaker(this, settings.language, onSpeaking = { text -> speech?.speaking = text })
+        val voice = Speaker(
+            this, settings.language,
+            onSpeaking = { text -> speech?.speaking = text },
+            onVoices = { telugu ->
+                pilot?.speaksTelugu = telugu
+                if (!telugu) SessionBus.add("This phone has no Telugu voice, so replies are in English")
+            },
+        )
         speaker = voice
 
         val hands = AccessibilityPhone(this)

@@ -9,6 +9,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import com.spacejump.app.agent.ListenMode
+import com.spacejump.app.agent.SpeechLanguage
 
 /**
  * Listens continuously with Android's own speech recognizer. Each sentence arrives as a stream
@@ -62,6 +63,17 @@ class SpeechListener(
     private var offlineSince = 0L
     /** False once the offline recognizer turned out to lack the language. */
     private var offlineUsable = true
+    /** Which of the setting's offline packs is being tried. */
+    private var offlinePick = 0
+    /** Whether the phone is asked to switch between languages by itself. */
+    private var switching = SpeechLanguage.switchBetween(language).isNotEmpty() &&
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+    private var lastDetected = ""
+
+    /** The language to ask for right now. */
+    private fun currentLanguage(): String =
+        if (mode == ListenMode.Mode.OFFLINE) SpeechLanguage.offlineChoices(language).getOrElse(offlinePick) { "" }
+        else SpeechLanguage.listenAs(language)
 
     private fun offlineAvailable(): Boolean =
         offlineUsable && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
@@ -120,7 +132,15 @@ class SpeechListener(
             }
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
-            if (language.isNotBlank()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+            val lang = currentLanguage()
+            if (lang.isNotBlank()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+            if (switching && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val both = ArrayList(SpeechLanguage.switchBetween(language))
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
+                putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, both)
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+                putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, both)
+            }
         }
         heardInSentence = false
         try {
@@ -158,6 +178,14 @@ class SpeechListener(
         override fun onRmsChanged(rmsdB: Float) = Unit
         override fun onBufferReceived(buffer: ByteArray?) = Unit
         override fun onEndOfSpeech() = Unit
+
+        override fun onLanguageDetection(results: Bundle) {
+            val lang = results.getString(SpeechRecognizer.DETECTED_LANGUAGE).orEmpty()
+            if (lang.isNotEmpty() && lang != lastDetected) {
+                lastDetected = lang
+                onNote("Hearing $lang")
+            }
+        }
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
         override fun onPartialResults(partialResults: Bundle?) {
@@ -188,7 +216,20 @@ class SpeechListener(
             if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                 onNote("Speech recognizer error $error, listening again")
             }
+            if (SpeechLanguage.dropSwitch(error, switching)) {
+                switching = false
+                onNote("This phone can't switch languages by itself, so I'm listening in Telugu, which also catches English words")
+                restart(RESTART_MS, recreate = true)
+                return
+            }
             if (ListenMode.packMissing(error) && mode == ListenMode.Mode.OFFLINE) {
+                val choices = SpeechLanguage.offlineChoices(language)
+                if (offlinePick + 1 < choices.size) {
+                    offlinePick++
+                    onNote("No offline speech pack for that language, trying ${choices[offlinePick]}")
+                    restart(RESTART_MS, recreate = true)
+                    return
+                }
                 offlineUsable = false
                 onNote("The phone has no offline speech pack for this language. Without internet I can't hear you")
             }
