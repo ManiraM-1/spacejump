@@ -155,7 +155,7 @@ class TalkTest {
         val phone = TwoScreenPhone()
         val planner = Scripted { req -> if (req.speaking) listOf(Move.Back, Move.Home) else listOf(Move.Finish("ok")) }
         session(phone, planner) { pilot, _, _ ->
-            pilot.onHeard("okay I guess you", final = false)
+            pilot.onHeard("split the screen and search in Google Maps", final = false)
             waitUntil { planner.requests.isNotEmpty() }
             delay(100)
             assertTrue(phone.done.isEmpty())

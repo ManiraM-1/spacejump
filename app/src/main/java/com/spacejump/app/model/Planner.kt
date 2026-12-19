@@ -105,6 +105,7 @@ class OpenRouterPlanner(private val modelId: String, private val apiKey: String)
                             sendsImages = false
                             throw Retryable("$name: doesn't accept screenshots, retrying with text only")
                         }
+                        if (code == 402) throw PlannerException(creditProblem(name, why))
                         if (code == 408 || code == 429 || code >= 500) throw Retryable("$name: HTTP $code $why".trim())
                         throw PlannerException("$name: HTTP $code $why".trim())
                     }
@@ -162,8 +163,20 @@ class OpenRouterPlanner(private val modelId: String, private val apiKey: String)
     }
 }
 
+/** OpenRouter's 402: the account's credits can't cover the request. Both models share one account. */
+fun creditProblem(model: String, why: String): String {
+    val waitAndRetry = why.contains("in-flight", ignoreCase = true)
+    return "$model: OpenRouter credits are too low" +
+        (if (waitAndRetry) " for this many requests at once" else "") +
+        ". Add credits on openrouter.ai (Settings, Credits). Both models use the same OpenRouter account."
+}
+
 /** Uses [main]; if it fails before producing any move, asks [backup] instead. */
-class BackedUpPlanner(private val main: Planner, private val backup: Planner?) : Planner {
+class BackedUpPlanner(
+    private val main: Planner,
+    private val backup: Planner?,
+    private val note: (String) -> Unit = {},
+) : Planner {
     override val name: String get() = main.name
 
     override suspend fun warm() = main.warm()
@@ -176,6 +189,9 @@ class BackedUpPlanner(private val main: Planner, private val backup: Planner?) :
             throw e
         } catch (e: Exception) {
             if (produced || backup == null) throw e
+            // The backup uses the same OpenRouter account, so it can't help when credits ran out.
+            if (e.message?.contains("credits are too low") == true) throw e
+            note("Main model ${main.name} failed (${e.message?.substringAfter(": ")?.take(80)}), asking the backup ${backup.name}")
             backup.plan(request, onMove)
         }
     }

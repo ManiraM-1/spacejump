@@ -16,6 +16,8 @@ import android.view.accessibility.AccessibilityEvent
 import com.spacejump.app.R
 import com.spacejump.app.agent.Pilot
 import com.spacejump.app.agent.AgentStatus
+import com.spacejump.app.agent.AppMatch
+import com.spacejump.app.agent.Hearing
 import com.spacejump.app.data.AppSettings
 import com.spacejump.app.data.SecretStore
 import com.spacejump.app.model.BackedUpPlanner
@@ -55,6 +57,7 @@ class SpaceJumpService : AccessibilityService() {
     private var phone: AccessibilityPhone? = null
     private var speech: SpeechListener? = null
     private var speaker: Speaker? = null
+    private var knownApps: List<AppMatch.App> = emptyList()
     private var overlay: StatusOverlay? = null
     private var lastHeardAt = 0L
 
@@ -112,7 +115,7 @@ class SpaceJumpService : AccessibilityService() {
 
         val hands = AccessibilityPhone(this)
         phone = hands
-        val planner = BackedUpPlanner(main, backup)
+        val planner = BackedUpPlanner(main, backup, note = { SessionBus.add(it) })
         val agent = Pilot(
             phone = hands,
             planner = planner,
@@ -149,6 +152,7 @@ class SpaceJumpService : AccessibilityService() {
                 statusOverlay.update(AgentStatus(com.spacejump.app.agent.Phase.ERROR, "Speech", problem))
             },
             onNote = { note -> SessionBus.add(note) },
+            choose = { guesses -> Hearing.pick(guesses, knownApps) },
             onVoice = {
                 // While a video or music plays, its own sound would pause the work: wait for words instead.
                 val audio = getSystemService(AudioManager::class.java)
@@ -157,6 +161,10 @@ class SpaceJumpService : AccessibilityService() {
         )
         speech = listener
         listener.start()
+        sessionScope.launch {
+            knownApps = hands.appNames().map { AppMatch.App(it, it) }
+            listener.bias = Hearing.biasing(knownApps)
+        }
 
         SessionBus.timeline.value = emptyList()
         lastHeardAt = SystemClock.elapsedRealtime()

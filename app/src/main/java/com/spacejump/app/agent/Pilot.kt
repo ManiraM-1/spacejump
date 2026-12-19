@@ -525,7 +525,8 @@ class Pilot(
                 result = "Closed all apps"
                 phone.waitQuiet()
             } else {
-                log("No Clear all button on the recent apps screen")
+                log("No Clear all button on the recent apps screen. It showed: ${RecentsScreen.describe(recents)}")
+                say("I couldn't find the clear all button, so I went home.")
             }
             phone.perform(Move.Home, phone.capture(includeImage = false))
             say(if (result == "Closed all apps") "Closed all apps." else "Done.")
@@ -599,7 +600,7 @@ class Pilot(
             say(if (e.title == "Gave up") "I couldn't get that done, so I stopped. Tell me another way to try." else e.message ?: "")
             fail(m, e.title, e.message ?: "")
         } catch (e: PlannerException) {
-            say("I couldn't reach the AI just now.")
+            say(if (e.message?.contains("credits") == true) "Your OpenRouter credits are too low, so I can't think right now." else "I couldn't reach the AI just now.")
             fail(m, "Model problem", e.message ?: "")
         } catch (e: PhoneException) {
             say("The phone didn't let me do that.")
@@ -694,6 +695,15 @@ class Pilot(
     /** "Open X" or "search for Y on X" without the model. False when it didn't work, so the model takes over. */
     private suspend fun quickPath(m: Mission, ask: FastPath.Ask, budget: Budget): Boolean {
         val started = now()
+        val name = when (ask) {
+            is FastPath.Ask.Open -> ask.app
+            is FastPath.Ask.Search -> ask.app
+        }
+        val apps = appList ?: phone.appNames().map { AppMatch.App(it, it) }.also { appList = it }
+        if (apps.isNotEmpty() && AppMatch.find(name, apps) !is AppMatch.Result.Found) {
+            log("Quick path: \u201C$name\u201D isn't an app on this phone, asking the model")
+            return false
+        }
         val move = when (ask) {
             is FastPath.Ask.Open -> Move.Launch(ask.app)
             is FastPath.Ask.Search -> Move.Search(ask.app, ask.query)
@@ -968,14 +978,18 @@ class Pilot(
         else -> null
     }
 
+    private val openVerbs = setOf("open", "launch", "start")
+    private val leadIns = setOf("please", "hey", "ok", "okay", "now", "just", "can", "could", "you", "go", "ahead", "bro", "so")
+
     private fun dependsOnLayout(move: Move) = move is Move.Tap || move is Move.TapAt
 
     /** While the user is still talking, only moves that can't go wrong whatever they say next. */
     private fun allowedWhileSpeaking(move: Move, hearing: String): Boolean = when (move) {
         is Move.Launch -> {
-            val said = Words.of(hearing)
+            val said = Words.of(hearing).dropWhile { it in leadIns }
             val app = Words.of(move.app)
-            app.isNotEmpty() && said.containsAll(app) && said.last() !in app
+            // Only "open X…": in "split the screen and search in Google Maps" the app isn't clear yet.
+            said.firstOrNull() in openVerbs && app.isNotEmpty() && said.containsAll(app) && said.last() !in app
         }
         else -> false
     }

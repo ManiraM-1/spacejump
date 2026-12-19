@@ -25,7 +25,12 @@ class SpeechListener(
     private val onVoice: () -> Unit = {},
     /** A recognizer error worth writing to the session log, to tell why something wasn't heard. */
     private val onNote: (String) -> Unit = {},
+    /** Picks the best of the recognizer's guesses for a finished sentence. */
+    private val choose: (List<String>) -> String = { it.firstOrNull().orEmpty() },
 ) {
+    /** App names and command words the recognizer is asked to expect (Android 13 and newer). */
+    var bias: List<String> = emptyList()
+
     private companion object {
         const val VOICE_EVERY_MS = 700L
         const val RESTART_MS = 50L
@@ -73,7 +78,10 @@ class SpeechListener(
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            if (bias.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(bias))
+            }
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
             if (language.isNotBlank()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
@@ -125,7 +133,9 @@ class SpeechListener(
         }
 
         override fun onResults(results: Bundle?) {
-            val text = firstResult(results)
+            val guesses = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+            val text = if (guesses.size > 1) choose(guesses) else firstResult(results)
+            if (!muted && guesses.isNotEmpty() && text != guesses[0].trim()) onNote("Heard \u201C${guesses[0]}\u201D, took it as \u201C$text\u201D")
             if (muted) {
                 if (text.isNotBlank()) onNote("Ignored while speaking: $text")
             } else if (text.isNotBlank() || heardInSentence) {

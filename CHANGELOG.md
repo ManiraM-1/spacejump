@@ -3,6 +3,19 @@
 Every push builds and tests an APK. Releases are published by hand from `main`, on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Hears you better · December 2026
+
+- Asks the speech recognizer for up to five guesses per sentence and takes the one that is a
+  known command or names an app on your phone ("Google Play", not "Google pay").
+- On Android 13 and newer, tells the recognizer to expect your app names and the instant
+  commands.
+- The quick path only opens names that are apps on your phone; anything else goes to the AI.
+- Opening an app while you're still talking only happens when the sentence starts with "open".
+- When OpenRouter credits run low, it says so plainly instead of trying the backup model,
+  which uses the same account. The log says when the backup model answers.
+- More names for the recent apps screen's Clear all button, and the log lists what that screen
+  showed when none matched.
+
 ## Talks back, and stops going round in circles · December 2026
 
 - Speaks its answers, its plan for longer tasks, and short notes on bigger steps. "Be quiet"
