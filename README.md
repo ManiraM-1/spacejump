@@ -32,9 +32,7 @@ phone. No computer and no cable needed.
 ## Contents
 
 - [Download](#download)
-- [Install](#install)
-- [Turn on Accessibility](#turn-on-accessibility)
-- [Set up](#set-up)
+- [Getting started](#getting-started)
 - [Use it](#use-it)
 - [Check that it works](#check-that-it-works)
 - [Troubleshooting](#troubleshooting)
@@ -57,11 +55,16 @@ newest one is always on that page.
 - An Android phone with **Android 11 or newer**. Check it in **Settings → About phone →
   Android version**.
 - An **OpenRouter account with a little credit**. The AI model runs there, and you pay
-  OpenRouter directly for what you use. The [Set up](#set-up) section shows how.
+  OpenRouter directly for what you use. [Getting started](#getting-started) shows how to get one.
 
 ---
 
-## Install
+## Getting started
+
+Setup takes about five minutes and has four parts: install the app, get an OpenRouter key,
+give SpaceJump the permissions it needs, and save the key in the app.
+
+### 1. Install the app
 
 1. Tap the downloaded APK, in your browser's downloads or in the **Files** app.
 2. If Android says your browser or Files app **isn't allowed to install unknown apps**, tap
@@ -75,14 +78,46 @@ newest one is always on that page.
 > **Updating later:** download the newer APK and install it over the old one. Your settings
 > and key stay.
 
----
+### 2. Get an OpenRouter API key
 
-## Turn on Accessibility
+**What it is:** SpaceJump doesn't run its own AI servers. It uses AI models through
+[OpenRouter](https://openrouter.ai), a service that gives one account access to many models.
+An **API key** is a long password that lets the app use your OpenRouter account. You pay
+OpenRouter directly for what the app uses. SpaceJump never sees your payment details.
+
+**Do I need to pay?** Yes, a little. The default models are paid models, so your account
+needs credit before SpaceJump can work. They're cheap: the main model is listed at about
+3 US cents per million tokens (pieces of words) it reads and 60 cents per million it writes.
+OpenRouter adds a small card fee on top of the credit you buy. Current prices are on each
+model's page at [openrouter.ai/models](https://openrouter.ai/models).
+
+**Steps:**
+
+1. Go to **[openrouter.ai](https://openrouter.ai)** and sign in. Google sign-in works, or you
+   can create an account with your email address.
+2. Open **[openrouter.ai/settings/credits](https://openrouter.ai/settings/credits)** and add
+   credit with a card. A small amount is enough to start.
+3. Open **[openrouter.ai/keys](https://openrouter.ai/keys)** and create a new key.
+4. Give it a name you'll recognise, such as `SpaceJump`. Setting a **credit limit** is a good
+   idea: if the key is ever misused, it can't spend more than that.
+5. Create it, then **copy the key straight away**. It starts with `sk-or-v1-`, and
+   OpenRouter shows the whole key **only once**. If you lose it, delete it and create a new one.
+
+**Keep the key private.** Anyone who has it can spend your credit. Don't share it in chats,
+screenshots or code. If you think someone has seen it, delete it at
+[openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) and create a new one.
+
+### 3. Give SpaceJump its permissions
+
+Open SpaceJump and tap the **Finish setup** card, or the **⚙ settings** button in the top
+right. The **Setup** list shows three items, and each one gets a tick once it's done.
+
+#### Accessibility
 
 SpaceJump uses Android's **Accessibility** permission to read what's on the screen and to tap
 and type for you. Without it, the app can't do anything.
 
-1. Open SpaceJump and tap **Open Accessibility settings**.
+1. Tap **Accessibility**. Android's Accessibility settings open.
 2. Find the list of installed apps. Its name depends on your phone:
 
    | Phone | Where SpaceJump is listed |
@@ -94,10 +129,11 @@ and type for you. Without it, the app can't do anything.
    | Vivo, iQOO | **Installed services** |
 
 3. Tap **SpaceJump**, turn the switch **on**, and tap **Allow**.
+4. Go back to SpaceJump.
 
 Turn on **only SpaceJump**. Leave everything else on that page, such as TalkBack, as it is.
 
-### Is the switch greyed out, or does it say "Restricted setting"?
+#### Is the switch greyed out, or does it say "Restricted setting"?
 
 Android 13 and newer block Accessibility for apps installed from an APK file until you allow
 it once:
@@ -109,34 +145,28 @@ it once:
    then come back to the menu.*
 3. Go back to Accessibility and turn SpaceJump on.
 
----
+#### Microphone
 
-## Set up
+Tap **Microphone** and choose **While using the app**. SpaceJump only listens while a session
+is running.
 
-### 1. Get an OpenRouter API key
+#### Notifications
 
-1. Sign in at **[openrouter.ai](https://openrouter.ai)**. Google sign-in works.
-2. Add some credit at **[openrouter.ai/settings/credits](https://openrouter.ai/settings/credits)**.
-   A small amount is enough to try it.
-3. Create a key at **[openrouter.ai/keys](https://openrouter.ai/keys)**. Name it `SpaceJump`.
-   You can also set a spending limit on the key.
-4. Copy the key. It starts with `sk-or-`, and OpenRouter shows it only once.
+The first time you tap **Talk**, Android asks to allow notifications. Tap **Allow**. The
+notification is what lets SpaceJump keep listening while you use other apps.
 
-### 2. Save it in the app
+### 4. Save your key in the app
 
-1. Open SpaceJump, paste the key into **OpenRouter API key** and tap **Save key**.
-2. The line above the box changes to **OpenRouter key: saved**, and the box clears.
+1. In the same **Setup** list, tap **OpenRouter key**.
+2. Paste the key you copied and tap **Save**.
+3. The row now shows **Saved** and the last four characters of your key.
 
-The key is encrypted with your phone's Android Keystore. It's never shared with anyone except
-OpenRouter.
+The key is encrypted with your phone's Android Keystore and is only ever sent to OpenRouter.
+To change it later, tap **OpenRouter key** again. **Remove** deletes it from the phone.
 
-### 3. Allow the microphone and notifications
+That's it. Go back to the home screen and tap **Talk**.
 
-- Tap **Allow microphone** and choose **While using the app**.
-- When you first tap **Talk**, allow notifications. The notification is what lets SpaceJump
-  keep listening while you use other apps.
-
-### 4. Choose models (optional)
+### Choose models (optional)
 
 The defaults work out of the box:
 
@@ -145,11 +175,12 @@ The defaults work out of the box:
 | Main | `deepseek/deepseek-v4.1-flash-1214` | Very fast, so it reacts while you're still talking |
 | Backup | `openai/gpt-6.1-terra` | Used automatically if the main model fails |
 
-You can type any other [OpenRouter model](https://openrouter.ai/models) ID that accepts
-images. Tap **Save models** afterwards.
+To change them, open settings and tap **Main** or **Backup** under **Models**. Pick one from the
+list, or choose **Custom model ID…** and type any [OpenRouter model](https://openrouter.ai/models)
+ID that accepts images.
 
-**Speech language** is optional. Leave it empty to use your phone's language, or enter a code
-such as `en-IN` or `te-IN`.
+**Speech language**, also under **Models**, is optional. **Phone default** uses your phone's
+language. Tap it to pick the language you speak instead.
 
 ---
 
