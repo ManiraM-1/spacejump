@@ -244,7 +244,7 @@ within 5 seconds after it finishes, or within 30 seconds after you say "no".
 
 Run through this once after setup:
 
-- [ ] The app shows **Accessibility: on**, **Microphone: allowed** and **OpenRouter key: saved**.
+- [ ] In SpaceJump's settings, **Setup** shows **Accessibility: On**, **Microphone: Allowed** and **OpenRouter key: Saved**, each with a tick, and the home screen no longer shows the **Finish setup** card.
 - [ ] Tapping **Talk** sends the app to the background, and the **status pill** appears at the top.
 - [ ] While you speak, the pill shows your words in quotes.
 - [ ] Say **"open the calculator and work out 20 times 4"**. The calculator opens and shows **80**.
