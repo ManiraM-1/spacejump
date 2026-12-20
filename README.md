@@ -250,8 +250,8 @@ Run through this once after setup:
 - [ ] Say **"open the calculator and work out 20 times 4"**. The calculator opens and shows **80**.
 - [ ] Say **"stop"**. The pill shows **Stopped**, then **Listening**.
 
-If a step fails, open SpaceJump and scroll to the **Session log** at the bottom. It shows what
-was heard, what the AI replied, and any error.
+If a step fails, open SpaceJump's settings and tap **Session log** under **Help**. It shows
+what was heard, what the AI replied, and any error.
 
 ---
 
