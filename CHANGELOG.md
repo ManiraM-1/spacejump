@@ -3,6 +3,17 @@
 Every push builds and tests an APK. Releases are published by hand from `main`, on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Auto language, fixed · December 2026
+
+- Auto now starts in English and follows the language you speak: it moves to Telugu when a
+  sentence has Telugu words, and back to English when you speak English. It no longer depends
+  on the phone switching languages by itself.
+- English that arrives in Telugu letters gets an English answer.
+- A sentence ends after 1.5 seconds without new words, even if the recognizer keeps listening.
+- Half a sentence no longer asks the AI, unless it starts with "open". That saves time and
+  stops the repeated "launch" lines in the log.
+- A speech server hiccup no longer counts as having no internet.
+
 ## Payment apps · December 2026
 
 - When you open Google Pay, PhonePe, Paytm, BHIM or a bank app, a notification offers to switch
@@ -14,7 +25,7 @@ Every push builds and tests an APK. Releases are published by hand from `main`, 
 ## Telugu · December 2026
 
 - New Speech language choice, **Auto: English and Telugu**, now the default. It hears either
-  language or both mixed. On Android 14 and newer it also asks the phone to switch between them.
+  language or both mixed.
 - App names spoken in Telugu letters ("యూట్యూబ్") are matched to the real app.
 - Telugu word order opens and searches apps without the AI: "YouTube open cheyyi",
   "YouTube lo paatalu search cheyyi".

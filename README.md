@@ -237,7 +237,7 @@ was heard, what the AI replied, and any error.
 | **Model Error** with "HTTP 404" or "no endpoints" | That model ID isn't available. Pick another, or reset to the defaults. |
 | It doesn't hear me | Check the microphone permission. Some phones also need the **Google** app installed and up to date, because it provides speech recognition. |
 | It beeps each time it starts listening | That's Android's speech recognizer. Some phones let you turn the sound off in the Google app's voice settings. |
-| Auto doesn't understand my English | Auto listens as Telugu, which also writes English words. On Android 14 and newer it also asks the phone to switch to English by itself, but not every phone does. If it keeps mishearing your English, pick **English (India)** in Settings. |
+| Auto mishears the first sentence after I switch language | Auto listens in the language you spoke last. It starts in English, moves to Telugu when it hears Telugu words, and back when you speak English. The first sentence in the new language can come out a little off, and the AI usually still understands it. If you only speak one language, pick it in Settings. |
 | It answers in English when I speak Telugu | Your phone has no Telugu voice. Open **Settings**, search for **text to speech**, open the engine's settings, and install Telugu. |
 | It doesn't hear me without internet | SpaceJump then uses the phone's offline speech recognizer, which needs your language downloaded. Open **Settings**, search for **offline speech recognition** (on some phones it is under **Google → Voice**), and download your language. |
 | It stops listening after a while | Turn off battery optimisation: **Settings → Apps → SpaceJump → Battery → Unrestricted**. |

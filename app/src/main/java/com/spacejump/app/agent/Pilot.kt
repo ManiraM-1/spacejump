@@ -208,7 +208,9 @@ class Pilot(
             } else {
                 // Words while a task runs: freeze it until the sentence is complete.
                 if (running != null) hushNow(MAX_HUSH_MS)
-                if (Words.of(heard).size >= MIN_WORDS_TO_START && QuickCommand.match(heard) == null &&
+                // Only "open X…" can act before the sentence ends, so only that starts early:
+                // asking the AI about anything else mid-sentence costs time and does nothing.
+                if (Words.of(heard).size >= MIN_WORDS_TO_START && startsWithOpen(heard) && QuickCommand.match(heard) == null &&
                     !StatusQuestion.matches(heard) && !Utterance.startsAsQuestion(heard)
                 ) {
                     begin(heard, final = false)
@@ -1052,6 +1054,8 @@ class Pilot(
     private fun dependsOnLayout(move: Move) = move is Move.Tap || move is Move.TapAt
 
     /** While the user is still talking, only moves that can't go wrong whatever they say next. */
+    private fun startsWithOpen(text: String): Boolean = Words.of(text).dropWhile { it in leadIns }.firstOrNull() in openVerbs
+
     private fun allowedWhileSpeaking(move: Move, hearing: String): Boolean = when (move) {
         is Move.Launch -> {
             val said = Words.of(hearing).dropWhile { it in leadIns }

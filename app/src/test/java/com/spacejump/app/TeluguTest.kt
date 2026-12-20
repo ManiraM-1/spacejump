@@ -104,17 +104,13 @@ class TeluguTest {
         assertNull(QuickCommand.match("tell me a joke"))
     }
 
-    @Test fun autoListensAsTeluguAndCanSwitchToEnglish() {
-        assertEquals("te-IN", SpeechLanguage.listenAs(SpeechLanguage.AUTO))
-        assertEquals("en-IN", SpeechLanguage.listenAs("en-IN"))
-        assertEquals(listOf("te-IN", "en-IN"), SpeechLanguage.switchBetween(SpeechLanguage.AUTO))
-        assertTrue(SpeechLanguage.switchBetween("te-IN").isEmpty())
-        assertEquals(listOf("te-IN", "en-IN"), SpeechLanguage.offlineChoices(SpeechLanguage.AUTO))
+    @Test fun autoStartsInEnglish() {
+        assertEquals("en-IN", SpeechLanguage.listenAs(SpeechLanguage.AUTO))
+        assertEquals("te-IN", SpeechLanguage.listenAs("te-IN"))
+        assertEquals(listOf("en-IN", "te-IN"), SpeechLanguage.offlineChoices(SpeechLanguage.AUTO))
+        assertEquals(listOf("te-IN", "en-IN"), SpeechLanguage.offlineChoices(SpeechLanguage.AUTO, current = "te-IN"))
         assertEquals(listOf("en-US"), SpeechLanguage.offlineChoices("en-US"))
         assertEquals("en-IN", SpeechLanguage.englishVoice(SpeechLanguage.AUTO))
-        assertTrue(SpeechLanguage.dropSwitch(13, switching = true))
-        assertFalse(SpeechLanguage.dropSwitch(13, switching = false))
-        assertFalse(SpeechLanguage.dropSwitch(2, switching = true))
     }
 
     @Test fun theBriefSaysWhenRepliesMustBeEnglish() {
