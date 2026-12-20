@@ -15,10 +15,17 @@
 
 <h3 align="center">Say what you want. Watch your phone do it.</h3>
 
-SpaceJump is a voice-driven AI agent that operates your Android phone in real time. You tap
-**Talk**, leave the app and speak: *"open YouTube and search for lo-fi music"*, *"what's my
-battery percentage?"*, *"turn on Wi-Fi"*. SpaceJump reads the screen, decides what to do, and
-taps, types and scrolls for you, right on the phone. No computer and no cable needed.
+SpaceJump is a voice-driven AI agent that operates your Android phone in real time. Tap
+**Talk**, leave the app and say one sentence. SpaceJump turns it into every step it takes,
+across apps:
+
+- *"Open WhatsApp and tell Ravi I'm 10 minutes late"*
+- *"Find the nearest petrol bunk on Maps and start navigation"*
+- *"Split the screen with YouTube and Calculator"*
+- *"Play the latest Telugu songs on YouTube"*
+
+It reads the screen, decides what to do, and taps, types and scrolls for you, right on the
+phone. No computer and no cable needed.
 
 ---
 
