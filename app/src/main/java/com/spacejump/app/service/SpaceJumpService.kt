@@ -18,6 +18,7 @@ import com.spacejump.app.agent.Pilot
 import com.spacejump.app.agent.AgentStatus
 import com.spacejump.app.agent.AppMatch
 import com.spacejump.app.agent.Hearing
+import com.spacejump.app.agent.PaymentApps
 import com.spacejump.app.data.AppSettings
 import com.spacejump.app.data.SecretStore
 import com.spacejump.app.model.BackedUpPlanner
@@ -50,6 +51,24 @@ class SpaceJumpService : AccessibilityService() {
         private const val IDLE_STOP_MS = 5 * 60_000L
         /** The banner warns this long before the idle stop. */
         private const val IDLE_WARN_MS = 30_000L
+        private const val PAYMENT_CHANNEL = "payment_apps"
+        private const val PAYMENT_NOTIFICATION_ID = 2
+        private const val ACTION_SWITCH_OFF = "com.spacejump.app.SWITCH_OFF"
+        private const val ACTION_NOT_NOW = "com.spacejump.app.NOT_NOW"
+    }
+
+    private val paymentWatch = PaymentApps.Watch()
+
+    /** The buttons on the payment app notification. */
+    private val paymentReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            getSystemService(NotificationManager::class.java).cancel(PAYMENT_NOTIFICATION_ID)
+            if (intent?.action == ACTION_SWITCH_OFF) {
+                SessionBus.add("Switched SpaceJump off for a payment app")
+                stopSession()
+                disableSelf()
+            }
+        }
     }
 
     private var scope: CoroutineScope? = null
@@ -72,20 +91,77 @@ class SpaceJumpService : AccessibilityService() {
         instance = this
         SessionBus.serviceConnected.value = true
         registerReceiver(stopReceiver, IntentFilter(ACTION_STOP), Context.RECEIVER_NOT_EXPORTED)
+        registerReceiver(
+            paymentReceiver,
+            IntentFilter().apply {
+                addAction(ACTION_SWITCH_OFF)
+                addAction(ACTION_NOT_NOW)
+            },
+            Context.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         phone?.noteEvent()
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) watchForPaymentApps(event.packageName?.toString().orEmpty())
+    }
+
+    /** A payment or bank app came to the front: stop a task the user didn't aim there, and offer to switch off. */
+    private fun watchForPaymentApps(pkg: String) {
+        val now = SystemClock.elapsedRealtime()
+        val since = phone?.lastActedAt?.takeIf { it > 0 }?.let { now - it } ?: Long.MAX_VALUE
+        val action = paymentWatch.onFront(pkg, packageName, taskRunning = pilot?.busy == true, sinceOwnMove = since, now = now)
+        if (action !is PaymentApps.Watch.Action.Offer) return
+        if (action.stopTask) pilot?.stopBecause("Payment app opened", "A payment app opened, so I stopped.")
+        offerSwitchOff(action.pkg)
+    }
+
+    private fun offerSwitchOff(pkg: String) {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(PAYMENT_CHANNEL, getString(R.string.payment_channel_name), NotificationManager.IMPORTANCE_HIGH)
+        )
+        val name = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (e: Exception) {
+            null
+        }
+        val switchOff = PendingIntent.getBroadcast(
+            this, 2, Intent(ACTION_SWITCH_OFF).setPackage(packageName), PendingIntent.FLAG_IMMUTABLE
+        )
+        val notNow = PendingIntent.getBroadcast(
+            this, 3, Intent(ACTION_NOT_NOW).setPackage(packageName), PendingIntent.FLAG_IMMUTABLE
+        )
+        val text = getString(R.string.payment_notification_text)
+        val notification = Notification.Builder(this, PAYMENT_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_spacejump)
+            .setContentTitle(if (name != null) getString(R.string.payment_notification_title, name) else getString(R.string.payment_notification_title_any))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setCategory(Notification.CATEGORY_RECOMMENDATION)
+            .setAutoCancel(true)
+            .setTimeoutAfter(PaymentApps.REOFFER_MS * 2)
+            .addAction(Notification.Action.Builder(null, getString(R.string.payment_switch_off), switchOff).build())
+            .addAction(Notification.Action.Builder(null, getString(R.string.payment_not_now), notNow).build())
+            .build()
+        try {
+            manager.notify(PAYMENT_NOTIFICATION_ID, notification)
+            SessionBus.add("Offered to switch off for ${name ?: pkg}")
+        } catch (e: SecurityException) {
+            SessionBus.add("Couldn't show the payment app notice: notifications are off")
+        }
     }
 
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
         stopSession()
-        try {
-            unregisterReceiver(stopReceiver)
-        } catch (e: IllegalArgumentException) {
-            // It was never registered.
+        for (receiver in listOf(stopReceiver, paymentReceiver)) {
+            try {
+                unregisterReceiver(receiver)
+            } catch (e: IllegalArgumentException) {
+                // It was never registered.
+            }
         }
         instance = null
         SessionBus.serviceConnected.value = false

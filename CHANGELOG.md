@@ -3,6 +3,14 @@
 Every push builds and tests an APK. Releases are published by hand from `main`, on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Payment apps · December 2026
+
+- When you open Google Pay, PhonePe, Paytm, BHIM or a bank app, a notification offers to switch
+  SpaceJump off in one tap. These apps refuse to pay while any app holds the accessibility
+  permission, which protects you from screen-reading scams. SpaceJump doesn't get around that.
+- If a SpaceJump task is running when you open a payment app yourself, the task stops and it
+  says so. A payment you asked SpaceJump to make works as before.
+
 ## Telugu · December 2026
 
 - New Speech language choice, **Auto: English and Telugu**, now the default. It hears either

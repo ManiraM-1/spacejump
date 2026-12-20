@@ -35,6 +35,11 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
     private val readings = LinkedHashMap<Long, Reading>()
 
     /** Called by the service for every accessibility event, so [waitQuiet] knows when the screen settles. */
+    /** When SpaceJump last acted on the screen itself. */
+    @Volatile
+    var lastActedAt = 0L
+        private set
+
     fun noteEvent() {
         lastEventAt = SystemClock.elapsedRealtime()
     }
@@ -147,6 +152,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
             }
             is Move.Pause, is Move.Plan, is Move.Reply, is Move.Finish -> Unit
         }
+        lastActedAt = SystemClock.elapsedRealtime()
         noteEvent()
     }
 

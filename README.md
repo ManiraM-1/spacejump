@@ -241,6 +241,7 @@ was heard, what the AI replied, and any error.
 | It answers in English when I speak Telugu | Your phone has no Telugu voice. Open **Settings**, search for **text to speech**, open the engine's settings, and install Telugu. |
 | It doesn't hear me without internet | SpaceJump then uses the phone's offline speech recognizer, which needs your language downloaded. Open **Settings**, search for **offline speech recognition** (on some phones it is under **Google → Voice**), and download your language. |
 | It stops listening after a while | Turn off battery optimisation: **Settings → Apps → SpaceJump → Battery → Unrestricted**. |
+| Google Pay or a bank app won't pay | These apps refuse to pay while any app has the accessibility permission. Tap **Switch off SpaceJump** on the notification that appears, pay, then turn SpaceJump back on in **Settings → Accessibility**. |
 | A banking or payment app shows black | Those apps block screen reading on purpose. SpaceJump can't operate them. |
 | "App not installed" when updating | The new APK was signed with a different key. Uninstall SpaceJump, then install the new APK. |
 

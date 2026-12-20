@@ -364,6 +364,13 @@ class Pilot(
 
     fun stop() = halt("Stopped")
 
+    /** Stops a running task, or a countdown, for a reason that isn't the user's words, and says [spoken]. */
+    fun stopBecause(title: String, spoken: String) {
+        if (running == null && !countingDown) return
+        halt(title)
+        say(spoken)
+    }
+
     fun shutdown() {
         job?.cancel()
         job = null
