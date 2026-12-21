@@ -43,7 +43,7 @@ object LanguagePick {
      */
     fun pick(english: String, telugu: String, teluguConfidence: Float): Pick {
         if (telugu.isBlank()) return Pick.ENGLISH
-        if (english.isBlank()) return Pick.TELUGU
+        // An empty English text isn't a sign of Telugu: the English model also hears nothing sometimes.
         if (hasCommandVerb(telugu)) return Pick.TELUGU
         return if (teluguConfidence - consonantEndings(telugu) > THRESHOLD) Pick.TELUGU else Pick.ENGLISH
     }
