@@ -110,7 +110,7 @@ screenshots or code. If you think someone has seen it, delete it at
 ### 3. Give SpaceJump its permissions
 
 Open SpaceJump and tap the **Finish setup** card, or the **⚙ settings** button in the top
-right. The **Setup** list shows three items, and each one gets a tick once it's done.
+right. The **Setup** list has three required items and an optional payment app list.
 
 #### Accessibility
 
@@ -179,8 +179,12 @@ To change them, open settings and tap **Main** or **Backup** under **Models**. P
 list, or choose **Custom model ID…** and type any [OpenRouter model](https://openrouter.ai/models)
 ID that accepts images.
 
-**Speech language**, also under **Models**, is optional. **Phone default** uses your phone's
-language. Tap it to pick the language you speak instead.
+Under **Settings → Models → Speech language**, choose **Auto: English and Telugu** to
+switch between languages. Auto starts in English and uses the words it hears to choose
+the next listening language. Try “YouTube open cheyyi” or “యూట్యూబ్ ఓపెన్ చెయ్యి”.
+If your phone has no Telugu voice, spoken replies fall back to English. New installations
+default to Auto. Updates keep an explicitly saved language. Restart the voice session
+after changing this setting.
 
 ---
 
@@ -269,7 +273,7 @@ what was heard, what the AI replied, and any error.
 | It beeps each time it starts listening | That's Android's speech recognizer. Some phones let you turn the sound off in the Google app's voice settings. |
 | It doesn't hear me without internet | SpaceJump then uses the phone's offline speech recognizer, which needs your language downloaded. Open **Settings**, search for **offline speech recognition** (on some phones it is under **Google → Voice**), and download your language. |
 | It stops listening after a while | Turn off battery optimisation: **Settings → Apps → SpaceJump → Battery → Unrestricted**. |
-| A banking or payment app shows black | Those apps block screen reading on purpose. SpaceJump can't operate them. |
+| SpaceJump turned off when I opened another app | Some multipurpose apps register for UPI. Close the app and turn SpaceJump back on manually in Android Accessibility settings. |
 | "App not installed" when updating | The new APK was signed with a different key. Uninstall SpaceJump, then install the new APK. |
 
 ---
@@ -312,18 +316,21 @@ Each task is limited to 30 moves and 10 rounds, so it can't run away.
 
 ## Safety and privacy
 
-- **Risky steps get a 3-second countdown.** Before anything that sends, posts, pays, buys or
-  deletes, the pill counts down with a **Cancel** button. SpaceJump checks for these words
-  itself, so it doesn't rely on the AI remembering to ask.
-- **It never types passwords, PINs or card numbers.** On a UPI or card PIN screen it stops
-  and hands over to you.
-- **It can't switch itself off or change its own settings,** so an instruction it reads on a
-  web page or in a message can't disable it. Text on screen is treated as content, never as a
-  command.
+- **Before paying**, tap **Turn off SpaceJump access before paying** on the home screen.
+  Check that SpaceJump is off in Android Accessibility settings before opening your bank.
+- **Automatic switch-off.** Even when idle, SpaceJump checks app identities locally. When it
+  detects a protected app, it requests Android to disable its own service and ends the session.
+  This includes known banks, apps registered for UPI payments and any extra apps you
+  select under **Settings → Payment apps**. Saving that list ends an active session.
+  Detection can be late or incomplete. After leaving the payment app, turn SpaceJump back on
+  manually in Android Accessibility settings.
+- **Checkout in other apps.** Recognized payment controls and PIN screens stop automation.
+  Never dictate payment details or PINs. Handle payments yourself.
+- **Other sensitive actions** such as sending or deleting still have a countdown with a Cancel button.
 - **It stops listening by itself** after 5 minutes without speech.
 - **You can always stop it:** say "stop", tap **Stop** on the pill, or use **Stop** in the
   notification.
-- **What leaves your phone:** while a session is running, each step sends a screenshot and the
+- **What leaves your phone:** while a session is running, a step can send a screenshot and the
   list of on-screen items to OpenRouter and the model provider you chose. Nothing is sent when
   no session is running. Stop the session before opening anything private.
 - **Your key** is stored encrypted on your phone and is only sent to OpenRouter.

@@ -22,9 +22,13 @@ object ListenMode {
     private val noInternet = setOf(NETWORK_TIMEOUT, NETWORK, SERVER, SERVER_DISCONNECTED)
     private val noLanguagePack = setOf(LANGUAGE_NOT_SUPPORTED, LANGUAGE_UNAVAILABLE)
 
-    /** The mode to switch to after [error], or null to stay as it is. */
-    fun afterError(mode: Mode, error: Int, offlineAvailable: Boolean): Mode? = when {
-        mode == Mode.ONLINE && error in noInternet && offlineAvailable -> Mode.OFFLINE
+    /**
+     * The mode to switch to after [error], or null to stay as it is. A server error while the
+     * phone has internet is a hiccup, not a lost connection, so only [hasInternet] false moves
+     * listening offline.
+     */
+    fun afterError(mode: Mode, error: Int, offlineAvailable: Boolean, hasInternet: Boolean = false): Mode? = when {
+        mode == Mode.ONLINE && error in noInternet && offlineAvailable && !hasInternet -> Mode.OFFLINE
         mode == Mode.OFFLINE && error in noLanguagePack -> Mode.ONLINE
         else -> null
     }

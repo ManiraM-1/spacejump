@@ -15,6 +15,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.spacejump.app.agent.AppMatch
+import com.spacejump.app.agent.Guard
 import com.spacejump.app.model.Dir
 import com.spacejump.app.model.Move
 import com.spacejump.app.model.Screen
@@ -26,7 +27,50 @@ import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-class AccessibilityPhone(private val service: AccessibilityService) : PhoneControl {
+class AccessibilityPhone(
+    private val service: AccessibilityService,
+    private val payments: PaymentPolicy,
+    private val stopSession: () -> Unit,
+    private val disableAccess: () -> Unit,
+) : PhoneControl {
+    private var invalid = false
+
+    fun invalidate() {
+        invalid = true
+        readings.clear()
+    }
+
+    private fun appPackages() = service.windows
+        .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        .map { it.root?.packageName?.toString() }
+
+    private fun stopForPayment(protectedApp: Boolean = false): Nothing {
+        if (!invalid) {
+            invalidate()
+            if (protectedApp) disableAccess() else stopSession()
+        }
+        throw PhoneException("SpaceJump stopped. Handle payments yourself.")
+    }
+
+    private fun checkWindows() {
+        val active = frontPackage()
+        val apps = appPackages()
+        if (invalid || payments.protects(active) || apps.any(payments::protects)) stopForPayment(protectedApp = true)
+        if (!payments.permits(active, apps)) {
+            throw PhoneException("Cannot verify the active app")
+        }
+    }
+
+    private fun checkPackage(pkg: String?) {
+        if (payments.protects(pkg)) stopForPayment(protectedApp = true)
+        if (pkg.isNullOrBlank()) throw PhoneException("Unknown app")
+    }
+
+    private fun checkNode(node: AccessibilityNodeInfo) {
+        checkWindows()
+        checkPackage(node.packageName?.toString())
+    }
+
 
     @Volatile
     private var lastEventAt = 0L
@@ -44,7 +88,11 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
     override suspend fun capture(includeImage: Boolean): Screen {
         val size = bounds()
         val (roots, active) = roots(size)
+        checkWindows()
+        roots.forEach { checkPackage(it.packageName?.toString()) }
         val reading = withContext(Dispatchers.Default) { ScreenReader(size).read(roots) }
+        checkWindows()
+        if (Guard.paymentScreen(reading.elements)) stopForPayment()
         val pkgs = roots.map { it.packageName?.toString().orEmpty() }.filter { it.isNotEmpty() }.distinct()
         val pkg = active.ifEmpty { pkgs.firstOrNull().orEmpty() }
         val takenAt = SystemClock.elapsedRealtimeNanos()
@@ -124,6 +172,9 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
     }
 
     override suspend fun perform(move: Move, screen: Screen) {
+        checkWindows()
+        screen.pkgs.forEach(::checkPackage)
+        if (Guard.paymentAction(move, screen)) stopForPayment()
         when (move) {
             is Move.Tap -> {
                 val e = screen.element(move.id) ?: throw PhoneException("No element ${move.id} on this screen")
@@ -155,6 +206,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
     private suspend fun clickNode(node: AccessibilityNodeInfo): Boolean {
         if (!node.refresh() || !node.isVisibleToUser || !node.isEnabled) return false
         val target = generateSequence(node) { it.parent }.take(4).firstOrNull { it.isClickable } ?: return false
+        checkNode(target)
         if (!target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return false
         delay(60)
         return true
@@ -167,6 +219,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
             Dir.UP, Dir.LEFT -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         }
         if (dir == Dir.LEFT || dir == Dir.RIGHT) return false
+        checkNode(node)
         if (!node.performAction(action)) return false
         delay(150)
         return true
@@ -193,6 +246,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
     }
 
     private suspend fun stroke(path: Path, ms: Long) {
+        checkWindows()
         val done = suspendCancellableCoroutine<Boolean> { cont ->
             val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build()
             val sent = service.dispatchGesture(g, object : AccessibilityService.GestureResultCallback() {
@@ -210,6 +264,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
     }
 
     private fun global(action: Int, what: String) {
+        checkWindows()
         if (!service.performGlobalAction(action)) throw PhoneException("$what didn't work here")
     }
 
@@ -224,10 +279,12 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
+        checkNode(field)
         if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
             throw PhoneException("This field won't take text")
         }
         delay(100)
+        if (submit) checkNode(field)
         if (submit && !field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) {
             throw PhoneException("Typed, but this keyboard has no action key to press")
         }
@@ -239,7 +296,9 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
         if (fields.size != 1) return null
         val node = reading.nodes[fields[0].id] ?: return null
         if (!node.refresh()) return null
+        checkNode(node)
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        checkNode(node)
         node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         delay(250)
         return service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: node
@@ -283,6 +342,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
     /** Opens an app straight on its search results, for apps whose search can be opened by a link. */
     private suspend fun search(name: String, query: String) {
         val pkg = resolve(name)
+        checkPackage(pkg)
         val q = Uri.encode(query)
         val link = when (pkg) {
             "com.google.android.youtube" -> "https://www.youtube.com/results?search_query=$q"
@@ -293,6 +353,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
             else -> throw PhoneException("This app can't open search results directly: open it and use its search box")
         }
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        checkWindows()
         try {
             service.startActivity(intent)
         } catch (e: Exception) {
@@ -361,6 +422,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (beside) intent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
         else intent.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        checkWindows()
         service.startActivity(intent)
     }
 
@@ -375,6 +437,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
 
     private suspend fun launch(name: String, beside: Boolean) {
         val pkg = resolve(name)
+        checkPackage(pkg)
         startApp(pkg, name, beside)
         if (waitFor(4000) { SplitState.shows(windowsNow(), pkg) }) delay(200)
     }
@@ -391,6 +454,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
      */
     private suspend fun split(name: String) {
         val pkg = resolve(name)
+        checkPackage(pkg)
         val front = frontPackage()
         if (splitNow()) {
             startApp(pkg, name, beside = true)
@@ -400,6 +464,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
         }
         if (front == pkg) throw PhoneException("\"$name\" is the app in front. Open the other app first, then split with \"$name\"")
 
+        checkWindows()
         val toggled = service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN) &&
             waitFor(2000) { splitNow() }
         if (toggled) delay(250)
@@ -432,6 +497,7 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
         for (attempt in 1..3) {
             val wait = SHOT_GAP_MS - (SystemClock.elapsedRealtime() - lastShotAt)
             if (wait > 0) delay(wait)
+            checkWindows()
             val bitmap = try {
                 grab()
             } catch (e: ShotFailed) {
@@ -439,6 +505,12 @@ class AccessibilityPhone(private val service: AccessibilityService) : PhoneContr
             }
             lastShotAt = SystemClock.elapsedRealtime()
             if (bitmap != null) {
+                try {
+                    checkWindows()
+                } catch (e: Exception) {
+                    bitmap.recycle()
+                    throw e
+                }
                 return withContext(Dispatchers.Default) {
                     val scale = minOf(1f, IMAGE_WIDTH.toFloat() / size.width().coerceAtLeast(1))
                     val w = (bitmap.width * scale).toInt().coerceAtLeast(1)

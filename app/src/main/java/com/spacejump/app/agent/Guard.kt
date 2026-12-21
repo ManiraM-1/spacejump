@@ -1,5 +1,6 @@
 package com.spacejump.app.agent
 
+import com.spacejump.app.model.Element
 import com.spacejump.app.model.Move
 import com.spacejump.app.model.Screen
 
@@ -52,6 +53,43 @@ object Guard {
     fun handBack(screen: Screen): String? {
         val all = screen.elements.flatMap { Words.of(it.name) + listOf("|") }
         return if (pinScreens.any { Words.containsPhrase(all, it) }) "Enter your PIN yourself. Then tell me what's next." else null
+    }
+
+    private val paymentScreens = listOf(
+        "upi pin", "upi id", "upi payment", "pay via upi", "pay using upi", "enter cvv",
+        "card number", "payment method", "select payment", "pay now", "confirm payment",
+        "proceed to pay", "amount payable", "complete payment", "place order", "checkout",
+        "యూపీఐ పిన్", "UPI పిన్", "యూపీఐ PIN", "ఇప్పుడే చెల్లించండి",
+        "చెల్లింపు పద్ధతి", "చెల్లింపును నిర్ధారించండి", "కార్డ్ నంబర్",
+    ).map { Words.of(it) }
+
+    private val paymentTargets = money + listOf(
+        "upi", "payment", "payments", "gpay", "google pay", "phonepe", "phone pe", "paytm",
+        "bhim", "paynow", "send cash", "scan and pay",
+        "చెల్లించండి", "చెల్లింపు", "డబ్బు పంపండి", "డబ్బులు పంపండి", "యూపీఐ",
+        "గూగుల్ పే", "ఫోన్‌పే", "పేటీఎం",
+    ).map { Words.of(it) }
+
+    private fun labels(e: Element) = Words.of(e.name) + listOf("|") + Words.of(e.ref)
+
+    fun paymentScreen(elements: List<Element>): Boolean = elements.any { e ->
+        val words = labels(e)
+        pinScreens.any { Words.containsPhrase(words, it) } ||
+            paymentScreens.any { Words.containsPhrase(words, it) }
+    }
+
+    fun paymentAction(move: Move, screen: Screen): Boolean {
+        if (paymentScreen(screen.elements)) return true
+        val candidates = when (move) {
+            is Move.Tap -> listOfNotNull(screen.element(move.id))
+            is Move.TapAt -> screen.elements.filter { it.contains(screen.px(move.gx), screen.py(move.gy)) }
+            is Move.Type -> if (move.submit) screen.elements else screen.elements.filter { it.editable }
+            else -> emptyList()
+        }
+        return candidates.any { e ->
+            val words = labels(e)
+            paymentTargets.any { Words.containsPhrase(words, it) }
+        }
     }
 
     /** Moves SpaceJump never makes: changing itself, or turning off its own Accessibility access. */

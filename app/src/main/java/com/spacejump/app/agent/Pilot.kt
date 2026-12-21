@@ -148,6 +148,10 @@ class Pilot(
     /** The recognizer's other guesses for the sentence that was just finished. */
     private var nextAlso: List<String> = emptyList()
 
+    /** False when the phone has no Telugu voice: replies are then in English. */
+    var speaksTelugu = true
+    private var toldNoTelugu = false
+
     /** True while a task is being carried out. */
     val busy: Boolean get() = running != null
 
@@ -187,6 +191,10 @@ class Pilot(
     fun onHeard(text: String, final: Boolean, alsoHeard: List<String> = emptyList()) {
         val heard = text.trim()
         if (final) nextAlso = alsoHeard.filter { !Words.same(it, heard) }.take(3)
+        if (final && !speaksTelugu && !toldNoTelugu && Telugu.has(heard)) {
+            toldNoTelugu = true
+            say("This phone has no Telugu voice, so I'll answer in English.")
+        }
         if (countingDown) abandonCountdown()
         linger?.cancel()
         linger = null
@@ -200,7 +208,9 @@ class Pilot(
             } else {
                 // Words while a task runs: freeze it until the sentence is complete.
                 if (running != null) hushNow(MAX_HUSH_MS)
-                if (Words.of(heard).size >= MIN_WORDS_TO_START && QuickCommand.match(heard) == null &&
+                // Only "open X…" can act before the sentence ends, so only that starts early:
+                // asking the AI about anything else mid-sentence costs time and does nothing.
+                if (Words.of(heard).size >= MIN_WORDS_TO_START && startsWithOpen(heard) && QuickCommand.match(heard) == null &&
                     !StatusQuestion.matches(heard) && !Utterance.startsAsQuestion(heard)
                 ) {
                     begin(heard, final = false)
@@ -743,13 +753,16 @@ class Pilot(
             is FastPath.Ask.Search -> ask.app
         }
         val apps = appList ?: phone.installedApps().also { appList = it }
-        if (apps.isNotEmpty() && AppMatch.find(name, apps) !is AppMatch.Result.Found) {
+        val found = if (apps.isEmpty()) null else AppMatch.find(name, apps)
+        if (found != null && found !is AppMatch.Result.Found) {
             log("Quick path: \u201C$name\u201D isn't an app on this phone, asking the model")
             return false
         }
+        // An app named in Telugu script goes on by its real label.
+        val label = (found as? AppMatch.Result.Found)?.app?.label?.takeIf { Telugu.has(name) } ?: name
         val move = when (ask) {
-            is FastPath.Ask.Open -> Move.Launch(ask.app)
-            is FastPath.Ask.Search -> Move.Search(ask.app, ask.query)
+            is FastPath.Ask.Open -> Move.Launch(label)
+            is FastPath.Ask.Search -> Move.Search(label, ask.query)
         }
         log("Quick: ${MoveCodec.encode(move)}")
         show(AgentStatus(Phase.ACTING, move.label, m.hearing))
@@ -762,8 +775,8 @@ class Pilot(
         log("Quick path: ${if (ok) "done" else "didn't work, asking the model"} in ${secs(now() - started)}")
         if (!ok) return false
         m.note = when (ask) {
-            is FastPath.Ask.Open -> "Opened ${ask.app}"
-            is FastPath.Ask.Search -> "Searched ${ask.app} for \u201C${ask.query}\u201D"
+            is FastPath.Ask.Open -> "Opened $label"
+            is FastPath.Ask.Search -> "Searched $label for \u201C${ask.query}\u201D"
         }
         return true
     }
@@ -822,7 +835,7 @@ class Pilot(
         val request = PlanRequest(
             goal = m.goal(), speaking = speaking, history = m.history.toList(), screen = screen,
             apps = appsFor(m), earlier = m.before, askOnly = m.askOnly,
-            plan = m.plan, beenHere = beenHere, allApps = allAppsIfAsked(m), alsoHeard = m.alsoHeard,
+            plan = m.plan, beenHere = beenHere, allApps = allAppsIfAsked(m), alsoHeard = m.alsoHeard, englishOnly = !speaksTelugu,
         )
         var end = RoundEnd.LOOK_AGAIN
         var touched = false
@@ -1034,6 +1047,8 @@ class Pilot(
     private fun dependsOnLayout(move: Move) = move is Move.Tap || move is Move.TapAt
 
     /** While the user is still talking, only moves that can't go wrong whatever they say next. */
+    private fun startsWithOpen(text: String): Boolean = Words.of(text).dropWhile { it in leadIns }.firstOrNull() in openVerbs
+
     private fun allowedWhileSpeaking(move: Move, hearing: String): Boolean = when (move) {
         is Move.Launch -> {
             val said = Words.of(hearing).dropWhile { it in leadIns }

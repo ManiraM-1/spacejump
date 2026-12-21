@@ -3,6 +3,15 @@
 Every push builds and tests an APK. Releases are published by hand from `main`, on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Unreleased
+
+- Auto starts in English and follows English and Telugu speech, including mixed commands.
+  Telugu app names, searches and quick commands work with the existing voice controls.
+- SpaceJump turns off its accessibility service when it detects a protected payment app.
+  Add extra apps in Settings or turn access off before paying. After leaving the app,
+  turn SpaceJump back on manually. Detection depends on the app and device.
+- Added checks for Telugu payment controls and mixed-language UPI PIN prompts.
+
 ## Hears you better · December 2026
 
 - Asks the speech recognizer for up to five guesses per sentence and takes the one that is a

@@ -28,10 +28,11 @@ object AppMatch {
     )
 
     /** Words people add after an app's name that aren't part of it. */
-    private val trailing = setOf("app", "apps", "application", "map", "please", "bro", "now")
+    private val trailing = setOf("app", "apps", "application", "map", "please", "bro", "now", "ni", "nu", "yap", "yaap")
 
     fun find(said: String, apps: List<App>): Result {
-        val words = Words.of(said)
+        val telugu = Telugu.has(said)
+        val words = Words.of(Telugu.toLatin(said))
         if (words.isEmpty() || apps.isEmpty()) return Result.None
         val tries = buildList {
             add(words)
@@ -46,12 +47,36 @@ object AppMatch {
             val r = closest(t.joinToString(""), apps)
             if (r != Result.None) return r
         }
+        if (telugu) for (t in tries) {
+            val r = bySkeleton(t.joinToString(""), apps)
+            if (r != Result.None) return r
+        }
         return Result.None
+    }
+
+    /** An English app name written in Telugu script: compare the consonants only. */
+    private fun bySkeleton(want: String, apps: List<App>): Result {
+        val w = Telugu.skeleton(want)
+        if (w.length < 3) return Result.None
+        fun names(app: App) = listOf(app.label) + aliases[app.pkg].orEmpty()
+        val same = apps.filter { app -> names(app).any { Telugu.skeleton(it) == w } }.distinctBy { it.pkg }
+        val near = same.ifEmpty {
+            if (w.length < 5) emptyList()
+            else apps.filter { app -> names(app).any { distance(Telugu.skeleton(it), w) <= 1 } }.distinctBy { it.pkg }
+        }
+        return when (near.size) {
+            0 -> Result.None
+            1 -> Result.Found(near.first())
+            else -> {
+                val sorted = near.sortedBy { it.label.length }
+                Result.Unsure(sorted.take(3))
+            }
+        }
     }
 
     /** The installed apps whose names are nearest to any word or pair of words in [text]. */
     fun nearest(text: String, apps: List<App>, limit: Int): List<App> {
-        val words = Words.of(text)
+        val words = Words.of(Telugu.toLatin(text))
         if (words.isEmpty()) return emptyList()
         val grams = buildList {
             for (n in 1..3) for (i in 0..words.size - n) add(words.subList(i, i + n).joinToString(""))

@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.spacejump.app.agent.SpeechLanguage
 import com.spacejump.app.model.Models
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -70,6 +71,6 @@ class AppSettings(context: Context) {
         set(value) = prefs.edit().putString("model_backup", value.trim()).apply()
 
     var language: String
-        get() = prefs.getString("language", "") ?: ""
+        get() = prefs.getString("language", SpeechLanguage.AUTO) ?: SpeechLanguage.AUTO
         set(value) = prefs.edit().putString("language", value.trim()).apply()
 }

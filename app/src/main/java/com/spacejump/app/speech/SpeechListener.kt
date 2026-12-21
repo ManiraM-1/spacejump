@@ -8,7 +8,9 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import com.spacejump.app.agent.LanguageGuess
 import com.spacejump.app.agent.ListenMode
+import com.spacejump.app.agent.SpeechLanguage
 
 /**
  * Listens continuously with Android's own speech recognizer. Each sentence arrives as a stream
@@ -39,6 +41,8 @@ class SpeechListener(
     private companion object {
         const val VOICE_EVERY_MS = 700L
         const val RESTART_MS = 50L
+        /** How long the words may stay the same before the sentence is taken as finished. */
+        const val SENTENCE_GAP_MS = 1500L
     }
 
     /** What SpaceJump is saying right now, or null when it is quiet. */
@@ -62,6 +66,48 @@ class SpeechListener(
     private var offlineSince = 0L
     /** False once the offline recognizer turned out to lack the language. */
     private var offlineUsable = true
+    /** Which of the setting's offline packs is being tried. */
+    private var offlinePick = 0
+    /** In Auto, the language heard last: English to start with. */
+    private var autoLanguage = SpeechLanguage.listenAs(language)
+    /** The last words heard in this sentence, to notice when the speaker has gone quiet. */
+    private var lastPartial = ""
+
+    /** The language to ask for right now. */
+    private fun currentLanguage(): String = when {
+        mode == ListenMode.Mode.OFFLINE -> SpeechLanguage.offlineChoices(language, autoLanguage).getOrElse(offlinePick) { "" }
+        language == SpeechLanguage.AUTO -> autoLanguage
+        else -> SpeechLanguage.listenAs(language)
+    }
+
+    /** In Auto, listen in the language the last sentence was in. */
+    private fun followLanguage(text: String) {
+        if (language != SpeechLanguage.AUTO) return
+        val next = LanguageGuess.next(autoLanguage, text) ?: return
+        autoLanguage = next
+        offlinePick = 0
+        onNote(if (next == SpeechLanguage.TELUGU) "Heard Telugu, listening in Telugu" else "Heard English, listening in English")
+    }
+
+    private fun hasInternet(): Boolean {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    /**
+     * Some recognizers keep a sentence open through long pauses. When the words stop changing
+     * for a while, ask for the result instead of waiting.
+     */
+    private val endSentence = Runnable {
+        if (running && lastPartial.isNotEmpty()) {
+            try {
+                recognizer?.stopListening()
+            } catch (e: Exception) {
+                restart(RESTART_MS, recreate = true)
+            }
+        }
+    }
 
     private fun offlineAvailable(): Boolean =
         offlineUsable && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
@@ -120,9 +166,11 @@ class SpeechListener(
             }
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
-            if (language.isNotBlank()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+            val lang = currentLanguage()
+            if (lang.isNotBlank()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
         }
         heardInSentence = false
+        lastPartial = ""
         try {
             recognizer?.startListening(intent)
         } catch (e: Exception) {
@@ -158,6 +206,7 @@ class SpeechListener(
         override fun onRmsChanged(rmsdB: Float) = Unit
         override fun onBufferReceived(buffer: ByteArray?) = Unit
         override fun onEndOfSpeech() = Unit
+
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
         override fun onPartialResults(partialResults: Bundle?) {
@@ -165,10 +214,17 @@ class SpeechListener(
             if (text.isNotBlank() && !ownVoice(text)) {
                 heardInSentence = true
                 onPartial(text)
+                if (text != lastPartial) {
+                    lastPartial = text
+                    handler.removeCallbacks(endSentence)
+                    handler.postDelayed(endSentence, SENTENCE_GAP_MS)
+                }
             }
         }
 
         override fun onResults(results: Bundle?) {
+            handler.removeCallbacks(endSentence)
+            lastPartial = ""
             val guesses = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
             val text = if (guesses.size > 1) choose(guesses) else firstResult(results)
             val echo = text.isNotBlank() && ownVoice(text)
@@ -177,22 +233,32 @@ class SpeechListener(
                 if (text.isNotBlank()) onNote("Ignored while speaking: $text")
             } else if (text.isNotBlank() || heardInSentence) {
                 onFinal(text, guesses.map { it.trim() }.filter { it.isNotEmpty() && it != text }.take(3))
+                followLanguage(text)
             }
             heardInSentence = false
             restart(RESTART_MS, recreate = false)
         }
 
         override fun onError(error: Int) {
+            handler.removeCallbacks(endSentence)
+            lastPartial = ""
             if (heardInSentence && speaking == null) onFinal("", emptyList())
             heardInSentence = false
             if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                 onNote("Speech recognizer error $error, listening again")
             }
             if (ListenMode.packMissing(error) && mode == ListenMode.Mode.OFFLINE) {
+                val choices = SpeechLanguage.offlineChoices(language, autoLanguage)
+                if (offlinePick + 1 < choices.size) {
+                    offlinePick++
+                    onNote("No offline speech pack for that language, trying ${choices[offlinePick]}")
+                    restart(RESTART_MS, recreate = true)
+                    return
+                }
                 offlineUsable = false
                 onNote("The phone has no offline speech pack for this language. Without internet I can't hear you")
             }
-            ListenMode.afterError(mode, error, offlineAvailable())?.let { next ->
+            ListenMode.afterError(mode, error, offlineAvailable(), hasInternet())?.let { next ->
                 switchTo(next)
                 restart(RESTART_MS, recreate = true)
                 return

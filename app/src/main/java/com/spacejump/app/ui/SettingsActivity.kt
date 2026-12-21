@@ -8,6 +8,10 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -28,6 +32,9 @@ import com.spacejump.app.R
 import com.spacejump.app.data.AppSettings
 import com.spacejump.app.data.SecretStore
 import com.spacejump.app.service.SessionBus
+import com.spacejump.app.service.SpaceJumpService
+import com.spacejump.app.phone.PaymentApps
+import com.spacejump.app.phone.PaymentPolicy
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -56,6 +63,28 @@ class SettingsActivity : AppCompatActivity() {
         render()
     }
 
+    private fun choosePaymentApps() {
+        val automatic = PaymentPolicy(PaymentApps.automatic(this))
+        val selected = PaymentApps.extra(this).toMutableSet()
+        val apps = packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
+        ).map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
+            .distinctBy { it.first }
+            .filter { it.first != packageName && !automatic.protects(it.first) }
+            .sortedBy { it.second.lowercase() }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Also turn access off for")
+            .setMultiChoiceItems(apps.map { it.second }.toTypedArray(),
+                BooleanArray(apps.size) { apps[it].first in selected }) { _, i, checked ->
+                if (checked) selected.add(apps[i].first) else selected.remove(apps[i].first)
+            }
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(if (SessionBus.running.value) "Save and stop session" else "Save") { _, _ ->
+                PaymentApps.save(this, selected)
+                SpaceJumpService.instance?.reloadPaymentApps()
+            }.show()
+    }
+
     private fun render() {
         setupRows.removeAllViews()
         val accessibility = Setup.accessibilityOn()
@@ -64,6 +93,7 @@ class SettingsActivity : AppCompatActivity() {
         setupRows.addView(row("Accessibility", if (accessibility) "On" else "Turn on", done = accessibility) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
+        setupRows.addView(row("Payment apps", "Choose extra apps") { choosePaymentApps() })
         setupRows.addView(row("Microphone", if (mic) "Allowed" else "Allow", done = mic) {
             if (mic) openAppSettings() else askMic.launch(Manifest.permission.RECORD_AUDIO)
         })
@@ -194,9 +224,21 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
+    /** A picker line, with an optional smaller grey note under it. */
+    private fun choice(name: String, note: String?, color: Int): CharSequence {
+        if (note == null) return name
+        val b = SpannableStringBuilder(name).append('\n')
+        val start = b.length
+        b.append(note)
+        b.setSpan(RelativeSizeSpan(0.85f), start, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        b.setSpan(ForegroundColorSpan(color), start, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return b
+    }
+
     private fun pickLanguage() {
         val codes = Names.languages.keys.toList()
-        val labels = Names.languages.values.toTypedArray()
+        val secondary = ContextCompat.getColor(this, R.color.text_secondary)
+        val labels: Array<CharSequence> = Names.languages.map { (code, name) -> choice(name, Names.languageNotes[code], secondary) }.toTypedArray()
         MaterialAlertDialogBuilder(this)
             .setTitle("Speech language")
             .setSingleChoiceItems(labels, codes.indexOf(settings.language).coerceAtLeast(0)) { dialog, which ->

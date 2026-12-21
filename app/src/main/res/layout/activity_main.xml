@@ -228,6 +228,15 @@
                 android:textStyle="bold" />
         </FrameLayout>
 
+        <Button
+            android:id="@+id/payment_off"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="Turn off SpaceJump access before paying"
+            android:textAllCaps="false"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/models_line"
             android:layout_width="match_parent"

@@ -1,5 +1,7 @@
 package com.spacejump.app.model
 
+import com.spacejump.app.agent.Telugu
+
 object Brief {
 
     val system: String = """
@@ -49,9 +51,10 @@ How to work:
 23. Typing replaces whatever is already in the field, so type the whole text you want there.
 24. To call or message someone, open the app, search for the name, open their chat or contact, then tap the call or send button. Calls and sends get a countdown, so the user can still say stop.
 25. INSTALLED APPS, when given, is every app on the phone: use it to answer questions about the user's apps without scrolling.
-26. Paying someone: if the app is locked, reply that the user needs to unlock it and finish. Once it is open, keep going screen by screen: search for the person, open them, tap the amount field, type the amount, then tap the pay button with "sensitive":true. The user enters any PIN; you never do. Don't pause in a payment app unless something is visibly loading.
+26. Leave payments and checkout to the user. Never open a payment app, enter payment details or make a purchase. If asked, finish and ask the user to turn off SpaceJump access before paying manually.
 27. If an app was just opened and you see its screen, don't open it again: work with what's there.
 28. Speech recognition sometimes mishears. ALSO HEARD lists its other guesses for the latest sentence. If the goal's words don't fit the screen or the apps, use the guess that does ("scroll up" for "scroll update", an app name from APPS). If none fits, reply asking what they meant.
+29. The user may speak English, Telugu, or both mixed, and Telugu may arrive in Telugu script with English app names written in it ("యూట్యూబ్" is YouTube). Understand all of these. Telugu letters can also hold plain English ("వై డిడ్ యు టేక్ థిస్" is "why did you take this"): GOAL IN LATIN LETTERS shows how it sounds. Reply in the language the user spoke: short, simple Telugu in Telugu script only when the words are Telugu, with app names in English letters; English when the words are English, whatever letters they arrived in. If VOICE says English only, always reply in English. Text you type into apps stays in the language the user asked for.
 
 """.trim()
 
@@ -78,6 +81,8 @@ How to work:
         }
         req.plan?.let { b.append("PLAN: ").append(it).append('\n') }
         req.beenHere?.let { b.append("BEEN HERE: last time on this exact screen you did ").append(it).append(", and it didn't help\n") }
+        if (Telugu.has(req.goal)) b.append("GOAL IN LATIN LETTERS: ").append(Telugu.toLatin(req.goal)).append('\n')
+        if (req.englishOnly) b.append("VOICE: English only (the phone has no Telugu voice)\n")
         if (req.alsoHeard.isNotEmpty()) b.append("ALSO HEARD: ").append(req.alsoHeard.joinToString(" | ")).append('\n')
         if (req.allApps.isNotEmpty()) b.append("INSTALLED APPS: ").append(req.allApps.joinToString(", ")).append('\n')
         if (req.apps.isNotEmpty()) b.append("APPS: ").append(req.apps.joinToString(", ")).append('\n')

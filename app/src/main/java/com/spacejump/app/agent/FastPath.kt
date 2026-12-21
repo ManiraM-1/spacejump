@@ -19,14 +19,71 @@ object FastPath {
     /** Words that mean there's more to do than one open or one search. */
     private val more = setOf("then", "after", "also", "split", "send", "message", "call", "book", "buy", "pay", "order", "tell", "read", "check", "share", "post")
 
-    private val splitter = Regex("[^\\p{L}\\p{N}+#&']+")
+    private val splitter = Regex("[^\\p{L}\\p{M}\\p{N}+#&'\u200C\u200D]+")
 
-    fun parse(text: String): Ask? {
+    fun parse(text: String): Ask? = english(text) ?: telugu(text)
+
+    /** Telugu puts the verb last: "YouTube open cheyyi", "YouTube lo paatalu search cheyyi". */
+    private val doVerbs = setOf("cheyi", "chey", "cheyandi", "cheyu", "cheyara", "chesey", "cheseyi", "chesi", "cheyali", "kotu")
+    private val openWords = setOf("open", "opan", "opn")
+    private val openVerbs = setOf("teruvu", "teravu", "teruchu", "terachu", "tericheyi", "teravandi", "teruvandi")
+    private val searchWords = setOf("search", "serch", "sarch", "sech", "serh")
+    private val searchVerbs = setOf("vetuku", "vetaku", "vetukandi", "vetakandi", "vetiki")
+    private val playWords = setOf("play", "ple", "pley")
+    private val teluguFillers = setOf("konchem", "dayachesi", "plis", "pliz", "please", "bro", "ra", "andi", "oka", "sari", "ipudu", "now", "just")
+    private val objectMarks = setOf("ni", "nu")
+    /** "This", "that", "here" in Telugu: no app is named. */
+    private val teluguNotAnApp = setOf("idi", "adi", "dini", "dani", "ikada", "akada", "i", "a", "na", "ma", "ee", "aa")
+    private val teluguMore = setOf("tarvata", "taruvata", "mariyu", "kuda", "pampu", "pampandi", "pampi", "kal", "call", "mesej", "message", "buk", "book", "pe", "pay", "kone", "konu")
+
+    private fun telugu(text: String): Ask? {
+        val original = text.split(splitter).filter { it.isNotEmpty() && Telugu.loose(it).isNotEmpty() }.toMutableList()
+        var loose = original.map { Telugu.loose(it) }
+        // Drop politeness at either end.
+        while (loose.isNotEmpty() && loose.first() in teluguFillers) { original.removeAt(0); loose = loose.drop(1) }
+        while (loose.isNotEmpty() && loose.last() in teluguFillers) { original.removeAt(original.lastIndex); loose = loose.dropLast(1) }
+        if (loose.size < 2 || loose.size > 12) return null
+        if (loose.any { it in teluguMore }) return null
+        var end = loose.size
+        val endsWithDo = loose.last() in doVerbs
+        if (endsWithDo) end--
+        if (end < 2) return null
+        fun appBefore(to: Int): String? {
+            var stop = to
+            if (stop > 0 && loose[stop - 1] in objectMarks) stop--
+            if (stop < 1 || stop > 4) return null
+            val name = original.subList(0, stop)
+            if (name.all { Telugu.loose(it).let { w -> w in notAnApp || w in teluguFillers || w in teluguNotAnApp } }) return null
+            return name.joinToString(" ")
+        }
+        val verb = loose[end - 1]
+        if (verb in openWords && endsWithDo || verb in openVerbs) return appBefore(end - 1)?.let { Ask.Open(it) }
+        val isSearch = (verb in searchWords && endsWithDo) || verb in searchVerbs
+        val isPlay = verb in playWords && endsWithDo
+        if (!isSearch && !isPlay) return null
+        val at = (0 until end - 1).firstOrNull { loose[it] == "lo" } ?: return null
+        if (at < 1 || at > 3 || at + 1 >= end - 1) return null
+        val app = original.subList(0, at).joinToString(" ")
+        if (original.subList(0, at).all { Telugu.loose(it).let { w -> w in notAnApp || w in teluguNotAnApp } }) return null
+        if (isPlay && Telugu.skeleton(app) != Telugu.skeleton("youtube")) return null
+        return Ask.Search(app, original.subList(at + 1, end - 1).joinToString(" "))
+    }
+
+    /** English command words written in Telugu script ("ఓపెన్" for "open"). */
+    private fun asEnglish(loose: String): String = when (loose) {
+        in openWords -> "open"
+        in searchWords -> "search"
+        in playWords -> "play"
+        "and", "end" -> "and"
+        else -> loose
+    }
+
+    private fun english(text: String): Ask? {
         val all = text.split(splitter).filter { it.isNotEmpty() }
         val skip = all.indexOfFirst { val w = it.lowercase(); !(w in fillers || w == "i" || w == "want" || w == "to") }
         if (skip < 0) return null
         val original = all.drop(skip)
-        val words = original.map { it.lowercase() }
+        val words = original.map { if (Telugu.has(it)) asEnglish(Telugu.loose(it)) else it.lowercase() }
         fun said(from: Int, to: Int) = original.subList(from, to).joinToString(" ")
         /** The app's name as said, without filler words. */
         fun name(from: Int, to: Int) = original.subList(from, to).filter { it.lowercase() !in fillers }
@@ -40,7 +97,8 @@ object FastPath {
             if (at == words.lastIndex) return null
             val app = name(at + 1, words.size)
             if (app.isEmpty() || app.size > 3 || app.all { it.lowercase() in notAnApp }) return null
-            if (words[0] == "play" && app.joinToString("").lowercase() != "youtube") return null
+            val youtube = app.joinToString("").lowercase() == "youtube" || Telugu.skeleton(app.joinToString("")) == Telugu.skeleton("youtube")
+            if (words[0] == "play" && !youtube) return null
             return Ask.Search(app.joinToString(" "), said(start, at))
         }
 
