@@ -238,7 +238,7 @@ class SttTestActivity : AppCompatActivity() {
     }
 
     private fun record() {
-        val ep = Endpointer()
+        val ep = Endpointer(endSilenceMs = 600)
         endpointer = ep
         val frames = MicFrames(
             onFrame = { frame ->

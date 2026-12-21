@@ -12,7 +12,7 @@ import kotlin.math.sqrt
 class Endpointer(
     /** Quiet this long ends the sentence. */
     private val endSilenceMs: Int = 700,
-    private val maxSentenceMs: Int = 15_000,
+    private val maxSentenceMs: Int = 10_000,
     private val minSpeechMs: Int = 200,
 ) {
     sealed interface Event {
@@ -29,25 +29,34 @@ class Endpointer(
         private const val FRAME_MS = 20
         private const val PRE_ROLL_FRAMES = 15
         private const val START_FRAMES = 3
+        /** The first frames only measure the room, so a fan or traffic isn't taken for a voice. */
+        private const val CALIBRATE_FRAMES = 10
+        /** The room's noise is the quietest moment of the last two seconds. */
+        private const val NOISE_WINDOW = 100
         private const val ABOVE_NOISE_DB = 10.0
         private const val KEEP_ABOVE_NOISE_DB = 6.0
+        /** This far below the loudest part of the sentence counts as quiet, whatever the noise. */
+        private const val BELOW_PEAK_DB = 25.0
         private const val QUIETEST_SPEECH_DB = -55.0
 
         fun levelDb(frame: FloatArray): Double {
             var sum = 0.0
             for (v in frame) sum += v * v
             val rms = sqrt(sum / max(1, frame.size))
-            return 20 * log10(rms + 1e-9)
+            return max(-120.0, 20 * log10(rms + 1e-9))
         }
     }
 
-    /** The room's noise level, followed while nobody speaks. */
+    /** The room's noise level: the quietest moment of the last two seconds, followed all the time. */
     var noiseDb = -60.0
         private set
+    private val recent = ArrayDeque<Double>()
+    private var seen = 0
     private var inSpeech = false
     private var loudRun = 0
     private var quietRun = 0
     private var speechFrames = 0
+    private var peakDb = -120.0
     private val preRoll = ArrayDeque<FloatArray>()
     private val sentence = ArrayList<FloatArray>()
 
@@ -59,16 +68,26 @@ class Endpointer(
         loudRun = 0
         quietRun = 0
         speechFrames = 0
+        peakDb = -120.0
         preRoll.clear()
         sentence.clear()
+    }
+
+    private fun followNoise(db: Double) {
+        recent.addLast(db)
+        if (recent.size > NOISE_WINDOW) recent.removeFirst()
+        val quietest = recent.min()
+        noiseDb = if (seen < CALIBRATE_FRAMES || quietest < noiseDb) quietest else noiseDb * 0.9 + quietest * 0.1
     }
 
     /** Feeds one 20 ms frame; returns what happened, if anything. */
     @Synchronized
     fun feed(frame: FloatArray): Event? {
         val db = levelDb(frame)
+        seen++
+        followNoise(db)
         if (!inSpeech) {
-            val loud = db > max(noiseDb + ABOVE_NOISE_DB, QUIETEST_SPEECH_DB)
+            val loud = seen > CALIBRATE_FRAMES && db > max(noiseDb + ABOVE_NOISE_DB, QUIETEST_SPEECH_DB)
             preRoll.addLast(frame)
             if (preRoll.size > PRE_ROLL_FRAMES) preRoll.removeFirst()
             if (loud) {
@@ -77,6 +96,7 @@ class Endpointer(
                     inSpeech = true
                     quietRun = 0
                     speechFrames = loudRun
+                    peakDb = db
                     sentence.clear()
                     sentence.addAll(preRoll)
                     preRoll.clear()
@@ -84,13 +104,13 @@ class Endpointer(
                 }
             } else {
                 loudRun = 0
-                // Follow the noise down quickly and up slowly.
-                noiseDb = if (db < noiseDb) noiseDb * 0.7 + db * 0.3 else noiseDb * 0.98 + db * 0.02
             }
             return null
         }
         sentence.add(frame)
-        if (db > max(noiseDb + KEEP_ABOVE_NOISE_DB, QUIETEST_SPEECH_DB)) {
+        peakDb = max(peakDb, db)
+        val quiet = db <= max(noiseDb + KEEP_ABOVE_NOISE_DB, QUIETEST_SPEECH_DB) || db < peakDb - BELOW_PEAK_DB
+        if (!quiet) {
             quietRun = 0
             speechFrames++
         } else {

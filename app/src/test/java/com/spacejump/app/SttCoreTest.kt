@@ -133,6 +133,39 @@ class SttCoreTest {
         assertTrue("got $seconds s", seconds in 1.9..2.6)
     }
 
+    private fun noise(ms: Int, level: Float): FloatArray {
+        val r = java.util.Random(7)
+        return FloatArray(16 * ms) { (r.nextGaussian() * level).toFloat() }
+    }
+
+    @Test
+    fun endpointerEndsSentencesInANoisyRoom() {
+        // A fan or traffic at about -40 dB the whole time, and a voice well above it.
+        val ep = Endpointer()
+        val speech = tone(1200, 0.3f).let { t -> FloatArray(t.size) { t[it] + noise(1200, 0.01f)[it] } }
+        val events = frames(noise(1500, 0.01f), speech, noise(1500, 0.01f)).mapNotNull { ep.feed(it) }
+        assertEquals(Endpointer.Event.VoiceStarted, events.first())
+        val sentence = events.filterIsInstance<Endpointer.Event.Sentence>().single()
+        assertTrue(sentence.audio.size / 16_000.0 < 2.5)
+    }
+
+    @Test
+    fun endpointerIgnoresSteadyNoiseFromTheStart() {
+        // The microphone opens in a noisy room: that noise is never a sentence.
+        val ep = Endpointer()
+        val events = frames(noise(5000, 0.02f)).mapNotNull { ep.feed(it) }
+        assertTrue(events.none { it is Endpointer.Event.VoiceStarted })
+    }
+
+    @Test
+    fun endpointerRecoversWhenTheRoomGetsLouder() {
+        // A fan switches on: at worst one short false sentence, not an endless one.
+        val ep = Endpointer()
+        val events = frames(noise(1000, 0.0005f), noise(8000, 0.02f)).mapNotNull { ep.feed(it) }
+        assertTrue(events.count { it == Endpointer.Event.VoiceStarted } <= 1)
+        events.filterIsInstance<Endpointer.Event.Sentence>().forEach { assertTrue(it.audio.size / 16_000.0 < 4.0) }
+    }
+
     @Test
     fun endpointerDropsAClick() {
         val ep = Endpointer()

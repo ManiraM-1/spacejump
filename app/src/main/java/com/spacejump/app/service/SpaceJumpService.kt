@@ -195,37 +195,7 @@ class SpaceJumpService : AccessibilityService() {
             statusOverlay.keepScreenOn(true)
         }
 
-        val useModels = SttPrefs(this).useModels &&
-            (SttEngine.englishEntry(this) != null || SttEngine.teluguEntry(this) != null)
-        val listener: Listening = if (useModels) ModelListener(
-            context = this,
-            language = settings.language,
-            onFinal = { text, others ->
-                if (text.isNotBlank()) {
-                    heardSpeech()
-                    SessionBus.heard.value = text
-                    statusOverlay.updateHeard(text)
-                }
-                agent.onHeard(text, final = true, alsoHeard = others)
-            },
-            onProblem = { problem ->
-                SessionBus.add(problem)
-                statusOverlay.update(AgentStatus(com.spacejump.app.agent.Phase.ERROR, "Speech", problem))
-            },
-            onNote = { note -> SessionBus.add(note) },
-            onBargeIn = {
-                voice.quiet()
-                SessionBus.add("You spoke over me, so I stopped talking")
-            },
-            onVoice = {
-                val audio = getSystemService(AudioManager::class.java)
-                if (audio?.isMusicActive != true) {
-                    heardSpeech()
-                    agent.onVoice()
-                }
-            },
-            onSpeechEnd = { activity.speechEnded(SystemClock.elapsedRealtime()) },
-        ) else SpeechListener(
+        fun phoneListener(): SpeechListener = SpeechListener(
             context = this,
             language = settings.language,
             onPartial = { text ->
@@ -262,11 +232,61 @@ class SpaceJumpService : AccessibilityService() {
             },
             onSpeechEnd = { activity.speechEnded(SystemClock.elapsedRealtime()) },
         )
+
+        val onPartialWords = { text: String ->
+            heardSpeech()
+            SessionBus.heard.value = text
+            statusOverlay.updateHeard(text)
+            agent.onHeard(text, final = false)
+        }
+        val useModels = SttPrefs(this).useModels &&
+            (SttEngine.englishEntry(this) != null || SttEngine.teluguEntry(this) != null)
+        val listener: Listening = if (useModels) ModelListener(
+            context = this,
+            language = settings.language,
+            onPartial = onPartialWords,
+            onFinal = { text, others ->
+                if (text.isNotBlank()) {
+                    heardSpeech()
+                    SessionBus.heard.value = text
+                    statusOverlay.updateHeard(text)
+                }
+                agent.onHeard(text, final = true, alsoHeard = others)
+            },
+            onProblem = { problem ->
+                SessionBus.add(problem)
+                statusOverlay.update(AgentStatus(com.spacejump.app.agent.Phase.ERROR, "Speech", problem))
+            },
+            onNote = { note -> SessionBus.add(note) },
+            onBargeIn = {
+                voice.quiet()
+                SessionBus.add("You spoke over me, so I stopped talking")
+            },
+            onVoice = {
+                val audio = getSystemService(AudioManager::class.java)
+                if (audio?.isMusicActive != true) {
+                    heardSpeech()
+                    agent.onVoice()
+                }
+            },
+            onSpeechEnd = { activity.speechEnded(SystemClock.elapsedRealtime()) },
+            onGiveUp = { reason ->
+                // The models can't be used right now: carry on with the phone's recognizer.
+                SessionBus.add("$reason, so I'm listening with the phone's recognizer instead")
+                if (scope === sessionScope) {
+                    speech?.stop()
+                    val phone = phoneListener()
+                    speech = phone
+                    phone.bias = Hearing.biasing(knownApps)
+                    phone.start()
+                }
+            },
+        ) else phoneListener()
         speech = listener
         listener.start()
         sessionScope.launch {
             knownApps = hands.installedApps()
-            listener.bias = Hearing.biasing(knownApps)
+            speech?.bias = Hearing.biasing(knownApps)
         }
 
         SessionBus.timeline.value = emptyList()
