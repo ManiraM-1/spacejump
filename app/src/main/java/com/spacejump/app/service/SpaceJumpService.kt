@@ -27,7 +27,11 @@ import com.spacejump.app.phone.AccessibilityPhone
 import com.spacejump.app.phone.PaymentApps
 import com.spacejump.app.phone.PaymentPolicy
 import android.view.accessibility.AccessibilityWindowInfo
+import com.spacejump.app.speech.Listening
 import com.spacejump.app.speech.SpeechListener
+import com.spacejump.app.stt.ModelListener
+import com.spacejump.app.stt.SttEngine
+import com.spacejump.app.stt.SttPrefs
 import com.spacejump.app.ui.MainActivity
 import com.spacejump.app.ui.StatusOverlay
 import com.spacejump.app.ui.TypeBar
@@ -66,7 +70,7 @@ class SpaceJumpService : AccessibilityService() {
     private lateinit var payments: PaymentPolicy
     private var disabling = false
     private var phone: AccessibilityPhone? = null
-    private var speech: SpeechListener? = null
+    private var speech: Listening? = null
     private var speaker: Speaker? = null
     private var knownApps: List<AppMatch.App> = emptyList()
     private var overlay: StatusOverlay? = null
@@ -151,12 +155,18 @@ class SpaceJumpService : AccessibilityService() {
             return "Close excluded apps before starting SpaceJump"
         }
         val hands = AccessibilityPhone(this, payments, ::stopSession, ::turnOffAccess)
-        val key = SecretStore(this).openRouterKey
-        if (key.isBlank()) return "Add your OpenRouter API key first"
+        val secrets = SecretStore(this)
+        val key = secrets.openRouterKey
         val settings = AppSettings(this)
-        val main = OpenRouterPlanner(settings.primaryModel, key)
+        val freeKey = if (settings.freeBrain) secrets.geminiKey else ""
+        if (key.isBlank() && freeKey.isBlank()) return "Add your OpenRouter API key first"
+        val chosen = if (key.isBlank()) null else OpenRouterPlanner(settings.primaryModel, key)
         val backupId = settings.fallbackModel
-        val backup = if (backupId.isBlank() || backupId == settings.primaryModel) null else OpenRouterPlanner(backupId, key)
+        val chosenBackup = if (key.isBlank() || backupId.isBlank() || backupId == settings.primaryModel) null else OpenRouterPlanner(backupId, key)
+        // Experiment: the free Google AI Studio brain goes first, the user's OpenRouter models back it up.
+        val free = if (freeKey.isBlank()) null else OpenRouterPlanner(settings.freeBrainModel, freeKey, com.spacejump.app.model.Provider.GEMINI)
+        val main = free ?: chosen!!
+        val backup = if (free != null) chosen else chosenBackup
 
         startForegroundNotice()
 
@@ -212,7 +222,7 @@ class SpaceJumpService : AccessibilityService() {
             statusOverlay.keepScreenOn(true)
         }
 
-        val listener = SpeechListener(
+        fun phoneListener(): SpeechListener = SpeechListener(
             context = this,
             language = settings.language,
             onPartial = { text ->
@@ -249,11 +259,61 @@ class SpaceJumpService : AccessibilityService() {
             },
             onSpeechEnd = { activity.speechEnded(SystemClock.elapsedRealtime()) },
         )
+
+        val onPartialWords = { text: String ->
+            heardSpeech()
+            SessionBus.heard.value = text
+            statusOverlay.updateHeard(text)
+            agent.onHeard(text, final = false)
+        }
+        val useModels = SttPrefs(this).useModels &&
+            (SttEngine.englishEntry(this) != null || SttEngine.teluguEntry(this) != null)
+        val listener: Listening = if (useModels) ModelListener(
+            context = this,
+            language = settings.language,
+            onPartial = onPartialWords,
+            onFinal = { text, others ->
+                if (text.isNotBlank()) {
+                    heardSpeech()
+                    SessionBus.heard.value = text
+                    statusOverlay.updateHeard(text)
+                }
+                agent.onHeard(text, final = true, alsoHeard = others)
+            },
+            onProblem = { problem ->
+                SessionBus.add(problem)
+                statusOverlay.update(AgentStatus(com.spacejump.app.agent.Phase.ERROR, "Speech", problem))
+            },
+            onNote = { note -> SessionBus.add(note) },
+            onBargeIn = {
+                voice.quiet()
+                SessionBus.add("You spoke over me, so I stopped talking")
+            },
+            onVoice = {
+                val audio = getSystemService(AudioManager::class.java)
+                if (audio?.isMusicActive != true) {
+                    heardSpeech()
+                    agent.onVoice()
+                }
+            },
+            onSpeechEnd = { activity.speechEnded(SystemClock.elapsedRealtime()) },
+            onGiveUp = { reason ->
+                // The models can't be used right now: carry on with the phone's recognizer.
+                SessionBus.add("$reason, so I'm listening with the phone's recognizer instead")
+                if (scope === sessionScope) {
+                    speech?.stop()
+                    val phone = phoneListener()
+                    speech = phone
+                    phone.bias = Hearing.biasing(knownApps)
+                    phone.start()
+                }
+            },
+        ) else phoneListener()
         speech = listener
         listener.start()
         sessionScope.launch {
             knownApps = hands.installedApps()
-            listener.bias = Hearing.biasing(knownApps)
+            speech?.bias = Hearing.biasing(knownApps)
         }
 
         SessionBus.timeline.value = emptyList()

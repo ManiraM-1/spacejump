@@ -52,33 +52,43 @@ class Sealer(private val alias: String) {
     }
 }
 
-/** The OpenRouter key, encrypted with a key that never leaves the phone's Android Keystore. */
+/** The API keys, each encrypted with a key that never leaves the phone's Android Keystore. */
 class SecretStore(context: Context) {
     private val prefs = context.getSharedPreferences("secrets", Context.MODE_PRIVATE)
     private val sealer = Sealer(ALIAS)
 
     var openRouterKey: String
-        get() {
-            val stored = prefs.getString(OPENROUTER, null) ?: return ""
-            val bytes = try {
-                Base64.decode(stored, Base64.NO_WRAP)
-            } catch (e: IllegalArgumentException) {
-                return ""
-            }
-            return sealer.open(bytes)?.toString(Charsets.UTF_8) ?: ""
+        get() = read(OPENROUTER)
+        set(value) = write(OPENROUTER, value)
+
+    /** The user's own free Google AI Studio key, for the free brain (experiment). */
+    var geminiKey: String
+        get() = read(GEMINI)
+        set(value) = write(GEMINI, value)
+
+    private fun read(name: String): String {
+        val stored = prefs.getString(name, null) ?: return ""
+        val bytes = try {
+            Base64.decode(stored, Base64.NO_WRAP)
+        } catch (e: IllegalArgumentException) {
+            return ""
         }
-        set(value) {
-            if (value.isBlank()) {
-                prefs.edit().remove(OPENROUTER).apply()
-                return
-            }
-            val sealed = sealer.seal(value.trim().toByteArray(Charsets.UTF_8))
-            prefs.edit().putString(OPENROUTER, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+        return sealer.open(bytes)?.toString(Charsets.UTF_8) ?: ""
+    }
+
+    private fun write(name: String, value: String) {
+        if (value.isBlank()) {
+            prefs.edit().remove(name).apply()
+            return
         }
+        val sealed = sealer.seal(value.trim().toByteArray(Charsets.UTF_8))
+        prefs.edit().putString(name, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+    }
 
     companion object {
         private const val ALIAS = "spacejump_secrets"
         private const val OPENROUTER = "openrouter"
+        private const val GEMINI = "gemini"
     }
 }
 
@@ -106,4 +116,13 @@ class AppSettings(context: Context) {
     var learnFromTasks: Boolean
         get() = prefs.getBoolean("learn_from_tasks", true)
         set(value) = prefs.edit().putBoolean("learn_from_tasks", value).apply()
+
+    /** Experiment: plan with the free Google AI Studio tier first (OpenRouter stays the backup). */
+    var freeBrain: Boolean
+        get() = prefs.getBoolean("free_brain", false)
+        set(value) = prefs.edit().putBoolean("free_brain", value).apply()
+
+    var freeBrainModel: String
+        get() = prefs.getString("free_brain_model", Models.FREE_GEMINI) ?: Models.FREE_GEMINI
+        set(value) = prefs.edit().putString("free_brain_model", value.trim().ifEmpty { Models.FREE_GEMINI }).apply()
 }

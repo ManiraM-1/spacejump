@@ -5,6 +5,13 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+/** Which test build this is, from -PcombinedTest=true, -PsttTest=true or -PassistantTest=true: id suffix and app name. */
+val testBuild: Pair<String, String>? = listOf(
+    "combinedTest" to ("combinedtest" to "SpaceJump Combined Test"),
+    "sttTest" to ("stttest" to "SpaceJump STT Test"),
+    "assistantTest" to ("assisttest" to "SpaceJump Assistant Test"),
+).firstOrNull { project.findProperty(it.first) == "true" }?.second
+
 android {
     namespace = "com.spacejump.app"
     compileSdk = 35
@@ -16,12 +23,16 @@ android {
         versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         manifestPlaceholders["appLabel"] = "@string/app_name"
+        // The speech engine is native code; phones from the last several years are 64-bit ARM.
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
 
-        // The assistant test build installs beside the real app, under its own name.
-        if (project.findProperty("assistantTest") == "true") {
-            applicationIdSuffix = ".assisttest"
-            versionNameSuffix = "-assistant-test"
-            manifestPlaceholders["appLabel"] = "SpaceJump Assistant Test"
+        // A test build installs beside the real app, under its own id and name.
+        testBuild?.let { (suffix, name) ->
+            applicationIdSuffix = ".$suffix"
+            versionNameSuffix = "-$suffix"
+            manifestPlaceholders["appLabel"] = name
         }
     }
 
@@ -39,7 +50,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Test builds are shrunk (unused code and resources removed) to keep them small.
+            val shrink = testBuild != null
+            isMinifyEnabled = shrink
+            isShrinkResources = shrink
+            if (shrink) proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (keystorePath != null) signingConfigs.getByName("ci") else signingConfigs.getByName("debug")
         }
     }
@@ -47,6 +62,14 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // Store the speech engine's native library compressed: a smaller download (it is unpacked
+    // once on install).
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 
     buildFeatures {
@@ -67,6 +90,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

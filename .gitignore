@@ -12,3 +12,7 @@
 /signing/
 *.jks
 *.keystore
+
+/tools/stt-check/build/
+/tools/stt-check/.gradle/
+/tools/stt-check/.kotlin/
