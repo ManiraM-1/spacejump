@@ -369,7 +369,7 @@ class SttTestActivity : AppCompatActivity() {
             if (en == null && lang != "te-IN") lines.add("English model: not downloaded")
             if (te == null && lang != "en-IN") lines.add("Telugu model: not downloaded")
             if (lang == "auto" && enText != null && teText != null) {
-                val pick = LanguagePick.pick(enText!!, teText!!, enSure, teSure)
+                val pick = LanguagePick.pick(enText!!, teText!!, teSure)
                 lines.add("Auto would use: ${if (pick == LanguagePick.Pick.TELUGU) "Telugu model" else "English model"}")
             }
             main.post {

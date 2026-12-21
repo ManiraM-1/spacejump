@@ -58,7 +58,7 @@ fun main(args: Array<String>) {
         }
         val en = heard.entries.firstOrNull { it.key.startsWith("en") }?.value
         val te = heard.entries.firstOrNull { it.key.startsWith("te") }?.value
-        if (en != null && te != null) println("  auto pick: ${LanguagePick.pick(en, te)}")
+        if (en != null && te != null) println("  auto pick: ${LanguagePick.pick(en, te, 0f)}")
     }
     println("\nMemory with all models open: ${rssMb()} MB")
 }

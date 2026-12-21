@@ -6,17 +6,28 @@ import com.spacejump.app.agent.Words
 
 /**
  * In Auto, both models hear each sentence: the English model and the Telugu one. This picks
- * which text to use. Telugu wins when its text has real Telugu words ("చెయ్యి", "లో"), not just
- * English words in Telugu letters, or when the English model heard Telugu words in Latin
- * letters ("open cheyyi").
+ * whose text to use, by two things the benchmark showed work (163 of 168 real and command
+ * clips right):
+ * - the Telugu model is sure of itself on Telugu speech and unsure on English speech;
+ * - English heard by the Telugu model comes out as words ending in consonants ("ఓపెన్", "సెర్చ్"),
+ *   while Telugu words end in vowels.
+ * A Telugu command verb ("చెయ్యి", "పెట్టు", "పంపు") always means Telugu, so mixed speech like
+ * "YouTube open cheyyi" goes to the Telugu model, whose text the quick paths understand.
  */
 object LanguagePick {
 
     enum class Pick { ENGLISH, TELUGU }
 
+    /** Telugu verbs that end spoken commands, loosely in Latin letters (see [Telugu.loose]). */
+    private val commandVerbs = setOf(
+        "cheyi", "chey", "cheyu", "cheyandi", "cheseyi", "chesey", "cheyali", "petu", "petandi", "pampu", "pampandi",
+        "teruvu", "teravu", "terichi", "chupinchu", "chupi", "chudu", "velu", "veli", "velandi", "kotu", "vetuku",
+        "apu", "apandi", "agu", "tisey", "tiyi", "teyi", "musey", "musi", "pettu", "chepu", "chepandi",
+    )
+
     /**
      * Share of the Telugu model's words that end in a consonant (with a virama, "్"). English
-     * words in Telugu letters mostly do ("ఓపెన్", "సెర్చ్"); Telugu words almost always end in a vowel.
+     * words in Telugu letters mostly do; Telugu words almost always end in a vowel.
      */
     fun consonantEndings(telugu: String): Float {
         val words = Words.of(telugu).filter { Telugu.has(it) }
@@ -24,24 +35,19 @@ object LanguagePick {
         return words.count { it.trimEnd('\u200C', '\u200D').endsWith('\u0C4D') }.toFloat() / words.size
     }
 
-    /** As [pick], also weighing how sure each model was (see [Recognizer.Heard.confidence]). */
-    fun pick(english: String, telugu: String, englishConfidence: Float, teluguConfidence: Float): Pick {
+    fun hasCommandVerb(telugu: String): Boolean = Telugu.words(telugu).any { it in commandVerbs }
+
+    /**
+     * [teluguConfidence] is the Telugu model's average log-probability (0 is certain). The English
+     * model's sureness didn't help in the benchmark, so it isn't used.
+     */
+    fun pick(english: String, telugu: String, teluguConfidence: Float): Pick {
         if (telugu.isBlank()) return Pick.ENGLISH
         if (english.isBlank()) return Pick.TELUGU
-        if (pick(english, telugu) == Pick.TELUGU) return Pick.TELUGU
-        if (consonantEndings(telugu) >= CONSONANT_SHARE) return Pick.ENGLISH
-        return if (englishConfidence < ENGLISH_UNSURE) Pick.TELUGU else Pick.ENGLISH
+        if (hasCommandVerb(telugu)) return Pick.TELUGU
+        return if (teluguConfidence - consonantEndings(telugu) > THRESHOLD) Pick.TELUGU else Pick.ENGLISH
     }
 
-    private const val CONSONANT_SHARE = 0.4f
-    private const val ENGLISH_UNSURE = -0.6f
-
-    fun pick(english: String, telugu: String): Pick {
-        if (telugu.isBlank()) return Pick.ENGLISH
-        if (english.isBlank()) return Pick.TELUGU
-        if (LanguageGuess.teluguWords(english) >= 1 && Words.of(english).size <= 8) return Pick.TELUGU
-        val words = Telugu.words(telugu)
-        val te = LanguageGuess.teluguWords(telugu)
-        return if (te >= 1 && te * 5 >= words.size) Pick.TELUGU else Pick.ENGLISH
-    }
+    /** From the benchmark: between -0.4 and -0.6 all scored best; the middle is kept. */
+    const val THRESHOLD = -0.5f
 }

@@ -110,7 +110,7 @@ fun bench(models: File, benchDir: File) {
             val enSure = sureBy[ModelCatalog.ENGLISH_TINY.id]!!
             val teSure = sureBy[ModelCatalog.TELUGU.id]!!
             val rightBy = en.indices.count { i ->
-                val pick = LanguagePick.pick(en[i], te[i], enSure[i], teSure[i])
+                val pick = LanguagePick.pick(en[i], te[i], teSure[i])
                 (pick == LanguagePick.Pick.TELUGU) == telugu
             }
             println("auto (with confidence) picked the right model for $rightBy of ${en.size}")
@@ -118,18 +118,13 @@ fun bench(models: File, benchDir: File) {
                 features.add(Feature(telugu, en[i], te[i], enSure[i], teSure[i]))
             }
             for (i in 0 until minOf(6, en.size)) println("    %.2f %.2f %.2f | %s".format(enSure[i], teSure[i], ends.getOrNull(0)?.let { com.spacejump.app.stt.core.LanguagePick.consonantEndings(te[i]) } ?: 0f, te[i].take(60)))
-            val right = en.indices.count { i ->
-                val pick = LanguagePick.pick(en[i], te[i])
-                (pick == LanguagePick.Pick.TELUGU) == telugu
-            }
-            println("auto picked the right model for $right of ${en.size}")
         }
     }
 }
 
 class Feature(val telugu: Boolean, val en: String, val te: String, val enSure: Float, val teSure: Float) {
     val cons = com.spacejump.app.stt.core.LanguagePick.consonantEndings(te)
-    val words = LanguagePick.pick(en, te) == LanguagePick.Pick.TELUGU
+    val words = LanguagePick.hasCommandVerb(te)
 }
 
 val features = ArrayList<Feature>()
@@ -138,8 +133,9 @@ val features = ArrayList<Feature>()
 fun tryRules() {
     if (features.isEmpty()) return
     val rules = LinkedHashMap<String, (Feature) -> Boolean>()
-    rules["current"] = { f -> LanguagePick.pick(f.en, f.te, f.enSure, f.teSure) == LanguagePick.Pick.TELUGU }
-    rules["words only"] = { f -> f.words }
+    rules["current"] = { f -> LanguagePick.pick(f.en, f.te, f.teSure) == LanguagePick.Pick.TELUGU }
+    rules["command verb only"] = { f -> f.words }
+    for (t in listOf(-0.4f, -0.45f, -0.5f, -0.55f, -0.6f)) rules["verb or te-cons > $t"] = { f -> f.words || f.teSure - f.cons > t }
     for (t in listOf(0.1f, 0.2f, 0.3f, 0.4f, 0.5f)) rules["te-en > $t"] = { f -> f.teSure - f.enSure > t }
     for (t in listOf(-0.15f, -0.2f, -0.25f, -0.3f, -0.4f)) rules["te > $t"] = { f -> f.teSure > t }
     for (w in listOf(0.5f, 1f, 2f)) for (t in listOf(0f, 0.1f, 0.2f, 0.3f)) {

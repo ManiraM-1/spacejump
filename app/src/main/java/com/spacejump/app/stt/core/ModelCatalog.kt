@@ -43,7 +43,7 @@ object ModelCatalog {
             "onnx/decoder_model_merged_quantized.onnx" to 20,
             "tokenizer.json" to 4,
         ),
-        note = "27M parameters, about 13% word errors on standard English tests",
+        note = "smallest; in our test on Indian-accented speech it got about half the words wrong",
         sha256 = mapOf(
             "encoder_model_quantized.onnx" to "c6fc4b7bc5af75c0591fd157a1f3829b533d18e9769a888fd95a62e470dd4f4a",
             "decoder_model_merged_quantized.onnx" to "eed87831c3a6103534aae7d47a5d485025c659a1323901513961c39fe8a1a367",
@@ -63,30 +63,10 @@ object ModelCatalog {
             "onnx/decoder_model_merged_quantized.onnx" to 43,
             "tokenizer.json" to 4,
         ),
-        note = "61M parameters, about 10% word errors on standard English tests",
+        note = "recommended: in our test on Indian-accented speech it made a fifth fewer mistakes than Tiny",
         sha256 = mapOf(
             "encoder_model_quantized.onnx" to "1dd9ab0a7f987113d30affcba5a068d11c8f90fa0223caa3e491ade431ad9751",
             "decoder_model_merged_quantized.onnx" to "cc9f3cd6698a369c6008b41aa60aa3fb3322e7f03c9bdf19d8e6b7200afca4f3",
-            "tokenizer.json" to "7b913404bdd039af4756783218af4440bc07fb7d6d8258d677e34f95b3ec416f",
-        ),
-    )
-
-    val ENGLISH_SMALL = Entry(
-        id = "moonshine-small-en",
-        label = "Moonshine Streaming Small (English)",
-        language = "en",
-        kind = Kind.MOONSHINE,
-        licence = "MIT",
-        base = "https://huggingface.co/Immortalizer/moonshine-streaming-small-onnx/resolve/64ebc81403e04e7810c557615f4119717a6ae88f/",
-        files = listOf(
-            "encoder_model_quantized.onnx" to 75,
-            "decoder_model_merged_quantized.onnx" to 151,
-            "tokenizer.json" to 4,
-        ),
-        note = "123M parameters, about 7.8% word errors on standard English tests",
-        sha256 = mapOf(
-            "encoder_model_quantized.onnx" to "9bb6562667da35c8b6994bd76139528610738a33c1c3fa234024c75a6affa509",
-            "decoder_model_merged_quantized.onnx" to "e821f5579df20da4c139a36f50a5e533c0a183083b95ad6ba80bc052cc17b50e",
             "tokenizer.json" to "7b913404bdd039af4756783218af4440bc07fb7d6d8258d677e34f95b3ec416f",
         ),
     )
@@ -128,7 +108,7 @@ object ModelCatalog {
         sha256 = mapOf("silero_vad.onnx" to "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"),
     )
 
-    val english = listOf(ENGLISH_TINY, ENGLISH_BASE, ENGLISH_SMALL)
+    val english = listOf(ENGLISH_BASE, ENGLISH_TINY)
     /** The speech models the user picks from. */
     val all = english + TELUGU
 

@@ -242,16 +242,19 @@ class SttCoreTest {
     }
 
     @Test
-    fun autoPicksTeluguOnlyForRealTeluguWords() {
-        // Telugu verb: the Telugu model's text is the one to use.
-        assertEquals(LanguagePick.Pick.TELUGU, LanguagePick.pick("YouTube open chey", "యూట్యూబ్ ఓపెన్ చెయ్యి"))
-        assertEquals(LanguagePick.Pick.TELUGU, LanguagePick.pick("you to bowl pen", "యూట్యూబ్ ఓపెన్ చెయ్యి"))
-        assertEquals(LanguagePick.Pick.TELUGU, LanguagePick.pick("na ku oka song", "నాకు ఒక పాట పెట్టు"))
-        // English words in Telugu letters only: the English model's text is better.
-        assertEquals(LanguagePick.Pick.ENGLISH, LanguagePick.pick("Open YouTube and search for songs", "ఓపెన్ యూట్యూబ్ అండ్ సెర్చ్ ఫర్ సాంగ్స్"))
-        assertEquals(LanguagePick.Pick.ENGLISH, LanguagePick.pick("What time is it", "వాట్ టైమ్ ఈస్ ఇట్"))
-        assertEquals(LanguagePick.Pick.ENGLISH, LanguagePick.pick("Go back", ""))
-        assertEquals(LanguagePick.Pick.TELUGU, LanguagePick.pick("", "వెనక్కి వెళ్ళు"))
+    fun autoPicksTeluguBySurenessAndWordEndings() {
+        // A Telugu command verb always means Telugu, even when the rest is English words.
+        assertEquals(LanguagePick.Pick.TELUGU, LanguagePick.pick("YouTube open chili", "యూట్యూబ్ ఓపెన్ చేయి", -0.4f))
+        assertEquals(LanguagePick.Pick.TELUGU, LanguagePick.pick("Watts are blue", "వాట్సాప్లో రవికి మెసేజ్ పంపు", -0.3f))
+        // Telugu words end in vowels and the Telugu model is sure of them.
+        assertEquals(LanguagePick.Pick.TELUGU, LanguagePick.pick("Now go look a part", "కొన్ని క్రియలు ఆబ్జెక్టుల మధ్య తేడాను", -0.07f))
+        // English heard by the Telugu model: consonant endings, and the model is unsure.
+        assertEquals(LanguagePick.Pick.ENGLISH, LanguagePick.pick("Open YouTube and search for songs", "ఓపెన్ యూట్యూబ్ అండ్ సెర్చ్ ఫర్ సాంగ్స్", -0.3f))
+        assertEquals(LanguagePick.Pick.ENGLISH, LanguagePick.pick("Yeah I used to play with my family", "ఏయూ సఫ్ట్ ప్లేస్ ప్రబల్ విత్ మై ఫ్యామిలీ", -0.44f))
+        // When one model heard nothing, the other one is used.
+        assertEquals(LanguagePick.Pick.ENGLISH, LanguagePick.pick("Go back", "", -0.1f))
+        assertEquals(LanguagePick.Pick.TELUGU, LanguagePick.pick("", "వెనక్కి వెళ్ళు", -0.1f))
+        assertEquals(0.75f, LanguagePick.consonantEndings("ఓపెన్ యూట్యూబ్ అండ్ ది"), 1e-6f)
     }
 
     @Test
@@ -288,7 +291,6 @@ class SttCoreTest {
         }
         assertEquals("moonshine-tiny-en", ModelCatalog.ENGLISH_TINY.id)
         assertTrue(ModelCatalog.ENGLISH_TINY.sizeMb < ModelCatalog.ENGLISH_BASE.sizeMb)
-        assertTrue(ModelCatalog.ENGLISH_BASE.sizeMb < ModelCatalog.ENGLISH_SMALL.sizeMb)
         assertEquals("encoder_model_quantized.onnx", ModelCatalog.ENGLISH_TINY.local("onnx/encoder_model_quantized.onnx"))
     }
 

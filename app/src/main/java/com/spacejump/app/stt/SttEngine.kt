@@ -86,7 +86,7 @@ object SttEngine {
     /** The English model the user chose, if it's downloaded. */
     fun englishEntry(context: Context): ModelCatalog.Entry? {
         val store = ModelStore(context)
-        val chosen = ModelCatalog.byId(SttPrefs(context).englishModel) ?: ModelCatalog.ENGLISH_TINY
+        val chosen = ModelCatalog.byId(SttPrefs(context).englishModel) ?: ModelCatalog.ENGLISH_BASE
         return chosen.takeIf { store.isReady(it) }
             ?: ModelCatalog.english.firstOrNull { store.isReady(it) }
     }
@@ -127,7 +127,7 @@ object SttEngine {
         } catch (failure: java.util.concurrent.ExecutionException) {
             throw failure.cause ?: failure
         }
-        val pick = LanguagePick.pick(e.text, t.text, e.confidence, t.confidence)
+        val pick = LanguagePick.pick(e.text, t.text, t.confidence)
         val (main, other) = if (pick == LanguagePick.Pick.TELUGU) t.text to e.text else e.text to t.text
         return Heard(main, other.ifBlank { null }, e, t, pick)
     }
@@ -143,7 +143,7 @@ class SttPrefs(context: Context) {
         set(value) = prefs.edit().putBoolean("use_models", value).apply()
 
     var englishModel: String
-        get() = prefs.getString("english_model", ModelCatalog.ENGLISH_TINY.id) ?: ModelCatalog.ENGLISH_TINY.id
+        get() = prefs.getString("english_model", ModelCatalog.ENGLISH_BASE.id) ?: ModelCatalog.ENGLISH_BASE.id
         set(value) = prefs.edit().putString("english_model", value).apply()
 
     /** "auto", "en-IN" or "te-IN" for the test screen. */
