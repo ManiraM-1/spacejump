@@ -3,6 +3,11 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Unreleased
+
+- Renamed **Payment apps** to **Excluded apps** in Settings. You can choose any app
+  that should turn off SpaceJump access when opened. Your saved choices stay the same.
+
 ## [Build 23](https://github.com/ManiraM-1/spacejump/releases/tag/build-23) · 21 December 2026
 
 ### Payment apps

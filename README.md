@@ -111,7 +111,7 @@ screenshots or code. If you think someone has seen it, delete it at
 ### 3. Give SpaceJump its permissions
 
 Open SpaceJump and tap the **Finish setup** card, or the **⚙ settings** button in the top
-right. The **Setup** list has three required items and an optional payment app list.
+right. The **Setup** list has three required items and an optional list of excluded apps.
 
 #### Accessibility
 
@@ -330,8 +330,9 @@ Each task is limited to 30 moves and 20 rounds, so it can't run away.
   Even when idle, SpaceJump checks app package names on your phone. When it detects
   Google Pay, PhonePe, Paytm, BHIM or another protected app, it switches off its own
   Accessibility service and ends any voice session. Detection can be late or miss an app.
-- **Add your bank** under **Settings → Payment apps**. Saving the list ends the current
-  session. Apps registered for UPI payments are included automatically.
+- **Settings → Excluded apps** lets you choose any other app that should turn off
+  SpaceJump’s Accessibility service when opened. Saving the list ends the current session.
+  Recognized payment apps are already excluded, so they don’t appear in the picker.
 - **After paying**, close the payment app and [turn SpaceJump back on](#accessibility)
   in Android Accessibility settings. Tap **Talk** to start a new session.
 - **Checkout in other apps.** SpaceJump stops when it recognizes payment buttons or UPI PIN

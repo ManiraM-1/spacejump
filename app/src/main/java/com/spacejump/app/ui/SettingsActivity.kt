@@ -63,7 +63,7 @@ class SettingsActivity : AppCompatActivity() {
         render()
     }
 
-    private fun choosePaymentApps() {
+    private fun chooseExcludedApps() {
         val automatic = PaymentPolicy(PaymentApps.automatic(this))
         val selected = PaymentApps.extra(this).toMutableSet()
         val apps = packageManager.queryIntentActivities(
@@ -73,7 +73,7 @@ class SettingsActivity : AppCompatActivity() {
             .filter { it.first != packageName && !automatic.protects(it.first) }
             .sortedBy { it.second.lowercase() }
         MaterialAlertDialogBuilder(this)
-            .setTitle("Also turn access off for")
+            .setTitle("Turn off SpaceJump access when I open…")
             .setMultiChoiceItems(apps.map { it.second }.toTypedArray(),
                 BooleanArray(apps.size) { apps[it].first in selected }) { _, i, checked ->
                 if (checked) selected.add(apps[i].first) else selected.remove(apps[i].first)
@@ -93,7 +93,7 @@ class SettingsActivity : AppCompatActivity() {
         setupRows.addView(row("Accessibility", if (accessibility) "On" else "Turn on", done = accessibility) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
-        setupRows.addView(row("Payment apps", "Choose extra apps") { choosePaymentApps() })
+        setupRows.addView(row("Excluded apps", "Choose apps") { chooseExcludedApps() })
         setupRows.addView(row("Microphone", if (mic) "Allowed" else "Allow", done = mic) {
             if (mic) openAppSettings() else askMic.launch(Manifest.permission.RECORD_AUDIO)
         })

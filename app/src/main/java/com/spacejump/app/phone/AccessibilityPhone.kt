@@ -49,7 +49,7 @@ class AccessibilityPhone(
             invalidate()
             if (protectedApp) disableAccess() else stopSession()
         }
-        throw PhoneException("SpaceJump stopped. Handle payments yourself.")
+        throw PhoneException(if (protectedApp) "SpaceJump stopped for an excluded app." else "SpaceJump stopped. Handle payments yourself.")
     }
 
     private fun checkWindows() {

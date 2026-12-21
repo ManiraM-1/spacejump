@@ -137,11 +137,11 @@ class SpaceJumpService : AccessibilityService() {
     /** Starts listening and acting. Returns a problem to show the user, or null when it started. */
     fun startSession(): String? {
         if (pilot != null) return null
-        if (disabling) return "Turn on accessibility after leaving your payment app"
+        if (disabling) return "Turn on accessibility after leaving the excluded app"
         payments = PaymentApps.policy(this)
         if (protectedAppVisible()) {
             turnOffAccess()
-            return "Close payment apps before starting SpaceJump"
+            return "Close excluded apps before starting SpaceJump"
         }
         val hands = AccessibilityPhone(this, payments, ::stopSession, ::turnOffAccess)
         val key = SecretStore(this).openRouterKey
