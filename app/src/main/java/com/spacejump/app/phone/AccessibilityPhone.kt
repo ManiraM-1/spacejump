@@ -196,7 +196,7 @@ class AccessibilityPhone(
                 global(AccessibilityService.GLOBAL_ACTION_RECENTS, "Recent apps")
                 delay(350)
             }
-            is Move.Pause, is Move.Plan, is Move.Reply, is Move.Finish -> Unit
+            is Move.Pause, is Move.Talk -> Unit
         }
         noteEvent()
     }

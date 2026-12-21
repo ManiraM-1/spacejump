@@ -8,6 +8,9 @@ import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -45,9 +48,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var haloOuter: View
     private lateinit var haloInner: View
     private lateinit var modelsLine: TextView
+    private lateinit var typeField: EditText
+    /** A typed command that waits for the notification permission answer. */
+    private var pendingTyped: String? = null
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
-    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { start() }
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        val typed = pendingTyped
+        pendingTyped = null
+        if (typed != null) sendTyped(typed) else start()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,6 +83,16 @@ class MainActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.settings).setOnClickListener { openSettings() }
         setupCard.setOnClickListener { openSettings() }
         talk.setOnClickListener { onTalk() }
+        typeField = findViewById(R.id.type_field)
+        findViewById<View>(R.id.type_send).setOnClickListener { onType() }
+        typeField.setOnEditorActionListener { _, action, _ ->
+            if (action == EditorInfo.IME_ACTION_SEND) {
+                onType()
+                true
+            } else {
+                false
+            }
+        }
         findViewById<View>(R.id.payment_off).setOnClickListener {
             SpaceJumpService.instance?.turnOffAccess()
         }
@@ -128,6 +148,40 @@ class MainActivity : AppCompatActivity() {
             return
         }
         start()
+    }
+
+    /** A typed command does the same as saying it. It starts a session when none is running. */
+    private fun onType() {
+        val text = typeField.text.toString().trim()
+        if (text.isEmpty()) return
+        val missing = Setup.missing(this, secrets)
+        if (missing.isNotEmpty()) {
+            Toast.makeText(this, "Finish setup first: ${missing.first()}", Toast.LENGTH_SHORT).show()
+            openSettings()
+            return
+        }
+        if (!SessionBus.running.value && Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingTyped = text
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        sendTyped(text)
+    }
+
+    private fun sendTyped(text: String) {
+        val service = SpaceJumpService.instance ?: return openSettings()
+        val problem = service.submitTyped(text)
+        if (problem != null) {
+            Toast.makeText(this, problem, Toast.LENGTH_LONG).show()
+            return
+        }
+        typeField.text.clear()
+        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(typeField.windowToken, 0)
+        // The command works on other apps, so SpaceJump steps out of the way, as it does after Talk.
+        moveTaskToBack(true)
+        refresh()
     }
 
     private fun start() {

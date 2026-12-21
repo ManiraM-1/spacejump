@@ -15,6 +15,14 @@ android {
         targetSdk = 35
         versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
+
+        // The assistant test build installs beside the real app, under its own name.
+        if (project.findProperty("assistantTest") == "true") {
+            applicationIdSuffix = ".assisttest"
+            versionNameSuffix = "-assistant-test"
+            manifestPlaceholders["appLabel"] = "SpaceJump Assistant Test"
+        }
     }
 
     val keystorePath = System.getenv("SIGNING_KEYSTORE_PATH")

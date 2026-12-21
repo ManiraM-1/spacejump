@@ -40,4 +40,16 @@ class SessionActivityTest {
         assertTrue(activity.keepScreenOn(7000))
         assertFalse(SessionActivity(7000).keepScreenOn(7000))
     }
+
+    @Test fun aRunningTaskHoldsTheDisplayForAFewMinutesAtMost() {
+        activity.speech(1000)
+        activity.speechEnded(2000)
+        activity.working(60_000)
+        assertTrue(activity.keepScreenOn(65_000))
+        activity.working(170_000)
+        assertTrue(activity.keepScreenOn(178_000))
+        assertFalse(activity.keepScreenOn(1000 + SessionActivity.WORK_HOLD_MS))
+        activity.working(200_000)
+        assertFalse(activity.keepScreenOn(200_001))
+    }
 }

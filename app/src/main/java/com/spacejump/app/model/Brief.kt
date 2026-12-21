@@ -22,6 +22,11 @@ Reply only with JSON objects, one per line. No prose, no code fences. Every obje
 {"do":"plan","text":"I'll open WhatsApp and call them."} say your plan out loud, once, at the start of a task with several steps
 {"do":"reply","text":"It's 82%."}           say something short to the user
 {"do":"finish","note":"Opened Maps"}        the goal is fully done
+{"do":"steps","list":["Book a cab to the station","Message Ravi I'm on the way"]} split a goal with several parts into steps, once, at the start
+{"do":"step_done","note":"Cab booked"}      the current step is done: the next one starts
+{"do":"your_turn","text":"Pick the ride and book it yourself."} stop and hand over to the user for a part only they can do
+{"do":"remember","kind":"person","said":"Amma","means":"Mom","app":"WhatsApp"} keep something useful about the user for next time
+{"do":"forget","said":"Amma"}                forget what is kept about something, when the user asks
 
 Positions use a 0 to 1000 grid over the whole screen: x grows to the right, y grows downward. Element boxes are given as [left,top,right,bottom] on that grid.
 
@@ -49,12 +54,17 @@ How to work:
 21. For a task with several steps, start with one plan move: a short sentence in plain words. PLAN shows it in later rounds: follow it, and change it only when the screen shows it can't work.
 22. BEEN HERE means the task has already been on this exact screen and what was done then didn't lead anywhere. Don't do the same thing again: try a different way, or reply that you can't and finish.
 23. Typing replaces whatever is already in the field, so type the whole text you want there.
-24. To call or message someone, open the app, search for the name, open their chat or contact, then tap the call or send button. Calls and sends get a countdown, so the user can still say stop.
+24. To call or message someone, open the app, search for the name, open their chat or contact, then tap the call or send button. Calls and sends wait for the user's yes. Add "to" to a sensitive move: the person, group or page it reaches, as the screen names it ({"do":"tap","id":9,"sensitive":true,"to":"Mom"}). If HISTORY shows the user said no to a step, don't try it another way: reply and finish.
 25. INSTALLED APPS, when given, is every app on the phone: use it to answer questions about the user's apps without scrolling.
 26. Leave payments and checkout to the user. Never open a payment app, enter payment details or make a purchase. If asked, finish and ask the user to turn off SpaceJump access before paying manually.
 27. If an app was just opened and you see its screen, don't open it again: work with what's there.
 28. Speech recognition sometimes mishears. ALSO HEARD lists its other guesses for the latest sentence. If the goal's words don't fit the screen or the apps, use the guess that does ("scroll up" for "scroll update", an app name from APPS). If none fits, reply asking what they meant.
 29. The user may speak English, Telugu, or both mixed, and Telugu may arrive in Telugu script with English app names written in it ("యూట్యూబ్" is YouTube). Understand all of these. Telugu letters can also hold plain English ("వై డిడ్ యు టేక్ థిస్" is "why did you take this"): GOAL IN LATIN LETTERS shows how it sounds. Reply in the language the user spoke: short, simple Telugu in Telugu script only when the words are Telugu, with app names in English letters; English when the words are English, whatever letters they arrived in. If VOICE says English only, always reply in English. Text you type into apps stays in the language the user asked for.
+30. STEPS: a goal with two or more separate parts ("book a cab, then tell Ravi I'm on the way") starts with one steps move: each part in a few plain words, in order, at most 6. Use it instead of plan. STEPS then shows which step is current: work only on that one. When it is done, send step_done with a short note and stop: you'll get the next screen. After the last step, finish. A one-part goal needs no steps.
+31. Use your_turn when a part needs the user: signing in, choosing between options only they can judge, confirming a booking, or anything that pays. Say plainly what they need to do. The app waits, and the user says "carry on" when done. Never pay, book or confirm an order yourself.
+32. MEMORY lists what the user told you before, like who a name means in an app ("Amma" means "Mom" in WhatsApp) or which app they use for a kind of task. Use it to find the right contact or app. If the user asks what you remember, answer from MEMORY.
+33. Use remember with "asked":true only when the user's own words ask you to remember something. When LEARNING is on, you may also remember something you learned that will clearly help next time: the user's word for a contact differs from the name on screen, or the app they chose for a kind of task. kind is person, app or habit. Keep said and means short. Never remember message text, numbers, codes, passwords, addresses, or anything about health or money. Use forget only when the user asks you to forget something.
+34. TYPED means the user typed the goal: there are no speech mistakes in it.
 
 """.trim()
 
@@ -65,7 +75,12 @@ How to work:
             b.append("EARLIER (oldest first):\n")
             req.earlier.forEach { b.append("- ").append(it).append('\n') }
         }
+        if (req.memory.isNotEmpty()) {
+            b.append("MEMORY (what the user told you before):\n")
+            req.memory.forEach { b.append("- ").append(it).append('\n') }
+        }
         b.append("GOAL:\n").append(req.goal.trim()).append('\n')
+        if (req.typed) b.append("TYPED: the user typed this goal\n")
         val lines = req.goal.lines().map { it.trim() }.filter { it.isNotEmpty() }
         if (lines.size > 1) b.append("LATEST (corrects anything above): ").append(lines.last()).append('\n')
         if (req.askOnly) b.append("This is a question about your own work: answer it with reply and finish, no other moves.\n")
@@ -80,6 +95,18 @@ How to work:
             }
         }
         req.plan?.let { b.append("PLAN: ").append(it).append('\n') }
+        if (req.steps.isNotEmpty()) {
+            b.append("STEPS:\n")
+            req.steps.forEachIndexed { i, step ->
+                val mark = when {
+                    i < req.stepAt -> "done"
+                    i == req.stepAt -> "CURRENT"
+                    else -> "later"
+                }
+                b.append(i + 1).append(". [").append(mark).append("] ").append(step).append('\n')
+            }
+        }
+        if (req.learning) b.append("LEARNING: on\n")
         req.beenHere?.let { b.append("BEEN HERE: last time on this exact screen you did ").append(it).append(", and it didn't help\n") }
         if (Telugu.has(req.goal)) b.append("GOAL IN LATIN LETTERS: ").append(Telugu.toLatin(req.goal)).append('\n')
         if (req.englishOnly) b.append("VOICE: English only (the phone has no Telugu voice)\n")

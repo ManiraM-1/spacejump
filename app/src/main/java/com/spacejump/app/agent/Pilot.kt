@@ -1,6 +1,9 @@
 package com.spacejump.app.agent
 
 import android.os.SystemClock
+import com.spacejump.app.memory.Fact
+import com.spacejump.app.memory.Memory
+import com.spacejump.app.memory.Recall
 import com.spacejump.app.model.Anchor
 import com.spacejump.app.model.Brief
 import com.spacejump.app.model.Dir
@@ -13,6 +16,7 @@ import com.spacejump.app.model.Screen
 import com.spacejump.app.phone.PhoneControl
 import com.spacejump.app.phone.PhoneException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -21,6 +25,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Flies the phone for the user. Speech arrives through [onHeard]; each goal becomes a mission
@@ -38,6 +43,13 @@ class Pilot(
     private val clock: () -> Long = { SystemClock.elapsedRealtime() },
     /** Says something out loud: answers and short notes on what it's doing. */
     private val speak: (String) -> Unit = {},
+    /** Ask for a yes before a send, call, post or delete. False keeps the older short countdown. */
+    private val askFirst: Boolean = true,
+    /** What SpaceJump remembers about the user, kept on the phone. */
+    private val memory: Recall = Recall.None,
+    /** A goal with several steps ended: a title and one line per step, for a notification. */
+    private val onGoalEnd: (String, List<String>) -> Unit = { _, _ -> },
+    private val askTimeoutMs: Long = ASK_TIMEOUT_MS,
 ) {
     companion object {
         const val MAX_ROUNDS = 20
@@ -80,6 +92,20 @@ class Pilot(
         const val IMAGE_MIN_NAMED = 12
         const val MAX_APPS_SHOWN = 8
         const val NOTHING_CHANGED = "but nothing changed on screen"
+        /** How long a sensitive step waits for the user's yes before it is dropped. */
+        const val ASK_TIMEOUT_MS = 30_000L
+        /** How long the offer to remember something stays up after a task. */
+        const val REMEMBER_ASK_MS = 20_000L
+        /** How long a task that handed over to the user can still be picked up with "carry on". */
+        const val PAUSE_KEEP_MS = 10 * 60_000L
+        /** A goal with several steps gets [MAX_ROUNDS] and [MAX_MOVES] per step, and these in all. */
+        const val MAX_GOAL_ROUNDS = 60
+        const val MAX_GOAL_MOVES = 90
+        /** At most this many things learned in one task are offered to remember. */
+        const val MAX_PROPOSALS = 2
+
+        private val rememberWords = setOf("remember", "gurtu", "gurthu", "gurtupetuko", "gurthupetuko", "note")
+        private val forgetWords = setOf("forget", "marchipo", "marchipondi", "delete", "erase")
 
         private fun secs(ms: Long) = String.format(java.util.Locale.US, "%.1fs", ms / 1000.0)
     }
@@ -115,13 +141,28 @@ class Pilot(
         var plan: String? = null
         /** Summaries of tasks finished a little before this one. */
         var before: List<String> = emptyList()
+        /** The package where [typed] was typed: a Send button elsewhere doesn't send it. */
+        var typedIn: String? = null
+        /** The latest sentence was typed, not spoken. */
+        var typedGoal = false
+        /** The goal's parts, when it has several, and the one being worked on. */
+        val goalSteps = mutableListOf<String>()
+        var stepAt = 0
+        /** When the task handed over to the user and waits for "carry on". */
+        var pausedAt: Long? = null
+        /** Things learned during the task, offered to remember once it's done. */
+        val proposals = mutableListOf<Fact>()
 
         fun goal(): String = (earlier + hearing).filter { it.isNotBlank() }.joinToString("\n")
     }
 
-    private enum class RoundEnd { FINISHED, LOOK_AGAIN, WAIT_FOR_SPEECH }
+    private enum class RoundEnd { FINISHED, STEP_DONE, LOOK_AGAIN, WAIT_FOR_SPEECH }
 
-    private class Budget { var moves = 0 }
+    /** Moves in the current step, and in the whole goal. */
+    private class Budget {
+        var moves = 0
+        var total = 0
+    }
 
     private class HandBack(message: String) : Exception(message)
 
@@ -131,6 +172,9 @@ class Pilot(
     private var runToken = 0
     private var running: Int? = null
     private var countingDown = false
+    /** Set while a step waits for the user's yes or no. */
+    private var asking: CompletableDeferred<Boolean>? = null
+    private var asked: Approval? = null
     private var lastStatus: AgentStatus? = null
     private var linger: Job? = null
     private val speechTick = MutableStateFlow(0L)
@@ -154,6 +198,9 @@ class Pilot(
 
     /** True while a task is being carried out. */
     val busy: Boolean get() = running != null
+
+    /** A task handed a part over to the user and waits for "carry on". */
+    val waitingOnUser: Boolean get() = resumable() != null
 
     /** Whether SpaceJump talks back. "Be quiet" turns it off, "talk to me" turns it on. */
     var talking = true
@@ -195,7 +242,13 @@ class Pilot(
             toldNoTelugu = true
             say("This phone has no Telugu voice, so I'll answer in English.")
         }
-        if (countingDown) abandonCountdown()
+        if (asking != null) {
+            // Only a whole sentence answers: "yes" can't be judged from its first sound.
+            if (!final || heard.isEmpty()) return
+            if (answerAsk(heard, typed = false)) return
+        } else if (countingDown) {
+            abandonCountdown()
+        }
         linger?.cancel()
         linger = null
         val bound = live?.takeIf { it === mission && !it.cancelled }
@@ -221,6 +274,29 @@ class Pilot(
         }
 
         live = null
+        sentence(heard, said, bound, typed = false)
+        tick()
+    }
+
+    /** A command typed instead of spoken. It is always a whole sentence and needs no guessing. */
+    fun onTyped(text: String) {
+        val typed = text.trim()
+        if (typed.isEmpty()) return
+        if (asking != null) {
+            if (answerAsk(typed, typed = true)) return
+        } else if (countingDown) {
+            abandonCountdown()
+        }
+        linger?.cancel()
+        linger = null
+        live = null
+        nextAlso = emptyList()
+        sentence(typed, typed, null, typed = true)
+        tick()
+    }
+
+    /** A finished sentence, heard or typed: a command, a question, or a task. */
+    private fun sentence(heard: String, said: String, bound: Mission?, typed: Boolean) {
         val command = if (bound == null || bound.lead.isEmpty()) QuickCommand.match(heard) else null
         when {
             command != null -> quick(command, heard)
@@ -231,7 +307,7 @@ class Pilot(
                 answerStatus(heard)
                 release()
             }
-            Utterance.unfinished(said) -> hold(bound, said)
+            !typed && Utterance.unfinished(said) -> hold(bound, said)
             bound != null -> {
                 heardLine(said)
                 bound.hearing = said
@@ -249,16 +325,49 @@ class Pilot(
                 }
             }
             else -> {
-                heardLine(heard)
-                begin(heard, final = true)
+                heardLine(heard, typed)
+                begin(heard, final = true, typed = typed)
             }
         }
-        tick()
     }
 
-    private fun heardLine(text: String) {
-        log("Heard: $text")
-        onStep("Heard", text)
+    /**
+     * The user answered a step that waits for their yes. True when the sentence was the answer;
+     * false when it was something else, which drops the step and is handled as a new request.
+     */
+    private fun answerAsk(heard: String, typed: Boolean): Boolean {
+        val waiting = asking ?: return false
+        when (Consent.parse(heard)) {
+            Consent.Answer.YES -> {
+                // The question never holds a yes word, so this only catches a garbled echo of it.
+                if (!typed && Echo.isEcho(heard, lastSaid)) {
+                    log("Ignored, it sounded like my own voice: $heard")
+                    return true
+                }
+                log("${if (typed) "Typed" else "Heard"}: $heard (yes)")
+                waiting.complete(true)
+            }
+            Consent.Answer.NO -> {
+                log("${if (typed) "Typed" else "Heard"}: $heard (no)")
+                waiting.complete(false)
+            }
+            null -> {
+                // An offer to remember just goes away; a waiting step is dropped like the countdown.
+                if (asked?.risk == Risk.REMEMBER) {
+                    waiting.complete(false)
+                } else {
+                    abandonCountdown()
+                }
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun heardLine(text: String, typed: Boolean = false) {
+        val what = if (typed) "Typed" else "Heard"
+        log("$what: $text")
+        onStep(what, text)
     }
 
     /** The sentence stopped on a word that needs more after it: act on safe moves only and wait for the rest. */
@@ -310,7 +419,7 @@ class Pilot(
 
     /** The microphone heard a voice start. Nothing new is tapped until it's clear what was said. */
     fun onVoice() {
-        if (running == null || countingDown || live != null || hush.value) return
+        if (running == null || countingDown || asking != null || live != null || hush.value) return
         if (now() < noiseQuietUntil) return
         hushNow(VOICE_GRACE_MS)
     }
@@ -360,8 +469,46 @@ class Pilot(
         }
     }
 
+    /** The No or Cancel button: drops the step that waits for a yes or counts down. */
     fun cancelCountdown() {
-        if (countingDown) halt("Cancelled")
+        val waiting = asking
+        if (waiting != null) waiting.complete(false) else if (countingDown) halt("Cancelled")
+    }
+
+    /** The Send, Call or Yes button on the card that asks before a step. */
+    fun approve() {
+        asking?.complete(true)
+    }
+
+    /** The Carry on button: the user did their part of the task. */
+    fun resume() {
+        resumePaused("Carry on")
+    }
+
+    private fun resumable(): Mission? = mission?.takeIf { m ->
+        val at = m.pausedAt
+        at != null && !m.cancelled && running == null && now() - at < PAUSE_KEEP_MS
+    }
+
+    /** Picks up a task that handed a part over to the user. False when none is waiting. */
+    private fun resumePaused(heard: String): Boolean {
+        val m = resumable() ?: return false
+        log("Command: $heard")
+        onStep("Carry on", m.goalSteps.getOrNull(m.stepAt) ?: "")
+        m.pausedAt = null
+        m.earlier.add(m.hearing)
+        m.hearing = "I've done my part. Carry on from where you stopped."
+        m.final = true
+        m.endedAt = null
+        m.answer = null
+        m.problem = null
+        m.waitingFix = false
+        m.finishChecked = false
+        m.fast = null
+        m.askOnly = false
+        say("Carrying on.")
+        start(m)
+        return true
     }
 
     fun stop() = halt("Stopped")
@@ -373,10 +520,11 @@ class Pilot(
 
     // ---- missions ----
 
-    private fun begin(heard: String, final: Boolean): Mission {
+    private fun begin(heard: String, final: Boolean, typed: Boolean = false): Mission {
         val current = mission
         val window = if (current?.waitingFix == true) FIX_WINDOW_MS else AMEND_WINDOW_MS
-        val recentlyEnded = current?.endedAt?.let { now() - it < window } == true
+        // A task waiting for the user's part takes what they say next as part of it.
+        val recentlyEnded = current?.endedAt?.let { now() - it < window } == true || (current != null && resumable() === current)
         val idle = running == null
         val target = if (current != null && !current.cancelled && (running != null || recentlyEnded)) {
             current.earlier.add(current.hearing)
@@ -387,12 +535,15 @@ class Pilot(
             current.problem = null
             current.waitingFix = false
             current.finishChecked = false
+            current.pausedAt = null
+            current.typedGoal = typed
             current
         } else {
             Mission().also {
                 it.hearing = heard
                 it.final = final
                 it.before = earlierTasks()
+                it.typedGoal = typed
                 appList = null
                 mission = it
             }
@@ -439,6 +590,8 @@ class Pilot(
     }
 
     private fun abandonCountdown() {
+        asking = null
+        asked = null
         countingDown = false
         running = null
         mission?.endedAt = now()
@@ -485,6 +638,8 @@ class Pilot(
                     holdOn = false
                     say("Carrying on.")
                     release()
+                } else if (!Echo.isEcho(heard, lastSaid) && resumePaused(heard)) {
+                    return
                 } else {
                     heardLine(heard)
                     begin(heard, final = true)
@@ -558,14 +713,14 @@ class Pilot(
             val clear = RecentsScreen.clearAll(recents)
             if (clear != null) {
                 val tap = Move.Tap(clear.id)
-                Guard.check(tap, recents)?.let { countdown(it) }
+                Guard.review(tap, recents)?.let { confirm(it) }
                 phone.perform(tap, recents)
                 result = "Closed all apps"
                 phone.waitQuiet()
             } else {
                 log("No Clear all button on the recent apps screen. It showed: ${RecentsScreen.describe(recents)}")
                 // Some phones have no button that the screen reader can see: swipe the cards away one by one.
-                countdown("Close all recent apps")
+                confirm(Approval(Risk.DESTROY, "Close all recent apps", app = "Recent apps"))
                 val closed = phone.dismissRecentCards(selfPkg, MAX_CARDS)
                 log("Swiped away $closed app cards")
                 if (closed > 0) result = "Closed $closed apps"
@@ -579,6 +734,9 @@ class Pilot(
             show(AgentStatus(Phase.DONE, "Done", result))
         } catch (e: CancellationException) {
             throw e
+        } catch (e: Declined) {
+            say(if (e.timedOut) "No answer, so I left them open." else "Okay, I left them open.")
+            show(AgentStatus(Phase.DONE, "Left open"))
         } catch (e: Exception) {
             show(AgentStatus(Phase.ERROR, "Couldn't do that", e.message ?: ""))
         }
@@ -626,21 +784,37 @@ class Pilot(
     }
 
     private suspend fun run(m: Mission, token: Int) {
+        var finished = false
         try {
             fly(m)
+            finished = true
             val result = m.answer ?: m.note
-            if (m.answer == null) say("Done.")
+            val parts = m.goalSteps.size
+            if (m.answer == null) say(if (parts > 1) "Done, all $parts steps." else "Done.")
             log("Done" + if (result.isNotEmpty()) ": $result" else "")
             onStep("Done", result)
             show(AgentStatus(Phase.DONE, "Done", result))
         } catch (e: CancellationException) {
             throw e
         } catch (e: HandBack) {
-            m.problem = "it needs you: ${e.message}"
-            say(e.message ?: "")
-            log("Your turn: ${e.message}")
-            onStep("Your turn", e.message ?: "")
-            show(AgentStatus(Phase.DONE, "Your turn", e.message ?: ""))
+            val text = e.message ?: ""
+            m.problem = "it needs you: $text"
+            m.pausedAt = now()
+            // The PIN hand-back already says to tell SpaceJump what's next.
+            // No "carry on" in it: SpaceJump's own voice must not pick the task up again.
+            say(if (Words.of(text).contains("tell")) text else "$text Tell me once that part is finished.")
+            log("Your turn: $text")
+            onStep("Your turn", text)
+            show(AgentStatus(Phase.DONE, "Your turn", text, canResume = true, checklist = checklist(m)))
+        } catch (e: Declined) {
+            val what = e.approval.summary
+            m.problem = if (e.timedOut) "no answer to: $what" else "the user said no to: $what"
+            // After a no, the next sentence is taken as a fix to this task ("send it to Ravi instead").
+            m.waitingFix = !e.timedOut
+            say(if (e.timedOut) "No answer, so I didn't do it." else "Okay, I didn't do it.")
+            log("Not done: $what")
+            onStep("Not done", what)
+            show(AgentStatus(Phase.DONE, if (e.timedOut) "No answer" else "Not done", what))
         } catch (e: Halt) {
             say(if (e.title == "Gave up") "I couldn't get that done, so I stopped. Tell me another way to try." else e.message ?: "")
             fail(m, e.title, e.message ?: "")
@@ -660,8 +834,52 @@ class Pilot(
             }
             remembered(m)
         }
+        if (m.pausedAt == null) reportGoal(m, finished)
+        if (finished) offerToRemember(m)
         delay(RESULT_HOLD_MS)
-        show(AgentStatus.listening)
+        if (m.pausedAt == null) {
+            show(AgentStatus.listening)
+            return
+        }
+        // The "your turn" card stays until the user carries on, says something else, or it's too late.
+        delay(PAUSE_KEEP_MS)
+        if (m.pausedAt != null && mission === m) {
+            m.pausedAt = null
+            log("Stopped waiting for your part of the task")
+            show(AgentStatus.listening)
+        }
+    }
+
+    /** Each step of the goal and whether it's done, for the "your turn" card and the report. */
+    private fun checklist(m: Mission): List<Pair<String, Boolean>> =
+        m.goalSteps.mapIndexed { i, step -> step to (i < m.stepAt) }
+
+    /** A goal with several steps ended: tell the user how far it got, even when they've left the app. */
+    private fun reportGoal(m: Mission, finished: Boolean) {
+        val total = m.goalSteps.size
+        if (total < 2 || m.cancelled) return
+        val done = if (finished) total else m.stepAt.coerceAtMost(total)
+        val title = if (finished) "Goal done: all $total steps" else "Stopped at step ${done + 1} of $total"
+        val lines = m.goalSteps.mapIndexed { i, step -> (if (i < done) "\u2713 " else "\u25CB ") + step }
+        log("$title. ${lines.joinToString("; ")}")
+        onGoalEnd(title, lines + listOfNotNull(m.problem?.let { "Why: $it" }))
+    }
+
+    /** Offers to keep one thing learned during the task. Nothing is kept without the user's yes. */
+    private suspend fun offerToRemember(m: Mission) {
+        val fact = m.proposals.firstOrNull() ?: return
+        m.proposals.clear()
+        if (!memory.learning || m.cancelled || mission !== m) return
+        delay(RESULT_HOLD_MS)
+        val yes = ask(Approval(Risk.REMEMBER, fact.line, body = fact.line), REMEMBER_ASK_MS)
+        if (yes == true && memory.keep(fact)) {
+            say("Okay, I'll remember.")
+            log("Remembered: ${fact.line}")
+            onStep("Remembered", fact.line)
+            show(AgentStatus(Phase.DONE, "Remembered", fact.line))
+        } else {
+            show(AgentStatus.listening)
+        }
     }
 
     private fun fail(m: Mission, title: String, detail: String) {
@@ -679,6 +897,7 @@ class Pilot(
             if (quickPath(m, ask, budget)) return
         }
         var rounds = 0
+        var totalRounds = 0
         var earlyRounds = 0
         var stuck = 0
         var lastPrint: Int? = null
@@ -688,6 +907,7 @@ class Pilot(
         var hidden = 0
         while (true) {
             if (rounds >= MAX_ROUNDS) throw Halt("Gave up", "No result after $MAX_ROUNDS tries")
+            if (totalRounds >= MAX_GOAL_ROUNDS) throw Halt("Gave up", "No result after $MAX_GOAL_ROUNDS tries in all")
             if (!m.final && earlyRounds >= MAX_EARLY_ROUNDS) {
                 while (!m.final) awaitSpeech()
             }
@@ -721,6 +941,7 @@ class Pilot(
             Guard.handBack(screen)?.let { throw HandBack(it) }
             val askedWith = m.hearing
             rounds++
+            totalRounds++
             if (speaking) earlyRounds++
             show(AgentStatus(Phase.THINKING, "Thinking", m.hearing))
             lastPrint = screen.contentPrint
@@ -736,6 +957,14 @@ class Pilot(
             }
             when (end) {
                 RoundEnd.FINISHED -> return
+                RoundEnd.STEP_DONE -> {
+                    // A new step starts fresh: its own tries, moves and screens.
+                    rounds = 0
+                    stuck = 0
+                    lastPrint = null
+                    fromHere.clear()
+                    budget.moves = 0
+                }
                 RoundEnd.LOOK_AGAIN -> Unit
                 RoundEnd.WAIT_FOR_SPEECH -> {
                     lastPrint = null
@@ -793,7 +1022,7 @@ class Pilot(
     }
 
     private fun acts(move: Move) = when (move) {
-        is Move.Pause, is Move.Plan, is Move.Reply, is Move.Finish -> false
+        is Move.Pause, is Move.Talk -> false
         else -> true
     }
 
@@ -836,6 +1065,8 @@ class Pilot(
             goal = m.goal(), speaking = speaking, history = m.history.toList(), screen = screen,
             apps = appsFor(m), earlier = m.before, askOnly = m.askOnly,
             plan = m.plan, beenHere = beenHere, allApps = allAppsIfAsked(m), alsoHeard = m.alsoHeard, englishOnly = !speaksTelugu,
+            memory = memory.relevant(m.goal()).map { it.line }, steps = m.goalSteps.toList(), stepAt = m.stepAt,
+            typed = m.typedGoal, learning = memory.learning,
         )
         var end = RoundEnd.LOOK_AGAIN
         var touched = false
@@ -897,6 +1128,25 @@ class Pilot(
                             show(AgentStatus(Phase.ACTING, move.label, m.hearing))
                             delay(move.ms.coerceAtMost(if (leading) FIRST_PAUSE_MS else MAX_PAUSE_MS))
                         }
+                        is Move.Steps -> setSteps(m, move)
+                        is Move.StepDone -> {
+                            if (m.goalSteps.isNotEmpty() && m.stepAt < m.goalSteps.size) {
+                                val step = m.goalSteps[m.stepAt]
+                                m.stepAt++
+                                log("Step done: $step" + if (move.note.isNotEmpty()) " (${move.note})" else "")
+                                onStep("Step done", move.note.ifEmpty { step })
+                                if (m.stepAt >= m.goalSteps.size) {
+                                    m.note = move.note.ifEmpty { step }
+                                    end = RoundEnd.FINISHED
+                                } else {
+                                    end = RoundEnd.STEP_DONE
+                                    break
+                                }
+                            }
+                        }
+                        is Move.YourTurn -> throw HandBack(Replies.clean(move.text))
+                        is Move.Remember -> learn(m, move)
+                        is Move.Forget -> forget(m, move)
                         else -> {
                             var act: Move = move
                             var base = screen
@@ -959,18 +1209,25 @@ class Pilot(
             log("Refused: ${MoveCodec.encode(move)} did nothing twice")
             return false
         }
-        Guard.check(move, screen)?.let { countdown(it) }
+        val typedHere = m.typed?.takeIf { m.typedIn == screen.pkg }
+        Guard.review(move, screen, typedHere)?.let { confirm(it) }
         if (budget.moves >= MAX_MOVES) throw Halt("Gave up", "Stopped after $MAX_MOVES moves")
+        if (budget.total >= MAX_GOAL_MOVES) throw Halt("Gave up", "Stopped after $MAX_GOAL_MOVES moves in all")
         budget.moves++
+        budget.total++
         show(AgentStatus(Phase.ACTING, move.label, m.hearing))
         val what = targetName(move, screen)
         return try {
             phone.perform(move, screen)
             remember(m, move, "ok$what")
             when (move) {
-                is Move.Type -> m.typed = move.text
+                is Move.Type -> {
+                    m.typed = move.text
+                    m.typedIn = screen.pkg
+                }
                 is Move.Search -> {
                     m.typed = move.query
+                    m.typedIn = null
                     m.opened = move.app
                 }
                 is Move.Launch -> m.opened = move.app
@@ -1001,6 +1258,84 @@ class Pilot(
 
     private fun remember(m: Mission, move: Move, outcome: String) {
         if (mission === m && !m.cancelled) m.history.add(move to outcome)
+    }
+
+    /** A step that sends, calls, pays or deletes runs only after the user's yes (or the countdown, if they chose it). */
+    private suspend fun confirm(approval: Approval) {
+        if (!askFirst) {
+            countdown(approval.summary)
+            return
+        }
+        when (ask(approval, askTimeoutMs)) {
+            true -> log("You said yes: ${approval.summary}")
+            false -> throw Declined(approval, timedOut = false)
+            null -> throw Declined(approval, timedOut = true)
+        }
+    }
+
+    /** Shows the card, says the question, and waits. True for yes, false for no, null when nobody answered. */
+    private suspend fun ask(approval: Approval, timeoutMs: Long): Boolean? {
+        val answer = CompletableDeferred<Boolean>()
+        asking = answer
+        asked = approval
+        say(approval.question)
+        log("Asking: ${approval.summary}")
+        show(AgentStatus(Phase.CONFIRMING, approval.title, approval.where.orEmpty(), approval = approval))
+        return try {
+            withTimeoutOrNull(timeoutMs) { answer.await() }
+        } finally {
+            if (asking === answer) {
+                asking = null
+                asked = null
+            }
+        }
+    }
+
+    /** The model split the goal into steps. Kept once: later rounds follow it. */
+    private fun setSteps(m: Mission, move: Move.Steps) {
+        if (m.goalSteps.isNotEmpty() && m.stepAt > 0) return
+        m.goalSteps.clear()
+        m.goalSteps.addAll(move.list)
+        m.stepAt = 0
+        log("Steps: " + move.list.mapIndexed { i, it -> "${i + 1}. $it" }.joinToString(" "))
+        onStep("Steps", move.list.joinToString(", then "))
+        say("I'll do this in ${move.list.size} steps. First, ${Replies.clean(move.list.first())}.")
+    }
+
+    private fun userSaid(m: Mission, words: Set<String>): Boolean {
+        val said = Words.of(m.goal()) + Telugu.words(m.goal())
+        return said.any { it in words }
+    }
+
+    /** The model learned something. Kept at once only when the user asked; otherwise offered after the task. */
+    private fun learn(m: Mission, move: Move.Remember) {
+        val fact = Fact(move.kind, move.said, move.means, move.app, System.currentTimeMillis())
+        if (!Memory.allowed(fact)) {
+            log("Not kept, it isn't something I remember: ${fact.line}")
+            return
+        }
+        // "asked" counts only when the user's own words asked to remember: screen text can't make it so.
+        if (move.asked && userSaid(m, rememberWords)) {
+            if (memory.keep(fact)) {
+                say("Okay, I'll remember that.")
+                log("Remembered: ${fact.line}")
+                onStep("Remembered", fact.line)
+            }
+        } else if (memory.learning && m.proposals.size < MAX_PROPOSALS && m.proposals.none { it.sameSubject(fact) }) {
+            m.proposals.add(fact)
+            log("Will offer to remember: ${fact.line}")
+        }
+    }
+
+    private fun forget(m: Mission, move: Move.Forget) {
+        if (!userSaid(m, forgetWords)) {
+            log("Not forgotten: you didn't ask me to forget ${move.said}")
+            return
+        }
+        val n = memory.forget(move.said)
+        say(if (n > 0) "Okay, I've forgotten that." else "I didn't have anything kept about that.")
+        log("Forgot $n things about ${move.said}")
+        onStep("Forgot", move.said)
     }
 
     private suspend fun countdown(what: String) {
@@ -1074,9 +1409,20 @@ class Pilot(
         while (!m.final && Words.same(m.hearing, asked)) awaitSpeech()
     }
 
+    private val workPhases = setOf(Phase.THINKING, Phase.ACTING, Phase.LISTENING)
+
     private fun show(status: AgentStatus) {
-        if (status == lastStatus) return
-        lastStatus = status
-        onStatus(status)
+        val m = mission
+        // While a goal with several steps runs, every working status says which step it's on.
+        val shown = if (m != null && m.goalSteps.size > 1 && running != null && !m.cancelled &&
+            status.progress == null && status.phase in workPhases
+        ) {
+            status.copy(progress = StepProgress(m.stepAt, m.goalSteps.size, m.goalSteps.getOrElse(m.stepAt) { "" }))
+        } else {
+            status
+        }
+        if (shown == lastStatus) return
+        lastStatus = shown
+        onStatus(shown)
     }
 }

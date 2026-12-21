@@ -84,4 +84,13 @@ data class PlanRequest(
     val alsoHeard: List<String> = emptyList(),
     /** The phone can't speak Telugu, so replies must be in English. */
     val englishOnly: Boolean = false,
+    /** What the user told SpaceJump before that bears on this goal, in plain lines. */
+    val memory: List<String> = emptyList(),
+    /** The goal's steps, when it has several parts, and which one is being worked on. */
+    val steps: List<String> = emptyList(),
+    val stepAt: Int = 0,
+    /** The goal was typed, not spoken, so it has no speech recognition mistakes. */
+    val typed: Boolean = false,
+    /** SpaceJump may suggest things to remember from this task. */
+    val learning: Boolean = false,
 )

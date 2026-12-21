@@ -31,7 +31,10 @@ enum class QuickCommand {
                 "talk to me", "speak", "speak up", "talk", "start talking", "unmute", "talk back", "speak to me",
                 "voice on",
             ),
-            RESUME to setOf("go on", "carry on", "continue", "keep going", "go ahead", "resume"),
+            RESUME to setOf(
+                "go on", "carry on", "continue", "keep going", "go ahead", "resume", "done", "i'm done", "i m done",
+                "i am done", "i did it", "i've done it", "i ve done it", "finished", "i'm finished", "i m finished",
+            ),
             NO to setOf("no", "no no", "not that", "not this", "wrong", "that's wrong", "that s wrong", "that is wrong", "nope"),
         )
 
@@ -45,7 +48,7 @@ enum class QuickCommand {
             CLOSE_APP to setOf("muyi", "museyi", "musey", "close cheyi", "muyu"),
             CLOSE_ALL to setOf("anni muyi", "anni museyi", "anni close cheyi", "motam museyi", "anni clear cheyi"),
             WAIT to setOf("agu", "agandi", "oka nimisham", "oka nimisham agu", "konchem agu", "ok nimisham", "oka seconu"),
-            RESUME to setOf("konasaginchu", "kanivu", "continue cheyi", "kaniyi"),
+            RESUME to setOf("konasaginchu", "kanivu", "continue cheyi", "kaniyi", "ayipoyindi", "aypoyindi", "chesanu"),
             NO to setOf("vadu", "kadu", "adi kadu", "vadu vadu", "kadu kadu", "ala kadu"),
             QUIET to setOf("matladaku", "maatladaku", "nisabdanga undu", "matladakandi"),
             TALK to setOf("matladu", "matladandi", "naatho matladu", "natho matladu"),

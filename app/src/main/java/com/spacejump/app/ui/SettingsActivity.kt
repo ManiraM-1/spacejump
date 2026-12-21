@@ -30,6 +30,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.spacejump.app.BuildConfig
 import com.spacejump.app.R
 import com.spacejump.app.data.AppSettings
+import com.spacejump.app.data.MemoryStore
 import com.spacejump.app.data.SecretStore
 import com.spacejump.app.service.SessionBus
 import com.spacejump.app.service.SpaceJumpService
@@ -42,6 +43,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var secrets: SecretStore
     private lateinit var setupRows: LinearLayout
     private lateinit var modelRows: LinearLayout
+    private lateinit var assistantRows: LinearLayout
     private lateinit var helpRows: LinearLayout
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { render() }
@@ -53,6 +55,7 @@ class SettingsActivity : AppCompatActivity() {
         secrets = SecretStore(this)
         setupRows = findViewById(R.id.setup_rows)
         modelRows = findViewById(R.id.model_rows)
+        assistantRows = findViewById(R.id.assistant_rows)
         helpRows = findViewById(R.id.help_rows)
         findViewById<ImageButton>(R.id.back).setOnClickListener { finish() }
         findViewById<TextView>(R.id.version).text = "SpaceJump ${BuildConfig.VERSION_NAME}"
@@ -105,6 +108,14 @@ class SettingsActivity : AppCompatActivity() {
         modelRows.addView(row("Main", Names.model(settings.primaryModel)) { pickModel(main = true) })
         modelRows.addView(row("Backup", Names.model(settings.fallbackModel)) { pickModel(main = false) })
         modelRows.addView(row("Speech language", Names.language(settings.language)) { pickLanguage() })
+
+        assistantRows.removeAllViews()
+        assistantRows.addView(row("Before sending or calling", if (settings.askFirst) "Ask me" else "3-second countdown") {
+            pickConfirmStyle()
+        })
+        assistantRows.addView(row("What I remember", "${MemoryStore.of(this).all.size} things") {
+            startActivity(Intent(this, MemoryActivity::class.java))
+        })
 
         helpRows.removeAllViews()
         helpRows.addView(row("Session log", "For bug reports") { showLog() })
@@ -233,6 +244,20 @@ class SettingsActivity : AppCompatActivity() {
         b.setSpan(RelativeSizeSpan(0.85f), start, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         b.setSpan(ForegroundColorSpan(color), start, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return b
+    }
+
+    private fun pickConfirmStyle() {
+        val choices = arrayOf("Ask me, and wait for my yes", "3-second countdown I can cancel")
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Before sending, calling, posting or deleting")
+            .setSingleChoiceItems(choices, if (settings.askFirst) 0 else 1) { dialog, which ->
+                settings.askFirst = which == 0
+                if (SessionBus.running.value) toast("Applies from the next session")
+                dialog.dismiss()
+                render()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun pickLanguage() {

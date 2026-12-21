@@ -19,6 +19,7 @@ import com.spacejump.app.agent.AgentStatus
 import com.spacejump.app.agent.AppMatch
 import com.spacejump.app.agent.Hearing
 import com.spacejump.app.data.AppSettings
+import com.spacejump.app.data.MemoryStore
 import com.spacejump.app.data.SecretStore
 import com.spacejump.app.model.BackedUpPlanner
 import com.spacejump.app.model.OpenRouterPlanner
@@ -29,6 +30,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import com.spacejump.app.speech.SpeechListener
 import com.spacejump.app.ui.MainActivity
 import com.spacejump.app.ui.StatusOverlay
+import com.spacejump.app.ui.TypeBar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,7 +50,11 @@ class SpaceJumpService : AccessibilityService() {
             private set
 
         private const val CHANNEL = "session"
+        private const val RESULTS = "results"
         private const val NOTIFICATION_ID = 1
+        private const val RESULT_ID = 2
+        /** A typed command waits this long, so the type bar is gone before the screen is read. */
+        private const val TYPE_SETTLE_MS = 250L
         private const val ACTION_STOP = "com.spacejump.app.STOP_SESSION"
         private const val IDLE_STOP_MS = 5 * 60_000L
         /** The banner warns this long before the idle stop. */
@@ -64,6 +70,8 @@ class SpaceJumpService : AccessibilityService() {
     private var speaker: Speaker? = null
     private var knownApps: List<AppMatch.App> = emptyList()
     private var overlay: StatusOverlay? = null
+    private var typeBar: TypeBar? = null
+    private var activity: SessionActivity? = null
 
     private val stopReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -154,7 +162,16 @@ class SpaceJumpService : AccessibilityService() {
 
         val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scope = sessionScope
-        val statusOverlay = StatusOverlay(this, onStop = { pilot?.stop() }, onCancel = { pilot?.cancelCountdown() })
+        val bar = TypeBar(this) { text -> submitTyped(text) }
+        typeBar = bar
+        val statusOverlay = StatusOverlay(
+            this,
+            onStop = { pilot?.stop() },
+            onCancel = { pilot?.cancelCountdown() },
+            onApprove = { pilot?.approve() },
+            onResume = { pilot?.resume() },
+            onKeyboard = { bar.toggle() },
+        )
         overlay = statusOverlay
         statusOverlay.show()
 
@@ -182,10 +199,14 @@ class SpaceJumpService : AccessibilityService() {
             selfPkg = packageName,
             onStep = { what, detail -> SessionBus.step(what, detail) },
             speak = { text -> voice.say(text) },
+            askFirst = settings.askFirst,
+            memory = MemoryStore.of(this),
+            onGoalEnd = { title, lines -> notifyResult(title, lines) },
         )
         pilot = agent
 
         val activity = SessionActivity(SystemClock.elapsedRealtime())
+        this.activity = activity
         fun heardSpeech() {
             activity.speech(SystemClock.elapsedRealtime())
             statusOverlay.keepScreenOn(true)
@@ -242,8 +263,10 @@ class SpaceJumpService : AccessibilityService() {
             while (true) {
                 delay(5_000)
                 val now = SystemClock.elapsedRealtime()
+                if (agent.busy) activity.working(now)
                 statusOverlay.keepScreenOn(activity.keepScreenOn(now))
-                val quiet = activity.quietTime(now, agent.busy)
+                // A task waiting for the user's part keeps the session, for as long as it waits.
+                val quiet = activity.quietTime(now, agent.busy || agent.waitingOnUser)
                 if (quiet > IDLE_STOP_MS) {
                     SessionBus.add("No speech for 5 minutes, so the session stopped")
                     stopSession()
@@ -269,8 +292,53 @@ class SpaceJumpService : AccessibilityService() {
         return null
     }
 
+    /**
+     * A command typed in SpaceJump's own screen or the type bar. Starts a session first when none
+     * is running. Returns a problem to show, or null when the command was taken.
+     */
+    fun submitTyped(text: String): String? {
+        val command = text.trim()
+        if (command.isEmpty()) return null
+        if (pilot == null) startSession()?.let { return it }
+        val agent = pilot ?: return "SpaceJump couldn't start"
+        activity?.speech(SystemClock.elapsedRealtime())
+        overlay?.keepScreenOn(true)
+        SessionBus.heard.value = command
+        overlay?.updateHeard(command)
+        scope?.launch {
+            delay(TYPE_SETTLE_MS)
+            agent.onTyped(command)
+        }
+        return null
+    }
+
+    /** Tells the user how a goal with several steps ended, even when they're in another app. */
+    private fun notifyResult(title: String, lines: List<String>) {
+        try {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel(RESULTS, getString(R.string.results_channel), NotificationManager.IMPORTANCE_DEFAULT)
+            )
+            val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            val notification = Notification.Builder(this, RESULTS)
+                .setSmallIcon(R.drawable.ic_stat_spacejump)
+                .setContentTitle(title)
+                .setContentText(lines.firstOrNull().orEmpty())
+                .setStyle(Notification.BigTextStyle().bigText(lines.joinToString("\n")))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(RESULT_ID, notification)
+        } catch (e: Exception) {
+            SessionBus.add("Couldn't show the result notification: ${e.message}")
+        }
+    }
+
     fun stopSession() {
         if (pilot == null) return
+        typeBar?.hide()
+        typeBar = null
+        activity = null
         speech?.stop()
         speech = null
         speaker?.shutdown()
