@@ -114,6 +114,9 @@ fun bench(models: File, benchDir: File) {
                 (pick == LanguagePick.Pick.TELUGU) == telugu
             }
             println("auto (with confidence) picked the right model for $rightBy of ${en.size}")
+            for (i in en.indices) {
+                features.add(Feature(telugu, en[i], te[i], enSure[i], teSure[i]))
+            }
             for (i in 0 until minOf(6, en.size)) println("    %.2f %.2f %.2f | %s".format(enSure[i], teSure[i], ends.getOrNull(0)?.let { com.spacejump.app.stt.core.LanguagePick.consonantEndings(te[i]) } ?: 0f, te[i].take(60)))
             val right = en.indices.count { i ->
                 val pick = LanguagePick.pick(en[i], te[i])
@@ -121,6 +124,37 @@ fun bench(models: File, benchDir: File) {
             }
             println("auto picked the right model for $right of ${en.size}")
         }
+    }
+}
+
+class Feature(val telugu: Boolean, val en: String, val te: String, val enSure: Float, val teSure: Float) {
+    val cons = com.spacejump.app.stt.core.LanguagePick.consonantEndings(te)
+    val words = LanguagePick.pick(en, te) == LanguagePick.Pick.TELUGU
+}
+
+val features = ArrayList<Feature>()
+
+/** Tries candidate Auto rules on every clip and prints how often each is right. */
+fun tryRules() {
+    if (features.isEmpty()) return
+    val rules = LinkedHashMap<String, (Feature) -> Boolean>()
+    rules["current"] = { f -> LanguagePick.pick(f.en, f.te, f.enSure, f.teSure) == LanguagePick.Pick.TELUGU }
+    rules["words only"] = { f -> f.words }
+    for (t in listOf(0.1f, 0.2f, 0.3f, 0.4f, 0.5f)) rules["te-en > $t"] = { f -> f.teSure - f.enSure > t }
+    for (t in listOf(-0.15f, -0.2f, -0.25f, -0.3f, -0.4f)) rules["te > $t"] = { f -> f.teSure > t }
+    for (w in listOf(0.5f, 1f, 2f)) for (t in listOf(0f, 0.1f, 0.2f, 0.3f)) {
+        rules["te-en-$w*cons > $t"] = { f -> f.teSure - f.enSure - w * f.cons > t }
+    }
+    for (w in listOf(1f, 2f)) for (t in listOf(-0.3f, -0.4f, -0.5f, -0.6f)) {
+        rules["te-$w*cons > $t"] = { f -> f.teSure - w * f.cons > t }
+    }
+    val en = features.count { !it.telugu }
+    val te = features.count { it.telugu }
+    println("\n### Auto rules on ${features.size} clips ($en English, $te Telugu)")
+    for ((name, rule) in rules) {
+        val enRight = features.count { !it.telugu && !rule(it) }
+        val teRight = features.count { it.telugu && rule(it) }
+        println("rule %-26s English %d/%d, Telugu %d/%d, total %d".format(name, enRight, en, teRight, te, enRight + teRight))
     }
 }
 

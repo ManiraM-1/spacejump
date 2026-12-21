@@ -13,6 +13,7 @@ import java.nio.ByteOrder
 fun main(args: Array<String>) {
     if (args[0] == "bench") {
         bench(File(args[1]), File(args[2]))
+        tryRules()
         return
     }
     val models = File(args[0])

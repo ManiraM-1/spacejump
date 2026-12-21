@@ -25,6 +25,8 @@ object SttEngine {
     )
 
     private val open = HashMap<String, Recognizer>()
+    /** Runs the Telugu model beside the English one in Auto. */
+    private val beside = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "SpaceJump-stt-te").apply { isDaemon = true } }
     /** How long each model took to open, in ms. */
     val loadMs = HashMap<String, Long>()
 
@@ -117,20 +119,14 @@ object SttEngine {
         // Auto with both: run them at the same time.
         val english = en!!
         val teluguModel = te!!
-        var teluguResult: Timed? = null
-        var teluguError: Throwable? = null
         get(context, teluguModel)
-        val worker = Thread {
-            try {
-                teluguResult = timed(context, teluguModel, audio)
-            } catch (e: Throwable) {
-                teluguError = e
-            }
-        }
-        worker.start()
+        val later = beside.submit<Timed> { timed(context, teluguModel, audio) }
         val e = timed(context, english, audio)
-        worker.join()
-        val t = teluguResult ?: throw (teluguError ?: IllegalStateException("Telugu model failed"))
+        val t = try {
+            later.get()
+        } catch (failure: java.util.concurrent.ExecutionException) {
+            throw failure.cause ?: failure
+        }
         val pick = LanguagePick.pick(e.text, t.text, e.confidence, t.confidence)
         val (main, other) = if (pick == LanguagePick.Pick.TELUGU) t.text to e.text else e.text to t.text
         return Heard(main, other.ifBlank { null }, e, t, pick)

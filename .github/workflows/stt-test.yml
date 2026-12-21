@@ -68,7 +68,7 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
           pip install --quiet gTTS
-          python3 tools/stt-check/make_samples.py samples
+          python3 tools/stt-check/make_samples.py samples bench
 
       - name: Download the models
         run: bash tools/stt-check/download_models.sh models
