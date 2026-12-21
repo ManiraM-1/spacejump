@@ -38,7 +38,7 @@ class PhoneOnAudio(private val context: Context) {
         val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
         val ends = ParcelFileDescriptor.createPipe()
         var finished = false
-        @Volatile var audioEndedAt = 0L
+        val audioEndedAt = java.util.concurrent.atomic.AtomicLong(0L)
         fun finish(outcome: Outcome) {
             if (finished) return
             finished = true
@@ -58,7 +58,8 @@ class PhoneOnAudio(private val context: Context) {
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
             override fun onResults(results: Bundle?) {
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                val after = if (audioEndedAt == 0L) 0 else SystemClock.elapsedRealtime() - audioEndedAt
+                val ended = audioEndedAt.get()
+                val after = if (ended == 0L) 0 else SystemClock.elapsedRealtime() - ended
                 finish(Outcome(text, after.coerceAtLeast(0)))
             }
             override fun onError(error: Int) {
@@ -102,7 +103,7 @@ class PhoneOnAudio(private val context: Context) {
                         val n = minOf(chunk, bytes.size - at)
                         out.write(bytes, at, n)
                         at += n
-                        if (at >= audio.size * 2 && audioEndedAt == 0L) audioEndedAt = SystemClock.elapsedRealtime()
+                        if (at >= audio.size * 2) audioEndedAt.compareAndSet(0L, SystemClock.elapsedRealtime())
                         next += 20
                         val wait = next - SystemClock.elapsedRealtime()
                         if (wait > 0) Thread.sleep(wait)
