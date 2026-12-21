@@ -3,7 +3,7 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
-## Unreleased
+## [Build 30](https://github.com/ManiraM-1/spacejump/releases/tag/build-30) · 21 December 2026
 
 - A reel or the end of SpaceJump's own reply could sound like a new command. On compatible
   Android 13+ phones, SpaceJump now uses native echo cancellation and checks for late
