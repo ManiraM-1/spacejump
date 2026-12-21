@@ -46,11 +46,23 @@ class SpeechListener(
         const val SENTENCE_GAP_MS = 1500L
     }
 
+    private var recentSpeech: String? = null
+    private var recentUntil = 0L
     /** What SpaceJump is saying right now, or null when it is quiet. */
     var speaking: String? = null
+        set(value) {
+            if (field != null && field != value) {
+                recentSpeech = field
+                recentUntil = android.os.SystemClock.elapsedRealtime() + 1200L
+            }
+            field = value
+        }
 
     /** Ignores SpaceJump's own voice. Other words while it speaks stop the voice, and are heard. */
     private fun ownVoice(text: String): Boolean {
+        // Recognition results can arrive after TextToSpeech has already finished.
+        if (android.os.SystemClock.elapsedRealtime() < recentUntil &&
+            com.spacejump.app.agent.Echo.isDelayedEcho(text, recentSpeech.orEmpty())) return true
         val now = speaking ?: return false
         if (com.spacejump.app.agent.Echo.isEcho(text, now)) return true
         speaking = null
@@ -61,6 +73,86 @@ class SpeechListener(
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var running = false
+    private var generation = 0L
+    private var restartTask: Runnable? = null
+    private var unreadRounds = 0
+    private var nativeInput: NativeEchoInput? = null
+    private var fallback = false
+    private val watchdog = Runnable {
+        if (running && nativeInput != null) fallbackToMic("recognizer response timed out")
+    }
+
+    private fun prepareInput(intent: Intent) {
+        if (fallback) return
+        if (android.os.Build.VERSION.SDK_INT < 33) {
+            fallback = true
+            onNote("Standard microphone: native echo input requires Android 13")
+            return
+        }
+        try {
+            val input = nativeInput ?: NativeEchoInput.open(
+                onFailure = { reason ->
+                    handler.post { if (running && nativeInput != null) fallbackToMic(reason) }
+                },
+                onRead = {
+                    handler.post {
+                        if (running && nativeInput != null) onNote("Native AEC enabled: recognizer reading processed audio")
+                    }
+                },
+            ).also {
+                nativeInput = it
+                onNote("Native AEC enabled: checking recognizer input")
+            }
+            input.attach(intent)
+            renewWatchdog()
+        } catch (e: Exception) {
+            useStandardInput(e.message ?: "cannot set up echo filter")
+            intent.removeExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE)
+            intent.removeExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT)
+            intent.removeExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING)
+            intent.removeExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE)
+        }
+    }
+
+    private fun renewWatchdog() {
+        if (nativeInput == null) return
+        handler.removeCallbacks(watchdog)
+        handler.postDelayed(watchdog, 30_000)
+    }
+
+    private fun useStandardInput(reason: String) {
+        fallback = true
+        handler.removeCallbacks(watchdog)
+        nativeInput?.close()
+        nativeInput = null
+        onNote("Standard microphone: $reason")
+    }
+
+    private fun fallbackToMic(reason: String) {
+        generation++
+        useStandardInput(reason)
+        recognizer?.cancel()
+        onSpeechEnd()
+        lastPartial = ""
+        if (heardInSentence) onFinal("", emptyList())
+        heardInSentence = false
+        restart(250, recreate = true)
+    }
+
+    private fun finishInput() {
+        handler.removeCallbacks(watchdog)
+        nativeInput?.detach()
+    }
+
+    // Some providers ignore EXTRA_AUDIO_SOURCE and finish before the pipe stall timeout.
+    private fun unreadInput(): Boolean {
+        val input = nativeInput ?: return false
+        unreadRounds = if (input.consumed) 0 else unreadRounds + 1
+        if (unreadRounds < 2) return false
+        fallbackToMic("recognizer ignored supplied audio")
+        return true
+    }
+
     private var heardInSentence = false
     private var lastVoiceAt = 0L
     private var mode = ListenMode.Mode.ONLINE
@@ -138,6 +230,9 @@ class SpeechListener(
 
     fun stop() {
         running = false
+        generation++
+        nativeInput?.close()
+        nativeInput = null
         handler.removeCallbacksAndMessages(null)
         recognizer?.cancel()
         recognizer?.destroy()
@@ -145,11 +240,12 @@ class SpeechListener(
     }
 
     private fun create() {
+        generation++
         recognizer?.destroy()
         val offline = mode == ListenMode.Mode.OFFLINE && offlineAvailable() &&
             android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
         recognizer = (if (offline) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context))
-            .also { it.setRecognitionListener(listener) }
+            .also { it.setRecognitionListener(listener(generation)) }
     }
 
     private fun listen() {
@@ -172,21 +268,27 @@ class SpeechListener(
         }
         heardInSentence = false
         lastPartial = ""
+        prepareInput(intent)
         try {
             recognizer?.startListening(intent)
         } catch (e: Exception) {
-            restart(600, recreate = true)
+            if (nativeInput != null) fallbackToMic("recognizer rejected audio input")
+            else restart(600, recreate = true)
         }
     }
 
     private fun restart(delayMs: Long, recreate: Boolean) {
         if (!running) return
-        handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({
-            if (!running) return@postDelayed
+        finishInput()
+        handler.removeCallbacks(endSentence)
+        restartTask?.let { handler.removeCallbacks(it) }
+        val task = Runnable {
+            if (!running) return@Runnable
             if (recreate) create()
             listen()
-        }, delayMs)
+        }
+        restartTask = task
+        handler.postDelayed(task, delayMs)
     }
 
     private fun voice() {
@@ -200,17 +302,20 @@ class SpeechListener(
     private fun firstResult(bundle: Bundle?): String =
         bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
 
-    private val listener = object : RecognitionListener {
+    private fun listener(id: Long) = object : RecognitionListener {
+        private fun current() = running && id == generation
         override fun onReadyForSpeech(params: Bundle?) = Unit
-        override fun onBeginningOfSpeech() = voice()
+        override fun onBeginningOfSpeech() { if (current()) voice() }
 
         override fun onRmsChanged(rmsdB: Float) = Unit
         override fun onBufferReceived(buffer: ByteArray?) = Unit
-        override fun onEndOfSpeech() = onSpeechEnd()
+        override fun onEndOfSpeech() { if (current()) onSpeechEnd() }
 
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
         override fun onPartialResults(partialResults: Bundle?) {
+            if (!current()) return
+            renewWatchdog()
             val text = firstResult(partialResults)
             if (text.isNotBlank() && !ownVoice(text)) {
                 heardInSentence = true
@@ -224,6 +329,8 @@ class SpeechListener(
         }
 
         override fun onResults(results: Bundle?) {
+            if (!current() || unreadInput()) return
+            finishInput()
             handler.removeCallbacks(endSentence)
             lastPartial = ""
             val guesses = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
@@ -242,6 +349,15 @@ class SpeechListener(
         }
 
         override fun onError(error: Int) {
+            if (!current()) return
+            if ((error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) &&
+                unreadInput()) return
+            if (nativeInput != null && (error == SpeechRecognizer.ERROR_AUDIO ||
+                    error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY)) {
+                fallbackToMic("speech recognizer error $error with external input")
+                return
+            }
+            finishInput()
             onSpeechEnd()
             handler.removeCallbacks(endSentence)
             lastPartial = ""

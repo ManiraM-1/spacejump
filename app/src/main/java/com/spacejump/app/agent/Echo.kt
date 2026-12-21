@@ -16,6 +16,13 @@ object Echo {
         return shared >= SHARE * words.size
     }
 
+    /** A delayed echo needs a phrase match. Keep fresh short commands like "stop" usable. */
+    fun isDelayedEcho(heard: String, spoken: String): Boolean {
+        val words = Words.of(heard)
+        val said = Words.of(spoken)
+        return words.isNotEmpty() && (words == said || (words.size >= 3 && Words.containsPhrase(said, words)))
+    }
+
     /** Two replies that say nearly the same thing, so the second needn't be spoken. */
     fun sameMessage(a: String, b: String): Boolean {
         val x = Words.of(a).toSet()
