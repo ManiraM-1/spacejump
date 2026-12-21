@@ -1,18 +1,30 @@
 # Changelog
 
-Every push builds and tests an APK. Releases are published by hand from `main`, on the
+Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
-## Unreleased
+## [Build 23](https://github.com/ManiraM-1/spacejump/releases/tag/build-23) · 21 December 2026
 
-- Auto starts in English and follows English and Telugu speech, including mixed commands.
-  Telugu app names, searches and quick commands work with the existing voice controls.
-- SpaceJump turns off its accessibility service when it detects a protected payment app.
-  Add extra apps in Settings or turn access off before paying. After leaving the app,
-  turn SpaceJump back on manually. Detection depends on the app and device.
-- Added checks for Telugu payment controls and mixed-language UPI PIN prompts.
+### Payment apps
 
-## Hears you better · December 2026
+- Google Pay could block a payment even when SpaceJump wasn't listening. Stopping the
+  voice session or turning off screenshots alone didn't clear the warning in testing.
+  SpaceJump now switches off its own Accessibility service when it detects a protected
+  app, even while idle. Screenshots are still available for everyday tasks.
+- Add your bank under **Settings → Payment apps**. Some apps check before SpaceJump
+  detects them, so you can also tap **Turn off SpaceJump access before paying** first.
+  After paying, close the app and turn SpaceJump back on in Android Accessibility settings.
+- SpaceJump stops at common payment buttons and UPI PIN prompts in English and Telugu.
+
+### English and Telugu
+
+- **Auto: English and Telugu** starts in English and follows the words you speak. New
+  installs use Auto. Updates keep the language you chose.
+- Say "YouTube open cheyyi" or "యూట్యూబ్ ఓపెన్ చెయ్యి". You can mix both languages
+  when opening apps, searching or giving instant commands.
+- If your phone has no Telugu voice, SpaceJump answers in English.
+
+### Hears you better
 
 - Asks the speech recognizer for up to five guesses per sentence and takes the one that is a
   known command or names an app on your phone ("Google Play", not "Google pay").
@@ -30,18 +42,19 @@ Every push builds and tests an APK. Releases are published by hand from `main`, 
 - "Did you…?" right after an instant command is answered about that command.
 - The same reply isn't spoken twice, and an app that was just opened isn't opened again.
 - A screen that hides its content, or one that stops changing, is handed back to you with a
-  short spoken note, instead of waiting until it gives up. Payments still stop at your PIN.
+  short spoken note, instead of waiting until it gives up.
 - Common apps are also found by their other names, such as "Google Pay" for GPay.
 - The AI also sees the recognizer's other guesses for what you just said, so it can pick the
   one that fits the screen ("scroll up" when it heard "scroll update"). Instant commands
   don't wait for this.
 - With no internet, it switches to the phone's own offline speech recognizer, if the phone has
-  one for your language, and tries online again every minute. Nothing extra is added to the app.
+  one for your language, and tries online again every minute. AI requests still need internet access.
 
 ## Talks back, and stops going round in circles · December 2026
 
 - Speaks its answers, its plan for longer tasks, and short notes on bigger steps. "Be quiet"
-  and "talk to me" turn the voice off and on. It doesn't listen while it speaks.
+  and "talk to me" turn the voice off and on. In this version it paused listening while
+  speaking. Build 23 lets you interrupt it.
 - Typing replaces what a field already holds. Before, typing a name into a search box that
   already had it made the name twice, so nothing matched and it kept trying.
 - Coming back to the exact same screen a third time ends the task, and the AI is told when

@@ -22,7 +22,7 @@ across apps:
 - *"Open WhatsApp and tell Ravi I'm 10 minutes late"*
 - *"Find the nearest petrol bunk on Maps and start navigation"*
 - *"Split the screen with YouTube and Calculator"*
-- *"Play the latest Telugu songs on YouTube"*
+- *"YouTube lo paatalu search cheyyi"* (search YouTube for songs)
 
 It reads the screen, decides what to do, and taps, types and scrolls for you, right on the
 phone. No computer and no cable needed.
@@ -47,8 +47,9 @@ phone. No computer and no cable needed.
 **[⬇ Download the latest APK](https://github.com/ManiraM-1/spacejump/releases/latest)**
 
 Open that link **on your phone**, scroll to **Assets**, and tap the file named
-`SpaceJump-<number>.apk`. Every change to the code builds a new APK automatically, and the
-newest one is always on that page.
+`SpaceJump-<number>.apk`. This page always has the latest published build.
+See [what changed in build 23](https://github.com/ManiraM-1/spacejump/releases/tag/build-23)
+for Telugu voice commands and payment app safety.
 
 **You need:**
 
@@ -193,7 +194,8 @@ after changing this setting.
 1. Tap **Talk**. The app goes to the background, and a dark status pill appears at the top
    of the screen.
 2. Say what you want, in one sentence, as you'd say it to a person.
-3. Say **"stop"**, or tap **Stop** on the pill, to end it.
+3. Say **"stop"** or tap **Stop** on the pill to stop the task and keep listening.
+   To end the session, tap **Stop** in the notification or on SpaceJump's home screen.
 
 **Things to try:**
 
@@ -212,8 +214,8 @@ after changing this setting.
 | "stop", "cancel", "never mind" | Stops the current task |
 | "home", "go home" | Goes to the home screen |
 | "back", "go back" | Presses Back |
-| "scroll down", "scroll up" | Scrolls the current screen |
-| "close everything", "close all apps" | Opens recent apps and taps its Clear all button (after the countdown), then goes home |
+| "scroll down", "scroll up" | Scrolls the current screen. Try "kindiki" or "paiki" in Telugu. |
+| "close everything", "close all apps" | After the countdown, taps **Clear all** or swipes away the cards one at a time, then goes home |
 | "close it", "close this app" | Closes the app in front from the recent apps screen, then goes home |
 | "wait", "hold on" | Pauses the current task and keeps listening |
 | "go on", "carry on" | Carries on after "wait" |
@@ -223,24 +225,27 @@ after changing this setting.
 | "what are you doing?", "what did you search for?" | Answers from what it has done so far, without opening any app |
 
 **It talks back.** It says its answers out loud, its plan for longer tasks, and short notes
-like "Opening YouTube". Taps and scrolls stay silent. While it speaks it doesn't listen, so it
-never takes its own voice for yours. You can also just chat with it or ask it things that
-don't need the phone.
+like "Opening YouTube". Taps and scrolls stay silent. You can talk over SpaceJump to correct it.
+It checks what it hears against its own voice to avoid answering itself.
 
 **Plain requests skip the AI.** "Open YouTube", or "open YouTube and search for lo-fi music",
 open straight away. Search works this way in YouTube, Play Store, Maps, Chrome and Spotify.
 
-**App names don't have to be exact.** If speech hears a name slightly wrong, it still finds the
-closest app on your phone. When two apps fit, it asks which one you mean instead of guessing.
+**App names don't have to be exact.** SpaceJump checks the different ways your phone heard
+you against your installed apps. It can match "యూట్యూబ్" to YouTube. If two apps fit, it
+asks which one you mean.
 
-**It listens while you talk.** Safe steps, like opening the app you named, start after about
-three words. Typing, sending and answers wait until you finish the sentence. If you pause
-on a word like "the" or "open", it waits 2 seconds for the rest before acting.
+**It listens while you talk.** If you start with "open", SpaceJump can open the app while
+you're still speaking. Other requests wait for the full sentence. If you pause on a word
+like "the" or "open", it waits 2 seconds for the rest.
 
-**You can interrupt it.** The moment it hears your voice while it's working, it stops before
-the next tap and listens. If it was only noise, it carries on after a second and a half. Your
-new sentence corrects the task: *"open Maps"* … *"not Maps, Chrome"*. You can also correct it
-within 5 seconds after it finishes, or within 30 seconds after you say "no".
+**You can interrupt it.** When SpaceJump hears you, it pauses before the next tap.
+Try *"open Maps"* … *"no, Chrome"*. If it only hears noise, it carries on after about
+2.5 seconds. You can also correct a task within 6 seconds of it finishing, or within
+30 seconds after you say "no".
+
+**Without internet**, supported phones can still listen using a downloaded speech pack.
+Try an instant command like "go back". Requests that need the AI still need internet access.
 
 ---
 
@@ -271,8 +276,9 @@ what was heard, what the AI replied, and any error.
 | **Model Error** with "HTTP 404" or "no endpoints" | That model ID isn't available. Pick another, or reset to the defaults. |
 | It doesn't hear me | Check the microphone permission. Some phones also need the **Google** app installed and up to date, because it provides speech recognition. |
 | It beeps each time it starts listening | That's Android's speech recognizer. Some phones let you turn the sound off in the Google app's voice settings. |
-| It doesn't hear me without internet | SpaceJump then uses the phone's offline speech recognizer, which needs your language downloaded. Open **Settings**, search for **offline speech recognition** (on some phones it is under **Google → Voice**), and download your language. |
+| It doesn't hear me without internet | Offline listening needs a supported phone and a downloaded speech pack. Open **Settings**, search for **offline speech recognition** (on some phones it is under **Google → Voice**), and download your language. |
 | It stops listening after a while | Turn off battery optimisation: **Settings → Apps → SpaceJump → Battery → Unrestricted**. |
+| Google Pay says "Payments blocked for safety" | Close the payment app. Check that SpaceJump is off in Android Accessibility settings before reopening it. If the warning stays, follow [Google Pay’s recovery steps](https://support.google.com/pay/india/answer/17165523). |
 | SpaceJump turned off when I opened another app | Some multipurpose apps register for UPI. Close the app and turn SpaceJump back on manually in Android Accessibility settings. |
 | "App not installed" when updating | The new APK was signed with a different key. Uninstall SpaceJump, then install the new APK. |
 
@@ -284,17 +290,19 @@ what was heard, what the AI replied, and any error.
 flowchart LR
     A[You speak] --> B[Android speech<br/>recognizer]
     B -->|words as you say them| C[Agent loop]
-    C -->|screenshot +<br/>list of on-screen items| D[Vision model<br/>on OpenRouter]
+    C -->|on-screen items +<br/>optional screenshot| D[Vision model<br/>on OpenRouter]
     D -->|actions, streamed<br/>one line at a time| C
     C -->|tap, type, swipe,<br/>open, back, home| E[Accessibility<br/>service]
     E --> F[Your phone]
     F -->|new screen| C
 ```
 
-1. **Listen:** Android's built-in speech recognizer turns your voice into text, word by word.
-2. **Look:** the Accessibility service takes a screenshot and lists every button, field and
-   piece of text on the screen, each with an id and its position on a 0–1000 grid.
-3. **Decide:** both go to the AI model, which streams back moves as small JSON objects:
+1. **Listen.** Android turns your voice into text. SpaceJump checks for instant commands
+   and simple app requests it can handle on the phone.
+2. **Look.** The Accessibility service lists the items it can read and where they are.
+   If there's little text or the last step didn't work, it can also take a screenshot.
+3. **Decide.** For tasks that need the AI, SpaceJump sends your request, the list and any
+   screenshot to the model through OpenRouter. It streams back moves as small JSON objects:
 
    ```json
    {"do":"launch","app":"Calculator"}
@@ -304,13 +312,13 @@ flowchart LR
    {"do":"finish","note":"Opened the calculator"}
    ```
 
-4. **Act:** each move runs the moment it arrives, so the phone starts moving before the AI
+4. **Act.** Each move runs the moment it arrives, so the phone starts moving before the AI
    has finished replying. If the screen changes under a planned tap, SpaceJump stops and
    looks again instead of tapping blind.
-5. **Repeat:** once the screen goes quiet, SpaceJump looks again and asks for the next moves,
+5. **Repeat.** Once the screen goes quiet, SpaceJump looks again and asks for the next moves,
    until the AI says `finish`.
 
-Each task is limited to 30 moves and 10 rounds, so it can't run away.
+Each task is limited to 30 moves and 20 rounds, so it can't run away.
 
 ---
 
@@ -318,21 +326,25 @@ Each task is limited to 30 moves and 10 rounds, so it can't run away.
 
 - **Before paying**, tap **Turn off SpaceJump access before paying** on the home screen.
   Check that SpaceJump is off in Android Accessibility settings before opening your bank.
-- **Automatic switch-off.** Even when idle, SpaceJump checks app identities locally. When it
-  detects a protected app, it requests Android to disable its own service and ends the session.
-  This includes known banks, apps registered for UPI payments and any extra apps you
-  select under **Settings → Payment apps**. Saving that list ends an active session.
-  Detection can be late or incomplete. After leaving the payment app, turn SpaceJump back on
-  manually in Android Accessibility settings.
-- **Checkout in other apps.** Recognized payment controls and PIN screens stop automation.
+- **Automatic switch-off.** Some payment apps check Accessibility as soon as they open.
+  Even when idle, SpaceJump checks app package names on your phone. When it detects
+  Google Pay, PhonePe, Paytm, BHIM or another protected app, it switches off its own
+  Accessibility service and ends any voice session. Detection can be late or miss an app.
+- **Add your bank** under **Settings → Payment apps**. Saving the list ends the current
+  session. Apps registered for UPI payments are included automatically.
+- **After paying**, close the payment app and [turn SpaceJump back on](#accessibility)
+  in Android Accessibility settings. Tap **Talk** to start a new session.
+- **Checkout in other apps.** SpaceJump stops when it recognizes payment buttons or UPI PIN
+  prompts in English or Telugu.
   Never dictate payment details or PINs. Handle payments yourself.
 - **Other sensitive actions** such as sending or deleting still have a countdown with a Cancel button.
 - **It stops listening by itself** after 5 minutes without speech.
-- **You can always stop it:** say "stop", tap **Stop** on the pill, or use **Stop** in the
-  notification.
-- **What leaves your phone:** while a session is running, a step can send a screenshot and the
-  list of on-screen items to OpenRouter and the model provider you chose. Nothing is sent when
-  no session is running. Stop the session before opening anything private.
+- **To stop listening**, tap **Stop** in the notification or on SpaceJump's home screen.
+  Saying "stop" or tapping **Stop** on the pill stops the current task and keeps listening.
+- **What leaves your phone.** During a session, SpaceJump can send your words, the phone's
+  other guesses, on-screen items and screenshots to OpenRouter and your chosen model provider.
+  Stop the session before opening anything private.
+
 - **Your key** is stored encrypted on your phone and is only sent to OpenRouter.
 - **No accounts, no analytics, no servers of our own.** SpaceJump talks only to OpenRouter.
 
