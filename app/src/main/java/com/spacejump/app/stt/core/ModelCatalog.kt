@@ -22,6 +22,8 @@ object ModelCatalog {
         /** Files to fetch, with their approximate size in MB (shown before downloading). */
         val files: List<Pair<String, Int>>,
         val note: String,
+        /** SHA-256 of each file by its name, checked after downloading. */
+        val sha256: Map<String, String> = emptyMap(),
     ) {
         val sizeMb: Int get() = files.sumOf { it.second }
         fun url(file: String) = base + file
@@ -42,6 +44,11 @@ object ModelCatalog {
             "tokenizer.json" to 4,
         ),
         note = "27M parameters, about 13% word errors on standard English tests",
+        sha256 = mapOf(
+            "encoder_model_quantized.onnx" to "c6fc4b7bc5af75c0591fd157a1f3829b533d18e9769a888fd95a62e470dd4f4a",
+            "decoder_model_merged_quantized.onnx" to "eed87831c3a6103534aae7d47a5d485025c659a1323901513961c39fe8a1a367",
+            "tokenizer.json" to "7b913404bdd039af4756783218af4440bc07fb7d6d8258d677e34f95b3ec416f",
+        ),
     )
 
     val ENGLISH_BASE = Entry(
@@ -57,6 +64,11 @@ object ModelCatalog {
             "tokenizer.json" to 4,
         ),
         note = "61M parameters, about 10% word errors on standard English tests",
+        sha256 = mapOf(
+            "encoder_model_quantized.onnx" to "1dd9ab0a7f987113d30affcba5a068d11c8f90fa0223caa3e491ade431ad9751",
+            "decoder_model_merged_quantized.onnx" to "cc9f3cd6698a369c6008b41aa60aa3fb3322e7f03c9bdf19d8e6b7200afca4f3",
+            "tokenizer.json" to "7b913404bdd039af4756783218af4440bc07fb7d6d8258d677e34f95b3ec416f",
+        ),
     )
 
     val ENGLISH_SMALL = Entry(
@@ -72,6 +84,11 @@ object ModelCatalog {
             "tokenizer.json" to 4,
         ),
         note = "123M parameters, about 7.8% word errors on standard English tests",
+        sha256 = mapOf(
+            "encoder_model_quantized.onnx" to "9bb6562667da35c8b6994bd76139528610738a33c1c3fa234024c75a6affa509",
+            "decoder_model_merged_quantized.onnx" to "e821f5579df20da4c139a36f50a5e533c0a183083b95ad6ba80bc052cc17b50e",
+            "tokenizer.json" to "7b913404bdd039af4756783218af4440bc07fb7d6d8258d677e34f95b3ec416f",
+        ),
     )
 
     val TELUGU = Entry(
@@ -89,6 +106,13 @@ object ModelCatalog {
             "hanning_window.json" to 0,
         ),
         note = "AI4Bharat's Telugu model, trained on Indian speech; writes English words in Telugu letters",
+        sha256 = mapOf(
+            "model.int8.opt.onnx" to "9c36b34adcf4c90112972f82ade18879f8f9875dd6a750a70ab189ea1d6f2c7a",
+            "model.int8.opt.onnx.data" to "3302642a480f7e4ec9e674c621a2aa7dc444ea31f29a8e06ab0f82ac0bb11c99",
+            "vocab.txt" to "dc0b7bbb9eca8d3c8aebf1eb86e3144c90d692b4008cf5a32d46437b942b23ac",
+            "mel_filters.json" to "a48de194763e82cd45915888d9b56c2f6f9f9fc219a7983847c00a21440e0c93",
+            "hanning_window.json" to "1feb80a8f0196c78af4513f5fe7ca7bf9b0a9764e53d078c6a7af960d8efda5b",
+        ),
     )
 
     val english = listOf(ENGLISH_TINY, ENGLISH_BASE, ENGLISH_SMALL)

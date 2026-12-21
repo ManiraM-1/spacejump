@@ -1,6 +1,7 @@
 package com.spacejump.app
 
 import com.spacejump.app.agent.AppMatch
+import com.spacejump.app.agent.FastPath
 import com.spacejump.app.stt.core.Ctc
 import com.spacejump.app.stt.core.Endpointer
 import com.spacejump.app.stt.core.Fft
@@ -183,12 +184,21 @@ class SttCoreTest {
     }
 
     @Test
+    fun teluguModelCommandsTakeTheQuickPath() {
+        // Exactly as the Telugu model wrote these in the cloud check.
+        assertEquals(FastPath.Ask.Open("యూట్యూబ్"), FastPath.parse("యూట్యూబ్ ఓపెన్ చేయి"))
+        assertEquals(FastPath.Ask.Open("యూట్యూబ్"), FastPath.parse("ఓపెన్ యూట్యూబ్"))
+    }
+
+    @Test
     fun catalogueFilesArePinnedAndSmallEnough() {
         for (e in ModelCatalog.all) {
             assertTrue(e.base, e.base.startsWith("https://huggingface.co/"))
             // A fixed revision (a 40-letter commit), so the files can't change under us.
             assertNotNull(e.base, Regex("/resolve/[0-9a-f]{40}/").find(e.base))
             assertTrue(e.sizeMb in 1..260)
+            // Every file has a checksum to check the download against.
+            assertEquals(e.id, e.files.map { e.local(it.first) }.toSet(), e.sha256.keys)
         }
         assertEquals("moonshine-tiny-en", ModelCatalog.ENGLISH_TINY.id)
         assertTrue(ModelCatalog.ENGLISH_TINY.sizeMb < ModelCatalog.ENGLISH_BASE.sizeMb)

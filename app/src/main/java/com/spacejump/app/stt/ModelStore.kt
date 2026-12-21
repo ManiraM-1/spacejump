@@ -61,6 +61,9 @@ class ModelStore(context: Context) {
                             }
                         }
                     }
+                    entry.sha256[entry.local(name)]?.let { want ->
+                        if (sha256(part) != want) throw IOException("${entry.local(name)} didn't match its checksum; try again")
+                    }
                     check(part.renameTo(File(d, entry.local(name)))) { "Couldn't save $name" }
                 }
             }
@@ -69,6 +72,19 @@ class ModelStore(context: Context) {
             d.deleteRecursively()
             throw e
         }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 20)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private companion object {

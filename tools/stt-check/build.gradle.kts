@@ -9,7 +9,7 @@ val app = "../../app/src/main/java/com/spacejump/app"
 
 // The few text helpers the speech core uses, copied from the app so nothing Android comes along.
 val agentCode = tasks.register<Sync>("agentCode") {
-    from("$app/agent") { include("Telugu.kt", "Words.kt", "LanguageGuess.kt", "SpeechLanguage.kt", "AppMatch.kt") }
+    from("$app/agent") { include("Telugu.kt", "Words.kt", "LanguageGuess.kt", "SpeechLanguage.kt", "AppMatch.kt", "FastPath.kt") }
     into(layout.buildDirectory.dir("agent"))
 }
 
