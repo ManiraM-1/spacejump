@@ -70,7 +70,7 @@ object SttEngine {
         val store = ModelStore(context)
         val chosen = ModelCatalog.byId(SttPrefs(context).englishModel) ?: ModelCatalog.ENGLISH_TINY
         return chosen.takeIf { store.isReady(it) }
-            ?: listOf(ModelCatalog.ENGLISH_TINY, ModelCatalog.ENGLISH_SMALL).firstOrNull { store.isReady(it) }
+            ?: ModelCatalog.english.firstOrNull { store.isReady(it) }
     }
 
     fun teluguEntry(context: Context): ModelCatalog.Entry? =

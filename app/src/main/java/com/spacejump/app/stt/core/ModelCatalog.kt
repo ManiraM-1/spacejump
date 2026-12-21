@@ -25,22 +25,38 @@ object ModelCatalog {
     ) {
         val sizeMb: Int get() = files.sumOf { it.second }
         fun url(file: String) = base + file
+        /** Where [file] is kept on the phone: just its name. */
+        fun local(file: String) = file.substringAfterLast('/')
     }
 
     val ENGLISH_TINY = Entry(
         id = "moonshine-tiny-en",
-        label = "Moonshine Streaming Tiny (English)",
+        label = "Moonshine Tiny (English)",
         language = "en",
         kind = Kind.MOONSHINE,
         licence = "MIT",
-        base = "https://huggingface.co/felixem/moonshine-streaming-tiny-optimized/resolve/62de9611040d681e1434acf9d8b8989d88baa2b6/onnx_int8/",
+        base = "https://huggingface.co/onnx-community/moonshine-tiny-ONNX/resolve/a6da1241cd305dcd64eab1edbd615f2bb9aabb95/",
         files = listOf(
-            "encoder_model_int8.onnx" to 10,
-            "decoder_model_int8.onnx" to 36,
-            "decoder_with_past_model_int8.onnx" to 34,
+            "onnx/encoder_model_quantized.onnx" to 8,
+            "onnx/decoder_model_merged_quantized.onnx" to 20,
             "tokenizer.json" to 4,
         ),
-        note = "34M parameters, about 12% word errors on standard English tests",
+        note = "27M parameters, about 13% word errors on standard English tests",
+    )
+
+    val ENGLISH_BASE = Entry(
+        id = "moonshine-base-en",
+        label = "Moonshine Base (English)",
+        language = "en",
+        kind = Kind.MOONSHINE,
+        licence = "MIT",
+        base = "https://huggingface.co/onnx-community/moonshine-base-ONNX/resolve/02858c8ea265e086aeb6d20413c223dfd9206bec/",
+        files = listOf(
+            "onnx/encoder_model_quantized.onnx" to 21,
+            "onnx/decoder_model_merged_quantized.onnx" to 43,
+            "tokenizer.json" to 4,
+        ),
+        note = "61M parameters, about 10% word errors on standard English tests",
     )
 
     val ENGLISH_SMALL = Entry(
@@ -75,7 +91,8 @@ object ModelCatalog {
         note = "AI4Bharat's Telugu model, trained on Indian speech; writes English words in Telugu letters",
     )
 
-    val all = listOf(ENGLISH_TINY, ENGLISH_SMALL, TELUGU)
+    val english = listOf(ENGLISH_TINY, ENGLISH_BASE, ENGLISH_SMALL)
+    val all = english + TELUGU
 
     fun byId(id: String): Entry? = all.firstOrNull { it.id == id }
 
@@ -83,7 +100,7 @@ object ModelCatalog {
     fun open(entry: Entry, dir: File, threads: Int): Recognizer = when (entry.kind) {
         Kind.CONFORMER_CTC -> ConformerCtc(dir, threads)
         Kind.MOONSHINE -> {
-            val names = entry.files.map { it.first }
+            val names = entry.files.map { it.first.substringAfterLast('/') }
             Moonshine(
                 encoder = File(dir, names.first { it.startsWith("encoder") }),
                 decoder = File(dir, names.first { it.startsWith("decoder") && !it.contains("with_past") }),

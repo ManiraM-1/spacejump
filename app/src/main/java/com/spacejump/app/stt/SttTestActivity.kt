@@ -75,7 +75,7 @@ class SttTestActivity : AppCompatActivity() {
 
         column.addView(heading("English model to use"))
         val english = RadioGroup(this)
-        for (entry in listOf(ModelCatalog.ENGLISH_TINY, ModelCatalog.ENGLISH_SMALL)) {
+        for (entry in ModelCatalog.english) {
             english.addView(RadioButton(this).apply {
                 id = View.generateViewId()
                 text = "${entry.label.substringBefore(" (")}, ${entry.sizeMb} MB"

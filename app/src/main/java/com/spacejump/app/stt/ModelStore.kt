@@ -20,7 +20,7 @@ class ModelStore(context: Context) {
 
     fun isReady(entry: ModelCatalog.Entry): Boolean {
         val d = dir(entry)
-        return File(d, DONE).exists() && entry.files.all { File(d, it.first).exists() }
+        return File(d, DONE).exists() && entry.files.all { File(d, entry.local(it.first)).exists() }
     }
 
     /** MB the model takes on the phone now. */
@@ -47,7 +47,7 @@ class ModelStore(context: Context) {
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("Download failed for $name (${response.code})")
                     val body = response.body ?: throw IOException("Empty download for $name")
-                    val part = File(d, "$name.part")
+                    val part = File(d, entry.local(name) + ".part")
                     body.byteStream().use { input ->
                         part.outputStream().use { output ->
                             val buffer = ByteArray(256 * 1024)
@@ -61,7 +61,7 @@ class ModelStore(context: Context) {
                             }
                         }
                     }
-                    check(part.renameTo(File(d, name))) { "Couldn't save $name" }
+                    check(part.renameTo(File(d, entry.local(name)))) { "Couldn't save $name" }
                 }
             }
             File(d, DONE).writeText("ok")

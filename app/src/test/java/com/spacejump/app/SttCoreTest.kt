@@ -191,7 +191,9 @@ class SttCoreTest {
             assertTrue(e.sizeMb in 1..260)
         }
         assertEquals("moonshine-tiny-en", ModelCatalog.ENGLISH_TINY.id)
-        assertTrue(ModelCatalog.ENGLISH_TINY.sizeMb < ModelCatalog.ENGLISH_SMALL.sizeMb)
+        assertTrue(ModelCatalog.ENGLISH_TINY.sizeMb < ModelCatalog.ENGLISH_BASE.sizeMb)
+        assertTrue(ModelCatalog.ENGLISH_BASE.sizeMb < ModelCatalog.ENGLISH_SMALL.sizeMb)
+        assertEquals("encoder_model_quantized.onnx", ModelCatalog.ENGLISH_TINY.local("onnx/encoder_model_quantized.onnx"))
     }
 
     @Test
