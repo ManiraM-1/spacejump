@@ -351,11 +351,13 @@ class SttTestActivity : AppCompatActivity() {
             val te = if (lang != "en-IN") SttEngine.teluguEntry(this) else null
             var enText: String? = null
             var teText: String? = null
+            var enSure = 0f
+            var teSure = 0f
             for (entry in listOfNotNull(en, te)) {
                 val line = try {
                     val firstOpen = !SttEngine.loadMs.containsKey(entry.id)
                     val t = SttEngine.timed(this, entry, audio)
-                    if (entry.language == "en") enText = t.text else teText = t.text
+                    if (entry.language == "en") { enText = t.text; enSure = t.confidence } else { teText = t.text; teSure = t.confidence }
                     val load = if (firstOpen) " (opening the model took ${SttEngine.loadMs[entry.id]} ms, only the first time)" else ""
                     "${entry.label.substringBefore(" (")}: \u201C${t.text}\u201D, ${t.ms} ms$load"
                 } catch (e: Throwable) {
@@ -367,7 +369,7 @@ class SttTestActivity : AppCompatActivity() {
             if (en == null && lang != "te-IN") lines.add("English model: not downloaded")
             if (te == null && lang != "en-IN") lines.add("Telugu model: not downloaded")
             if (lang == "auto" && enText != null && teText != null) {
-                val pick = LanguagePick.pick(enText!!, teText!!)
+                val pick = LanguagePick.pick(enText!!, teText!!, enSure, teSure)
                 lines.add("Auto would use: ${if (pick == LanguagePick.Pick.TELUGU) "Telugu model" else "English model"}")
             }
             main.post {

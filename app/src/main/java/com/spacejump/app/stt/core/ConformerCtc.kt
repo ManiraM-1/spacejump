@@ -25,8 +25,8 @@ class ConformerCtc(dir: File, threads: Int = 4) : Recognizer {
     private val audioInput = session.inputNames.firstOrNull { it.contains("audio") } ?: session.inputNames.first()
     private val lengthInput = session.inputNames.firstOrNull { it != audioInput }
 
-    override fun transcribe(audio: FloatArray): String {
-        if (audio.size < 1600) return ""
+    override fun recognize(audio: FloatArray): Recognizer.Heard {
+        if (audio.size < 1600) return Recognizer.Heard("", 0f)
         val mel = features.compute(audio)
         val bands = mel.size
         val frames = mel[0].size
@@ -46,7 +46,7 @@ class ConformerCtc(dir: File, threads: Int = 4) : Recognizer {
                     val vocab = shape[2].toInt()
                     val scores = FloatArray(steps * vocab)
                     out.floatBuffer.get(scores)
-                    return text.decode(Ctc.greedy(scores, steps, vocab))
+                    return Recognizer.Heard(text.decode(Ctc.greedy(scores, steps, vocab)), Ctc.confidence(scores, steps, vocab))
                 }
             } finally {
                 length?.close()

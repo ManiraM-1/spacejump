@@ -14,7 +14,7 @@ import com.spacejump.app.stt.core.Recognizer
  */
 object SttEngine {
 
-    class Timed(val text: String, val ms: Long)
+    class Timed(val text: String, val ms: Long, val confidence: Float = 0f)
 
     class Heard(
         val text: String,
@@ -77,8 +77,8 @@ object SttEngine {
     fun timed(context: Context, entry: ModelCatalog.Entry, audio: FloatArray): Timed {
         val r = get(context, entry)
         val started = SystemClock.elapsedRealtime()
-        val text = r.transcribe(audio)
-        return Timed(text, SystemClock.elapsedRealtime() - started)
+        val heard = r.recognize(audio)
+        return Timed(heard.text, SystemClock.elapsedRealtime() - started, heard.confidence)
     }
 
     /** The English model the user chose, if it's downloaded. */
@@ -131,7 +131,7 @@ object SttEngine {
         val e = timed(context, english, audio)
         worker.join()
         val t = teluguResult ?: throw (teluguError ?: IllegalStateException("Telugu model failed"))
-        val pick = LanguagePick.pick(e.text, t.text)
+        val pick = LanguagePick.pick(e.text, t.text, e.confidence, t.confidence)
         val (main, other) = if (pick == LanguagePick.Pick.TELUGU) t.text to e.text else e.text to t.text
         return Heard(main, other.ifBlank { null }, e, t, pick)
     }

@@ -7,7 +7,15 @@ import java.io.File
 
 /** A speech model that turns one finished sentence of 16 kHz audio into text. */
 interface Recognizer : Closeable {
-    fun transcribe(audio: FloatArray): String
+    /**
+     * The words, and how sure the model was: the average log-probability of what it chose
+     * (0 is certain, more negative is less sure). The sureness helps tell which language was spoken.
+     */
+    class Heard(val text: String, val confidence: Float)
+
+    fun recognize(audio: FloatArray): Heard
+
+    fun transcribe(audio: FloatArray): String = recognize(audio).text
 }
 
 internal object Ort {

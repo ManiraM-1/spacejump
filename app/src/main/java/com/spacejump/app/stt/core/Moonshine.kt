@@ -45,8 +45,8 @@ class Moonshine(
         }
     }
 
-    override fun transcribe(audio: FloatArray): String {
-        if (audio.size < 1600) return ""
+    override fun recognize(audio: FloatArray): Recognizer.Heard {
+        if (audio.size < 1600) return Recognizer.Heard("", 0f)
         val padded = audio.copyOf(((audio.size + 79) / 80) * 80)
         val env = Ort.env
         val opened = ArrayList<AutoCloseable>()
@@ -62,6 +62,7 @@ class Moonshine(
 
             val limit = maxOf(10, ceil(audio.size / 16_000.0 * TOKENS_PER_SECOND).toInt())
             val tokens = ArrayList<Int>()
+            var logSum = 0.0
             var cache = HashMap<String, OnnxTensor>()
             var token = BOS
             for (step in 0 until limit) {
@@ -97,6 +98,9 @@ class Moonshine(
                     val top = (0 until vocab).sortedByDescending { all.get(base + it) }.take(5)
                     note("step $step: outputs ${result.map { it.key }.take(4)}, logits ${shape.contentToString()}, hidden ${hidden.info.shape.contentToString()}, top ${top.map { "$it=${"%.2f".format(all.get(base + it))}" }}")
                 }
+                var expSum = 0.0
+                for (v in 0 until vocab) expSum += kotlin.math.exp((all.get(base + v) - bestScore).toDouble())
+                logSum += -kotlin.math.ln(expSum)
                 val next = HashMap<String, OnnxTensor>()
                 val inputsForLater = (if (merged) first else later ?: first).inputNames.filter { it.startsWith("past") }
                 for (past in inputsForLater) {
@@ -111,7 +115,7 @@ class Moonshine(
                 tokens.add(best)
                 token = best
             }
-            return text.decode(tokens)
+            return Recognizer.Heard(text.decode(tokens), (logSum / (tokens.size + 1)).toFloat())
         } finally {
             for (c in opened.asReversed()) runCatching { c.close() }
         }

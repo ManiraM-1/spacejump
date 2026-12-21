@@ -34,6 +34,23 @@ class TokenText(private val pieces: Map<Int, String>, private val skip: Set<Int>
 
 /** Greedy CTC: best token per frame, repeats merged, blanks dropped. */
 object Ctc {
+    /** Average best log-probability over the frames whose best token isn't the blank. */
+    fun confidence(logprobs: FloatArray, frames: Int, vocab: Int, blank: Int = vocab - 1): Float {
+        var sum = 0.0
+        var n = 0
+        for (t in 0 until frames) {
+            var best = 0
+            var bestScore = Float.NEGATIVE_INFINITY
+            val base = t * vocab
+            for (v in 0 until vocab) if (logprobs[base + v] > bestScore) { bestScore = logprobs[base + v]; best = v }
+            if (best != blank) {
+                sum += bestScore
+                n++
+            }
+        }
+        return if (n == 0) 0f else (sum / n).toFloat()
+    }
+
     fun greedy(logprobs: FloatArray, frames: Int, vocab: Int, blank: Int = vocab - 1): List<Int> {
         val out = ArrayList<Int>()
         var previous = -1

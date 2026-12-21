@@ -74,17 +74,21 @@ fun bench(models: File, benchDir: File) {
         val finder = if ("silero-vad" in finders) "silero-vad" else "loudness"
         // Models, on what the finder handed over (as the app does).
         val heardBy = HashMap<String, MutableList<String>>()
+        val sureBy = HashMap<String, MutableList<Float>>()
         for ((entry, r) in open) {
             if (telugu && entry.language == "en" && entry != ModelCatalog.ENGLISH_TINY) continue
             val exact = ArrayList<Double>()
             val sound = ArrayList<Double>()
             val ms = ArrayList<Long>()
             val heard = ArrayList<String>()
+            val sure = ArrayList<Float>()
             for ((i, clip) in clips.withIndex()) {
                 val want = File(clip.path.removeSuffix(".wav") + ".txt").readText().trim()
                 val pieces = segmentsBy["$finder/${clip.name}"].orEmpty()
                 val started = System.nanoTime()
-                val text = pieces.joinToString(" ") { r.transcribe(it) }.trim()
+                val parts = pieces.map { r.recognize(it) }
+                val text = parts.joinToString(" ") { it.text }.trim()
+                sure.add(if (parts.isEmpty()) 0f else parts.map { it.confidence }.average().toFloat())
                 ms.add((System.nanoTime() - started) / 1_000_000)
                 heard.add(text)
                 val s = Score.wer(want, text)
@@ -93,12 +97,24 @@ fun bench(models: File, benchDir: File) {
                 if (i < 3) println("  ${entry.id} ${clip.name}: want \"$want\" | heard \"$text\"")
             }
             heardBy[entry.id] = heard
+            sureBy[entry.id] = sure
+            println("  confidence ${entry.id}: " + sure.sorted().let { l -> if (l.isEmpty()) "-" else "min %.2f, median %.2f, max %.2f".format(l.first(), l[l.size / 2], l.last()) })
             println("model ${entry.id}: word errors ${pct(exact)} (by sound ${pct(sound)}), ${avg(ms)} ms per sentence")
         }
         // Auto: which model's text it would use.
         val en = heardBy[ModelCatalog.ENGLISH_TINY.id]
         val te = heardBy[ModelCatalog.TELUGU.id]
         if (en != null && te != null) {
+            val ends = te.map { com.spacejump.app.stt.core.LanguagePick.consonantEndings(it) }.sorted()
+            if (ends.isNotEmpty()) println("  telugu text words ending in a consonant: min %.2f, median %.2f, max %.2f".format(ends.first(), ends[ends.size / 2], ends.last()))
+            val enSure = sureBy[ModelCatalog.ENGLISH_TINY.id]!!
+            val teSure = sureBy[ModelCatalog.TELUGU.id]!!
+            val rightBy = en.indices.count { i ->
+                val pick = LanguagePick.pick(en[i], te[i], enSure[i], teSure[i])
+                (pick == LanguagePick.Pick.TELUGU) == telugu
+            }
+            println("auto (with confidence) picked the right model for $rightBy of ${en.size}")
+            for (i in 0 until minOf(6, en.size)) println("    %.2f %.2f %.2f | %s".format(enSure[i], teSure[i], ends.getOrNull(0)?.let { com.spacejump.app.stt.core.LanguagePick.consonantEndings(te[i]) } ?: 0f, te[i].take(60)))
             val right = en.indices.count { i ->
                 val pick = LanguagePick.pick(en[i], te[i])
                 (pick == LanguagePick.Pick.TELUGU) == telugu
