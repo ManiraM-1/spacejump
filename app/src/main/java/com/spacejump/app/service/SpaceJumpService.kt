@@ -147,12 +147,18 @@ class SpaceJumpService : AccessibilityService() {
             return "Close excluded apps before starting SpaceJump"
         }
         val hands = AccessibilityPhone(this, payments, ::stopSession, ::turnOffAccess)
-        val key = SecretStore(this).openRouterKey
-        if (key.isBlank()) return "Add your OpenRouter API key first"
+        val secrets = SecretStore(this)
+        val key = secrets.openRouterKey
         val settings = AppSettings(this)
-        val main = OpenRouterPlanner(settings.primaryModel, key)
+        val freeKey = if (settings.freeBrain) secrets.geminiKey else ""
+        if (key.isBlank() && freeKey.isBlank()) return "Add your OpenRouter API key first"
+        val chosen = if (key.isBlank()) null else OpenRouterPlanner(settings.primaryModel, key)
         val backupId = settings.fallbackModel
-        val backup = if (backupId.isBlank() || backupId == settings.primaryModel) null else OpenRouterPlanner(backupId, key)
+        val chosenBackup = if (key.isBlank() || backupId.isBlank() || backupId == settings.primaryModel) null else OpenRouterPlanner(backupId, key)
+        // Experiment: the free Google AI Studio brain goes first, the user's OpenRouter models back it up.
+        val free = if (freeKey.isBlank()) null else OpenRouterPlanner(settings.freeBrainModel, freeKey, com.spacejump.app.model.Provider.GEMINI)
+        val main = free ?: chosen!!
+        val backup = if (free != null) chosen else chosenBackup
 
         startForegroundNotice()
 

@@ -125,6 +125,55 @@ class SttTestActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, on -> prefs.useModels = on }
         })
 
+        column.addView(heading("5. Free AI brain (experiment)"))
+        column.addView(text(
+            "Uses your own free Google AI Studio key (aistudio.google.com, API keys). Google's free tier allows a set number " +
+                "of requests per minute and per day, with no credits to run out. When it's used up, your OpenRouter models take over. " +
+                "Privacy: on the free tier Google may use what's sent, including screenshots of your screen, to improve its products.",
+            13f,
+        ))
+        val appSettings = com.spacejump.app.data.AppSettings(this)
+        val secrets = com.spacejump.app.data.SecretStore(this)
+        val keyState = text(if (secrets.geminiKey.isBlank()) "No key saved" else "Key saved", 14f)
+        column.addView(Switch(this).apply {
+            text = "Plan with the free Google AI Studio brain first"
+            isChecked = appSettings.freeBrain
+            setOnCheckedChangeListener { _, on -> appSettings.freeBrain = on }
+        })
+        val keyField = android.widget.EditText(this).apply {
+            hint = "Paste your Google AI Studio key"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        column.addView(keyField)
+        val modelField = android.widget.EditText(this).apply {
+            hint = "Model"
+            setText(appSettings.freeBrainModel)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+        }
+        column.addView(text("Model (Flash-Lite has the most free requests a day):", 13f))
+        column.addView(modelField)
+        val keyButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        keyButtons.addView(Button(this).apply {
+            text = "Save"
+            setOnClickListener {
+                val typed = keyField.text.toString().trim()
+                if (typed.isNotEmpty()) secrets.geminiKey = typed
+                appSettings.freeBrainModel = modelField.text.toString()
+                keyField.setText("")
+                keyState.text = if (secrets.geminiKey.isBlank()) "No key saved" else "Key saved"
+                toast("Saved")
+            }
+        })
+        keyButtons.addView(Button(this).apply {
+            text = "Remove key"
+            setOnClickListener {
+                secrets.geminiKey = ""
+                keyState.text = "No key saved"
+            }
+        })
+        column.addView(keyButtons)
+        column.addView(keyState)
+
         column.addView(heading("All results"))
         column.addView(Button(this).apply {
             text = "Copy all results"

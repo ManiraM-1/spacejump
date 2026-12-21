@@ -52,9 +52,38 @@ class SecretStore(context: Context) {
             prefs.edit().putString(OPENROUTER, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
         }
 
+    /** The user's own free Google AI Studio key, for the free brain (experiment). */
+    var geminiKey: String
+        get() = read(GEMINI)
+        set(value) = write(GEMINI, value)
+
+    private fun read(name: String): String {
+        val stored = prefs.getString(name, null) ?: return ""
+        return try {
+            val bytes = Base64.decode(stored, Base64.NO_WRAP)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
+            String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8)
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    private fun write(name: String, value: String) {
+        if (value.isBlank()) {
+            prefs.edit().remove(name).apply()
+            return
+        }
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val sealed = cipher.iv + cipher.doFinal(value.trim().toByteArray(Charsets.UTF_8))
+        prefs.edit().putString(name, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+    }
+
     companion object {
         private const val ALIAS = "spacejump_secrets"
         private const val OPENROUTER = "openrouter"
+        private const val GEMINI = "gemini"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
     }
 }
@@ -73,4 +102,13 @@ class AppSettings(context: Context) {
     var language: String
         get() = prefs.getString("language", SpeechLanguage.AUTO) ?: SpeechLanguage.AUTO
         set(value) = prefs.edit().putString("language", value.trim()).apply()
+
+    /** Experiment: plan with the free Google AI Studio tier first (OpenRouter stays the backup). */
+    var freeBrain: Boolean
+        get() = prefs.getBoolean("free_brain", false)
+        set(value) = prefs.edit().putBoolean("free_brain", value).apply()
+
+    var freeBrainModel: String
+        get() = prefs.getString("free_brain_model", Models.FREE_GEMINI) ?: Models.FREE_GEMINI
+        set(value) = prefs.edit().putString("free_brain_model", value.trim().ifEmpty { Models.FREE_GEMINI }).apply()
 }
