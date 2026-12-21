@@ -73,6 +73,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.settings).setOnClickListener { openSettings() }
         setupCard.setOnClickListener { openSettings() }
         talk.setOnClickListener { onTalk() }
+        findViewById<View>(R.id.payment_off).setOnClickListener {
+            SpaceJumpService.instance?.turnOffAccess()
+        }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -139,6 +142,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
+        findViewById<View>(R.id.payment_off).visibility = if (Setup.accessibilityOn()) View.VISIBLE else View.GONE
         if (!::talk.isInitialized) return
         val running = SessionBus.running.value
         val missing = Setup.missing(this, secrets)

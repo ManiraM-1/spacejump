@@ -23,6 +23,9 @@ import com.spacejump.app.data.SecretStore
 import com.spacejump.app.model.BackedUpPlanner
 import com.spacejump.app.model.OpenRouterPlanner
 import com.spacejump.app.phone.AccessibilityPhone
+import com.spacejump.app.phone.PaymentApps
+import com.spacejump.app.phone.PaymentPolicy
+import android.view.accessibility.AccessibilityWindowInfo
 import com.spacejump.app.speech.SpeechListener
 import com.spacejump.app.ui.MainActivity
 import com.spacejump.app.ui.StatusOverlay
@@ -54,6 +57,8 @@ class SpaceJumpService : AccessibilityService() {
 
     private var scope: CoroutineScope? = null
     private var pilot: Pilot? = null
+    private lateinit var payments: PaymentPolicy
+    private var disabling = false
     private var phone: AccessibilityPhone? = null
     private var speech: SpeechListener? = null
     private var speaker: Speaker? = null
@@ -69,12 +74,49 @@ class SpaceJumpService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        disabling = false
+        payments = PaymentApps.policy(this)
         instance = this
         SessionBus.serviceConnected.value = true
         registerReceiver(stopReceiver, IntentFilter(ACTION_STOP), Context.RECEIVER_NOT_EXPORTED)
+        if (protectedAppVisible()) turnOffAccess()
+    }
+
+    // Only inspect package identities while idle. Never start a voice session for detection.
+    private fun protectedAppVisible(): Boolean =
+        payments.protects(rootInActiveWindow?.packageName?.toString()) || windows.any {
+            it.type == AccessibilityWindowInfo.TYPE_APPLICATION && payments.protects(it.root?.packageName?.toString())
+        }
+
+    fun reloadPaymentApps() {
+        if (disabling) return
+        stopSession()
+        payments = PaymentApps.policy(this)
+        if (protectedAppVisible()) turnOffAccess()
+    }
+
+    fun turnOffAccess() {
+        if (disabling) return
+        disabling = true
+        phone?.invalidate()
+        try {
+            disableSelf()
+        } finally {
+            stopSession()
+            instance = null
+            SessionBus.serviceConnected.value = false
+            SessionBus.add("SpaceJump accessibility switch-off requested")
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (disabling || !::payments.isInitialized || event == null) return
+        val changed = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        if (payments.protects(event.packageName?.toString()) || (changed && protectedAppVisible())) {
+            turnOffAccess()
+            return
+        }
         phone?.noteEvent()
     }
 
@@ -95,6 +137,13 @@ class SpaceJumpService : AccessibilityService() {
     /** Starts listening and acting. Returns a problem to show the user, or null when it started. */
     fun startSession(): String? {
         if (pilot != null) return null
+        if (disabling) return "Turn on accessibility after leaving your payment app"
+        payments = PaymentApps.policy(this)
+        if (protectedAppVisible()) {
+            turnOffAccess()
+            return "Close payment apps before starting SpaceJump"
+        }
+        val hands = AccessibilityPhone(this, payments, ::stopSession, ::turnOffAccess)
         val key = SecretStore(this).openRouterKey
         if (key.isBlank()) return "Add your OpenRouter API key first"
         val settings = AppSettings(this)
@@ -113,7 +162,6 @@ class SpaceJumpService : AccessibilityService() {
         val voice = Speaker(this, settings.language, onSpeaking = { text -> speech?.speaking = text })
         speaker = voice
 
-        val hands = AccessibilityPhone(this)
         phone = hands
         val planner = BackedUpPlanner(main, backup, note = { SessionBus.add(it) })
         val agent = Pilot(
@@ -213,6 +261,7 @@ class SpaceJumpService : AccessibilityService() {
         speaker = null
         pilot?.shutdown()
         pilot = null
+        phone?.invalidate()
         phone = null
         scope?.cancel()
         scope = null
