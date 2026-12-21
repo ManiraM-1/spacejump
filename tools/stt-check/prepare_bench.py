@@ -58,7 +58,12 @@ def take(stream, folder, pick, text_of, limit):
         if not pick(row):
             continue
         a = row["audio"]
-        audio = resample(np.asarray(a["array"], dtype=np.float64), a["sampling_rate"])
+        try:
+            data, rate = sf.read(io.BytesIO(a["bytes"]), dtype="float64", always_2d=True)
+        except Exception as e:
+            print("skipped a clip:", repr(e))
+            continue
+        audio = resample(data.mean(axis=1), rate)
         seconds = len(audio) / 16000
         if seconds < 1.5 or seconds > 9.5:
             continue
@@ -74,7 +79,7 @@ def take(stream, folder, pick, text_of, limit):
 
 try:
     en = load_dataset("edinburghcstr/edacc", split="test", streaming=True)
-    en = en.cast_column("audio", Audio(decode=True))
+    en = en.cast_column("audio", Audio(decode=False))
     take(en, os.path.join(out, "en_indian"),
          lambda r: "india" in (str(r.get("accent", "")) + str(r.get("raw_accent", ""))).lower(),
          lambda r: r["text"], per_set)
@@ -84,7 +89,7 @@ except Exception as e:
 try:
     te = load_dataset("parquet", data_files="hf://datasets/google/fleurs@refs%2Fconvert%2Fparquet/te_in/test/*.parquet",
                       split="train", streaming=True)
-    te = te.cast_column("audio", Audio(decode=True))
+    te = te.cast_column("audio", Audio(decode=False))
     take(te, os.path.join(out, "te_fleurs"), lambda r: True,
          lambda r: r.get("raw_transcription") or r.get("transcription"), per_set)
 except Exception as e:
