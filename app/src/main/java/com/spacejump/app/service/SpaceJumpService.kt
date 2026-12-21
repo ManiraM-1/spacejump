@@ -26,7 +26,11 @@ import com.spacejump.app.phone.AccessibilityPhone
 import com.spacejump.app.phone.PaymentApps
 import com.spacejump.app.phone.PaymentPolicy
 import android.view.accessibility.AccessibilityWindowInfo
+import com.spacejump.app.speech.Listening
 import com.spacejump.app.speech.SpeechListener
+import com.spacejump.app.stt.ModelListener
+import com.spacejump.app.stt.SttEngine
+import com.spacejump.app.stt.SttPrefs
 import com.spacejump.app.ui.MainActivity
 import com.spacejump.app.ui.StatusOverlay
 import kotlinx.coroutines.CoroutineScope
@@ -60,7 +64,7 @@ class SpaceJumpService : AccessibilityService() {
     private lateinit var payments: PaymentPolicy
     private var disabling = false
     private var phone: AccessibilityPhone? = null
-    private var speech: SpeechListener? = null
+    private var speech: Listening? = null
     private var speaker: Speaker? = null
     private var knownApps: List<AppMatch.App> = emptyList()
     private var overlay: StatusOverlay? = null
@@ -191,7 +195,37 @@ class SpaceJumpService : AccessibilityService() {
             statusOverlay.keepScreenOn(true)
         }
 
-        val listener = SpeechListener(
+        val useModels = SttPrefs(this).useModels &&
+            (SttEngine.englishEntry(this) != null || SttEngine.teluguEntry(this) != null)
+        val listener: Listening = if (useModels) ModelListener(
+            context = this,
+            language = settings.language,
+            onFinal = { text, others ->
+                if (text.isNotBlank()) {
+                    heardSpeech()
+                    SessionBus.heard.value = text
+                    statusOverlay.updateHeard(text)
+                }
+                agent.onHeard(text, final = true, alsoHeard = others)
+            },
+            onProblem = { problem ->
+                SessionBus.add(problem)
+                statusOverlay.update(AgentStatus(com.spacejump.app.agent.Phase.ERROR, "Speech", problem))
+            },
+            onNote = { note -> SessionBus.add(note) },
+            onBargeIn = {
+                voice.quiet()
+                SessionBus.add("You spoke over me, so I stopped talking")
+            },
+            onVoice = {
+                val audio = getSystemService(AudioManager::class.java)
+                if (audio?.isMusicActive != true) {
+                    heardSpeech()
+                    agent.onVoice()
+                }
+            },
+            onSpeechEnd = { activity.speechEnded(SystemClock.elapsedRealtime()) },
+        ) else SpeechListener(
             context = this,
             language = settings.language,
             onPartial = { text ->

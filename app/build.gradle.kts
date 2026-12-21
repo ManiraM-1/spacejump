@@ -15,6 +15,18 @@ android {
         targetSdk = 35
         versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
+        // The speech engine is native code; phones from the last several years are 64-bit ARM.
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+
+        // The speech test build installs beside the real app, under its own name.
+        if (project.findProperty("sttTest") == "true") {
+            applicationIdSuffix = ".stttest"
+            versionNameSuffix = "-stt-test"
+            manifestPlaceholders["appLabel"] = "SpaceJump STT Test"
+        }
     }
 
     val keystorePath = System.getenv("SIGNING_KEYSTORE_PATH")
@@ -31,7 +43,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // The speech test build is shrunk (unused code and resources removed) to keep it small.
+            val shrink = project.findProperty("sttTest") == "true"
+            isMinifyEnabled = shrink
+            isShrinkResources = shrink
+            if (shrink) proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (keystorePath != null) signingConfigs.getByName("ci") else signingConfigs.getByName("debug")
         }
     }
@@ -59,6 +75,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
