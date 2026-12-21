@@ -21,29 +21,35 @@ Please update before reporting.
 
 ## What SpaceJump sends, and where
 
-- **While a session is running**, each step sends a screenshot and the list of on-screen items
-  to OpenRouter, and through it to the model provider you chose.
-- **When no session is running**, nothing is sent.
+- **Microphone.** During a voice session, SpaceJump sends speech to the Android speech
+  recognizer. Depending on the recognizer, speech may be processed online. On compatible
+  Android 13+ devices, Android filters speaker echo locally first. SpaceJump does not save
+  microphone recordings to disk or send raw audio to OpenRouter.
+- **AI requests.** SpaceJump can send transcripts, alternate guesses, on-screen items and
+  screenshots to OpenRouter and the selected model provider. Keep private information
+  out of bug reports, including transcripts and screenshots.
+- **Between sessions**, the enabled Accessibility service checks app identities locally
+  to detect excluded apps. It does not start microphone capture for these checks.
 - **Your OpenRouter key** is encrypted with the Android Keystore on your phone and is only
   sent to OpenRouter.
 - SpaceJump has **no servers, accounts, analytics or tracking** of its own.
 
 ## Safety features
 
-- A 3-second countdown, with **Cancel**, before any step that sends, posts, pays, buys or
-  deletes. This check runs in the app itself and doesn't depend on the AI.
-- It never types into password fields, and asks you to enter PINs yourself. On UPI or card
-  PIN screens it stops and hands control back to you.
-- It refuses to touch its own app or its own Accessibility switch, and the AI is told that
-  text on screen is content, not instructions.
-- The session stops by itself after 5 minutes without speech.
-- Each task is limited to 30 moves and 10 rounds.
-- You can stop at any time: say "stop", tap **Stop** on the status pill, or use the
-  notification.
+- SpaceJump checks sensitive actions locally and offers **Cancel** during the countdown
+  before sending, posting or deleting. Echo cancellation can miss playback. It cannot
+  verify who spoke. Stop the session before leaving the phone unattended.
+- The agent cannot change its own Accessibility settings through screen actions.
+  SpaceJump uses Android's dedicated switch-off API when it detects an excluded app
+  or you turn off access before paying. Only you can turn access back on.
+- Detection can be late or incomplete. Handle payments yourself and never dictate PINs.
+- A session ends after 5 idle minutes. A task has a limit of 30 moves and 20 rounds.
+- Say "stop" or use **Stop** on the pill to stop a task. Use **Stop** in the notification
+  or on the home screen to end the session and release microphone capture.
 
 ## Things that are out of scope
 
 - Apps that deliberately block screen reading, such as many banking apps. SpaceJump can't see
   or act inside them.
 - Mistakes the AI model makes in deciding what to tap. Please report those as normal bugs, with
-  the session log.
+  a redacted excerpt from the session log.

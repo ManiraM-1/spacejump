@@ -46,7 +46,7 @@ body:
     id: log
     attributes:
       label: Session log
-      description: Open SpaceJump, scroll to the Session log, long-press to select and copy it, and paste it here. Remove anything private first.
+      description: Open Settings → Help → Session log. For speech issues, include the Native AEC or Standard microphone line and say whether you used speakers or headphones. Remove private details before sharing.
       render: text
   - type: textarea
     id: extra

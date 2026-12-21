@@ -48,8 +48,8 @@ phone. No computer and no cable needed.
 
 Open that link **on your phone**, scroll to **Assets**, and tap the file named
 `SpaceJump-<number>.apk`. This page always has the latest published build.
-See [what changed in build 23](https://github.com/ManiraM-1/spacejump/releases/tag/build-23)
-for Telugu voice commands and payment app safety.
+Check the [changelog](CHANGELOG.md) for what changed. Items under **Unreleased**
+are on the main branch and may be newer than the APK on the Releases page.
 
 **You need:**
 
@@ -226,7 +226,16 @@ after changing this setting.
 
 **It talks back.** It says its answers out loud, its plan for longer tasks, and short notes
 like "Opening YouTube". Taps and scrolls stay silent. You can talk over SpaceJump to correct it.
-It checks what it hears against its own voice to avoid answering itself.
+It checks what it hears against its own replies, including words that arrive a little late.
+
+**While a video plays**, try saying "scroll down". SpaceJump keeps listening so you can
+still give commands. On compatible phones running Android 13 or newer, it uses Android's
+echo canceler to reduce sound picked up from the speaker. If the phone or recognizer
+can't use that audio, SpaceJump falls back to the usual microphone input.
+
+**While you speak**, SpaceJump asks Android to keep the screen on. A few seconds after
+you finish, your normal screen timeout takes over. You don't need to change your display
+settings.
 
 **Plain requests skip the AI.** "Open YouTube", or "open YouTube and search for lo-fi music",
 open straight away. Search works this way in YouTube, Play Store, Maps, Chrome and Spotify.
@@ -277,7 +286,9 @@ what was heard, what the AI replied, and any error.
 | It doesn't hear me | Check the microphone permission. Some phones also need the **Google** app installed and up to date, because it provides speech recognition. |
 | It beeps each time it starts listening | That's Android's speech recognizer. Some phones let you turn the sound off in the Google app's voice settings. |
 | It doesn't hear me without internet | Offline listening needs a supported phone and a downloaded speech pack. Open **Settings**, search for **offline speech recognition** (on some phones it is under **Google → Voice**), and download your language. |
-| It stops listening after a while | Turn off battery optimisation: **Settings → Apps → SpaceJump → Battery → Unrestricted**. |
+| It stops listening after a while | A session ends after 5 idle minutes. Tap **Talk** to start another. If it stops earlier, check your phone's battery settings. |
+| It answers a video or its own voice | Lower the speaker volume or try headphones. In **Settings → Help → Session log**, look for “Native AEC enabled” followed by “recognizer reading processed audio”, or “Standard microphone” and the fallback reason. Echo reduction varies by phone. |
+| The screen still goes dark while I talk | Check that the pill is visible and shows your words. If it happens again, note the phone model, Android version and display timeout. |
 | Google Pay says "Payments blocked for safety" | Close the payment app. Check that SpaceJump is off in Android Accessibility settings before reopening it. If the warning stays, follow [Google Pay’s recovery steps](https://support.google.com/pay/india/answer/17165523). |
 | SpaceJump turned off when I opened another app | Some multipurpose apps register for UPI. Close the app and turn SpaceJump back on manually in Android Accessibility settings. |
 | "App not installed" when updating | The new APK was signed with a different key. Uninstall SpaceJump, then install the new APK. |
@@ -339,7 +350,7 @@ Each task is limited to 30 moves and 20 rounds, so it can't run away.
   prompts in English or Telugu.
   Never dictate payment details or PINs. Handle payments yourself.
 - **Other sensitive actions** such as sending or deleting still have a countdown with a Cancel button.
-- **It stops listening by itself** after 5 minutes without speech.
+- **It stops listening by itself** after 5 idle minutes. Speech and time spent on a task count as activity.
 - **To stop listening**, tap **Stop** in the notification or on SpaceJump's home screen.
   Saying "stop" or tapping **Stop** on the pill stops the current task and keeps listening.
 - **What leaves your phone.** During a session, SpaceJump can send your words, the phone's

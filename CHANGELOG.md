@@ -5,6 +5,13 @@ Code pushes build and test an APK. Releases are published by hand from `main` on
 
 ## Unreleased
 
+- A reel or the end of SpaceJump's own reply could sound like a new command. On compatible
+  Android 13+ phones, SpaceJump now uses native echo cancellation and checks for late
+  copies of its replies. You can still talk over playback. If the recognizer can't use
+  processed audio, listening continues with the standard microphone.
+- The screen could go dark while you were speaking. SpaceJump now keeps it awake during
+  detected speech and releases it shortly afterward. The idle timer also counts speech
+  on phones that only return the finished sentence.
 - Renamed **Payment apps** to **Excluded apps** in Settings. You can choose any app
   that should turn off SpaceJump access when opened. Your saved choices stay the same.
 

@@ -11,5 +11,6 @@
 
 - [ ] `./gradlew testDebugUnitTest assembleDebug` passes
 - [ ] Tested on a real phone
-- [ ] Risky steps (send, post, pay, delete) still get the 3-second countdown
+- [ ] Sending, posting and deleting still have a cancellable countdown
+- [ ] Payment controls and excluded apps still have their safeguards
 - [ ] No API keys, signing keys or personal data in the change

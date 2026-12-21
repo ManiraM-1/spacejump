@@ -34,11 +34,27 @@ Run the unit tests with:
 | `agent/` | The pilot loop, the sensitive-step guard, quick commands |
 | `model/` | Moves, the JSON stream parser, the prompt, the OpenRouter planner |
 | `phone/` | Reading the screen and acting on it through Accessibility |
-| `speech/` | Continuous speech recognition |
+| `speech/` | Speech recognition, native echo cancellation and microphone fallback |
 | `service/` | The Accessibility service that runs a session |
 | `ui/` | The main screen and the status pill |
 
 All of it is under `app/src/main/java/com/spacejump/app/`.
+
+## Testing voice changes
+
+Run `NativeEchoTest` and `SessionActivityTest` with the rest of the unit suite. They cover
+audio consumption, delayed replies and idle timing. Check actual speaker pickup on a phone.
+
+1. With a short display timeout, speak longer than the timeout. Check that the screen stays
+   on, then goes back to normal after you stop speaking.
+2. Play a spoken video through the speaker. Listen for unwanted replies, then say "scroll
+   down" and interrupt a spoken answer. Try English and Telugu. Avoid sensitive content.
+3. Check **Settings → Help → Session log**. `NativeEchoInput` attaches Android's echo
+   canceler to one recorder per session. `PipeProgress` checks that the recognizer reads
+   the supplied audio. A successful read doesn't measure how much echo was removed.
+   On unsupported devices, check that the standard microphone still accepts commands.
+4. End the session or open an excluded app. Check that the microphone indicator clears
+   and the screen can time out. Re-enable Accessibility manually after leaving the app.
 
 ## Pull requests
 
@@ -51,8 +67,8 @@ All of it is under `app/src/main/java/com/spacejump/app/`.
 
 ## Ground rules
 
-- **Safety first.** Changes that make SpaceJump act without the 3-second countdown on sending,
-  paying, posting or deleting won't be merged.
+- **Safety first.** Keep the cancellable countdown for sending, posting and deleting.
+  Preserve the payment safeguards and automatic switch-off for excluded apps.
 - **Privacy.** Don't add analytics, tracking or any network calls other than to the model
   provider the user chose.
 - **No secrets in code.** API keys and signing keys never go into the repository.
