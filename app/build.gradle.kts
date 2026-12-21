@@ -57,6 +57,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Store the speech engine's native library compressed: a smaller download (it is unpacked
+    // once on install).
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildFeatures {
         buildConfig = true
     }

@@ -31,6 +31,20 @@ class Moonshine(
 
     private val merged = first.inputNames.contains("use_cache_branch")
 
+    /** Called with notes on the first decoding step, for checking a new export. */
+    var debug: ((String) -> Unit)? = null
+
+    /** The model's inputs and outputs, for checking a new export. */
+    fun describe(): String = buildString {
+        for ((name, s) in listOfNotNull("encoder" to encoderSession, "decoder" to first, later?.let { "decoder_with_past" to it })) {
+            append(name).append(" in: ")
+            append(s.inputInfo.entries.joinToString { "${it.key}${(it.value.info as? TensorInfo)?.shape?.contentToString()}" })
+            append("\n  out: ")
+            append(s.outputInfo.entries.joinToString { "${it.key}${(it.value.info as? TensorInfo)?.shape?.contentToString()}" })
+            append('\n')
+        }
+    }
+
     override fun transcribe(audio: FloatArray): String {
         if (audio.size < 1600) return ""
         val padded = audio.copyOf(((audio.size + 79) / 80) * 80)
@@ -78,6 +92,10 @@ class Moonshine(
                         bestScore = s
                         best = v
                     }
+                }
+                if (step < 2) debug?.let { note ->
+                    val top = (0 until vocab).sortedByDescending { all.get(base + it) }.take(5)
+                    note("step $step: outputs ${result.map { it.key }.take(4)}, logits ${shape.contentToString()}, hidden ${hidden.info.shape.contentToString()}, top ${top.map { "$it=${"%.2f".format(all.get(base + it))}" }}")
                 }
                 val next = HashMap<String, OnnxTensor>()
                 val inputsForLater = (if (merged) first else later ?: first).inputNames.filter { it.startsWith("past") }

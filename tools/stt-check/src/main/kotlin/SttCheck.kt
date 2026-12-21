@@ -21,7 +21,12 @@ fun main(args: Array<String>) {
         val before = rssMb()
         val started = System.nanoTime()
         try {
-            open[entry] = ModelCatalog.open(entry, dir, 4)
+            val r = ModelCatalog.open(entry, dir, 4)
+            if (r is com.spacejump.app.stt.core.Moonshine) {
+                print(r.describe())
+                r.debug = { println("    [${entry.id}] $it") }
+            }
+            open[entry] = r
             println("Opened ${entry.label} in ${(System.nanoTime() - started) / 1_000_000} ms, memory +${rssMb() - before} MB")
         } catch (e: Throwable) {
             println("FAILED to open ${entry.label}: $e")
@@ -35,6 +40,7 @@ fun main(args: Array<String>) {
         for ((entry, r) in open) {
             try {
                 r.transcribe(audio) // warm up
+                (r as? com.spacejump.app.stt.core.Moonshine)?.debug = null
                 val started = System.nanoTime()
                 val text = r.transcribe(audio)
                 val ms = (System.nanoTime() - started) / 1_000_000

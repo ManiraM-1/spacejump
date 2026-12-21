@@ -17,6 +17,9 @@ internal object Ort {
         val options = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(threads)
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            // Keeps memory close to the model's own size instead of a large reserved pool.
+            setCPUArenaAllocator(false)
+            setMemoryPatternOptimization(false)
         }
         return env.createSession(file.absolutePath, options)
     }
