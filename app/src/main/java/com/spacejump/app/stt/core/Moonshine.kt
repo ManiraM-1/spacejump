@@ -102,7 +102,8 @@ class Moonshine(
                 for (past in inputsForLater) {
                     val present = presentName(past, result)
                     val value = present?.let { result.get(it).orElse(null) as? OnnxTensor }
-                    val keepOld = value == null || value.info.shape.getOrNull(2) == 0L
+                    // Some exports return an empty tensor for a cache that didn't change (the encoder's).
+                    val keepOld = value == null || value.info.shape.any { it == 0L }
                     next[past] = if (keepOld) cache[past] ?: value ?: continue else value!!
                 }
                 cache = next
