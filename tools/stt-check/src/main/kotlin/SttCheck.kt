@@ -11,6 +11,10 @@ import java.nio.ByteOrder
  * 16-bit WAV in the wav dir is transcribed by every model present, with timings and memory.
  */
 fun main(args: Array<String>) {
+    if (args[0] == "bench") {
+        bench(File(args[1]), File(args[2]))
+        return
+    }
     val models = File(args[0])
     val wavs = File(args[1]).listFiles { f -> f.name.endsWith(".wav") }!!.sortedBy { it.name }
     println("Memory before loading: ${rssMb()} MB")

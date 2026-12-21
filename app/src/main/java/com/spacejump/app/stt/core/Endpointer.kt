@@ -14,7 +14,7 @@ class Endpointer(
     private val endSilenceMs: Int = 700,
     private val maxSentenceMs: Int = 10_000,
     private val minSpeechMs: Int = 200,
-) {
+) : SentenceFinder {
     sealed interface Event {
         data object VoiceStarted : Event
         /** A finished sentence; [audio] is mono float samples in -1..1. */
@@ -60,10 +60,10 @@ class Endpointer(
     private val preRoll = ArrayDeque<FloatArray>()
     private val sentence = ArrayList<FloatArray>()
 
-    val speaking: Boolean get() = inSpeech
+    override val speaking: Boolean get() = inSpeech
 
     @Synchronized
-    fun reset() {
+    override fun reset() {
         inSpeech = false
         loudRun = 0
         quietRun = 0
@@ -82,7 +82,7 @@ class Endpointer(
 
     /** Feeds one 20 ms frame; returns what happened, if anything. */
     @Synchronized
-    fun feed(frame: FloatArray): Event? {
+    override fun feed(frame: FloatArray): Event? {
         val db = levelDb(frame)
         seen++
         followNoise(db)
@@ -132,7 +132,7 @@ class Endpointer(
 
     /** Ends a sentence now (the user tapped stop), if one is going. */
     @Synchronized
-    fun flush(): Event? {
+    override fun flush(): Event? {
         if (!inSpeech) return null
         val enough = speechFrames * FRAME_MS >= minSpeechMs
         val audio = join(sentence)

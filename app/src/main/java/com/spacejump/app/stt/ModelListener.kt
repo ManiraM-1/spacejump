@@ -44,7 +44,7 @@ class ModelListener(
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "SpaceJump-stt") }
-    private val endpointer = Endpointer(endSilenceMs = 600)
+    private val endpointer = SttEngine.sentenceFinder(context)
     private var mic: MicFrames? = null
     @Volatile private var running = false
     @Volatile private var ready = false
@@ -97,7 +97,8 @@ class ModelListener(
         try {
             frames.start()
             mic = frames
-            onNote("Listening with on-device models (${frames.description})")
+            val finder = if (endpointer is com.spacejump.app.stt.core.VadEndpointer) "voice detector" else "loudness"
+            onNote("Listening with on-device models (${frames.description}, sentences found by $finder)")
         } catch (e: Exception) {
             running = false
             main.post { onGiveUp("The microphone couldn't open for the models (${e.message})") }

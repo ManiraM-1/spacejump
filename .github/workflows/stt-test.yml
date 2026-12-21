@@ -75,3 +75,13 @@ jobs:
 
       - name: Check the models on the sentences
         run: gradle -p tools/stt-check test run --args="$PWD/models $PWD/samples" --stacktrace
+
+      - name: Fetch real speech (Indian English, Telugu) from public datasets
+        continue-on-error: true
+        run: |
+          pip install --quiet "datasets>=3" soundfile numpy
+          python3 tools/stt-check/prepare_bench.py bench 40
+
+      - name: Score sentence finding and models on real speech
+        continue-on-error: true
+        run: gradle -p tools/stt-check run --args="bench $PWD/models $PWD/bench" --stacktrace

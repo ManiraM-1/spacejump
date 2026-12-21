@@ -1,0 +1,112 @@
+import com.spacejump.app.stt.core.Endpointer
+import com.spacejump.app.stt.core.LanguagePick
+import com.spacejump.app.stt.core.ModelCatalog
+import com.spacejump.app.stt.core.Recognizer
+import com.spacejump.app.stt.core.Score
+import com.spacejump.app.stt.core.SentenceFinder
+import com.spacejump.app.stt.core.SileroVad
+import com.spacejump.app.stt.core.VadEndpointer
+import java.io.File
+
+/**
+ * Usage: stt-check bench <models dir> <bench dir>
+ * The bench dir holds one folder per set (en_*, te_*), each with NNN.wav (16 kHz mono, words
+ * between 0.5 s of quiet before and 1 s after) and NNN.txt (what was said). Scores how each
+ * sentence finder finds the sentence and how each model writes it down.
+ */
+fun bench(models: File, benchDir: File) {
+    val vadFile = File(models, "silero-vad/silero_vad.onnx")
+    val open = LinkedHashMap<ModelCatalog.Entry, Recognizer>()
+    for (entry in ModelCatalog.all) {
+        val dir = File(models, entry.id)
+        if (dir.exists()) open[entry] = ModelCatalog.open(entry, dir, 4)
+    }
+    val finders = linkedMapOf<String, () -> SentenceFinder>("loudness" to { Endpointer(endSilenceMs = 600) })
+    if (vadFile.exists()) finders["silero-vad"] = { VadEndpointer(SileroVad(vadFile), endSilenceMs = 600) }
+
+    val sets = benchDir.listFiles { f -> f.isDirectory }!!.sortedBy { it.name }
+    for (set in sets) {
+        val clips = set.listFiles { f -> f.name.endsWith(".wav") }!!.sortedBy { it.name }
+        if (clips.isEmpty()) continue
+        val telugu = set.name.startsWith("te")
+        println("\n### ${set.name}: ${clips.size} clips")
+        // Sentence finders.
+        val segmentsBy = HashMap<String, List<FloatArray>>()
+        for ((name, make) in finders) {
+            var found = 0
+            var split = 0
+            var missed = 0
+            val delays = ArrayList<Long>()
+            for (clip in clips) {
+                val audio = readWav(clip)
+                val finder = make()
+                val pieces = ArrayList<FloatArray>()
+                val wordsEndMs = (audio.size / 16 - 1000).toLong()
+                var firstEndMs = -1L
+                val frames = audio.size / Endpointer.FRAME
+                for (i in 0 until frames) {
+                    val e = finder.feed(audio.copyOfRange(i * Endpointer.FRAME, (i + 1) * Endpointer.FRAME))
+                    if (e is Endpointer.Event.Sentence) {
+                        pieces.add(e.audio)
+                        firstEndMs = (i + 1) * 20L
+                    }
+                }
+                // Two more seconds of quiet: a finder that never ends counts as missed.
+                if (finder.speaking) {
+                    for (i in 0 until 100) {
+                        val e = finder.feed(FloatArray(Endpointer.FRAME))
+                        if (e is Endpointer.Event.Sentence) {
+                            pieces.add(e.audio)
+                            firstEndMs = wordsEndMs + 1000 + (i + 1) * 20L
+                        }
+                    }
+                }
+                when {
+                    pieces.isEmpty() -> missed++
+                    pieces.size > 1 -> split++
+                    else -> found++
+                }
+                if (pieces.isNotEmpty()) delays.add(firstEndMs - wordsEndMs)
+                segmentsBy[name + "/" + clip.name] = pieces
+            }
+            println("finder $name: one sentence $found, split $split, missed $missed; ended ${avg(delays)} ms after the words on average")
+        }
+        val finder = if ("silero-vad" in finders) "silero-vad" else "loudness"
+        // Models, on what the finder handed over (as the app does).
+        val heardBy = HashMap<String, MutableList<String>>()
+        for ((entry, r) in open) {
+            if (telugu && entry.language == "en" && entry != ModelCatalog.ENGLISH_TINY) continue
+            val exact = ArrayList<Double>()
+            val sound = ArrayList<Double>()
+            val ms = ArrayList<Long>()
+            val heard = ArrayList<String>()
+            for ((i, clip) in clips.withIndex()) {
+                val want = File(clip.path.removeSuffix(".wav") + ".txt").readText().trim()
+                val pieces = segmentsBy["$finder/${clip.name}"].orEmpty()
+                val started = System.nanoTime()
+                val text = pieces.joinToString(" ") { r.transcribe(it) }.trim()
+                ms.add((System.nanoTime() - started) / 1_000_000)
+                heard.add(text)
+                val s = Score.wer(want, text)
+                exact.add(s.exact)
+                sound.add(s.bySound)
+                if (i < 3) println("  ${entry.id} ${clip.name}: want \"$want\" | heard \"$text\"")
+            }
+            heardBy[entry.id] = heard
+            println("model ${entry.id}: word errors ${pct(exact)} (by sound ${pct(sound)}), ${avg(ms)} ms per sentence")
+        }
+        // Auto: which model's text it would use.
+        val en = heardBy[ModelCatalog.ENGLISH_TINY.id]
+        val te = heardBy[ModelCatalog.TELUGU.id]
+        if (en != null && te != null) {
+            val right = en.indices.count { i ->
+                val pick = LanguagePick.pick(en[i], te[i])
+                (pick == LanguagePick.Pick.TELUGU) == telugu
+            }
+            println("auto picked the right model for $right of ${en.size}")
+        }
+    }
+}
+
+private fun avg(values: List<Long>): Long = if (values.isEmpty()) 0 else values.sum() / values.size
+private fun pct(values: List<Double>): String = if (values.isEmpty()) "-" else "%.1f%%".format(values.average() * 100)

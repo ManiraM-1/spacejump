@@ -29,13 +29,20 @@ class ModelStore(context: Context) {
 
     fun delete(entry: ModelCatalog.Entry) {
         dir(entry).deleteRecursively()
+        // The voice detector goes when the last speech model does.
+        if (entry != ModelCatalog.VAD && ModelCatalog.all.none { isReady(it) }) dir(ModelCatalog.VAD).deleteRecursively()
     }
+
+    /** The voice detector, when it's on the phone. */
+    fun vadFile(): File? = File(dir(ModelCatalog.VAD), "silero_vad.onnx").takeIf { isReady(ModelCatalog.VAD) }
 
     /**
      * Downloads every file of [entry]; call it off the main thread. [progress] gets bytes done
      * and bytes expected. A half-finished download is thrown away and started again next time.
      */
     fun download(entry: ModelCatalog.Entry, cancelled: () -> Boolean, progress: (Long, Long) -> Unit) {
+        // Every speech model needs the small voice detector too.
+        if (entry != ModelCatalog.VAD && !isReady(ModelCatalog.VAD)) download(ModelCatalog.VAD, cancelled) { _, _ -> }
         val d = dir(entry)
         d.deleteRecursively()
         check(d.mkdirs()) { "Can't make a folder for the model" }

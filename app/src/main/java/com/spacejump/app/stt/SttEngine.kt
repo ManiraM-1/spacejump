@@ -55,6 +55,22 @@ object SttEngine {
         loadMs.clear()
     }
 
+    /**
+     * Finds sentences with the voice detector when it's downloaded, otherwise by loudness. Each
+     * call gives a new finder with its own detector state.
+     */
+    @Synchronized
+    fun sentenceFinder(context: Context, endSilenceMs: Int = 600): com.spacejump.app.stt.core.SentenceFinder {
+        val file = ModelStore(context).vadFile()
+        if (file != null) {
+            try {
+                return com.spacejump.app.stt.core.VadEndpointer(com.spacejump.app.stt.core.SileroVad(file), endSilenceMs)
+            } catch (_: Throwable) {
+            }
+        }
+        return com.spacejump.app.stt.core.Endpointer(endSilenceMs = endSilenceMs)
+    }
+
     /** Native memory in use now (the models live there), in MB. */
     fun nativeMb(): Long = Debug.getNativeHeapAllocatedSize() / (1024 * 1024)
 

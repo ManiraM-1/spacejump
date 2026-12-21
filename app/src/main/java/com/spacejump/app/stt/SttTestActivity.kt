@@ -49,7 +49,7 @@ class SttTestActivity : AppCompatActivity() {
     @Volatile private var cancelDownloads = false
 
     private var mic: MicFrames? = null
-    private var endpointer: Endpointer? = null
+    private var endpointer: com.spacejump.app.stt.core.SentenceFinder? = null
     private var lastAudio: FloatArray? = null
     private var busy = false
 
@@ -287,7 +287,7 @@ class SttTestActivity : AppCompatActivity() {
     }
 
     private fun record() {
-        val ep = Endpointer(endSilenceMs = 600)
+        val ep = SttEngine.sentenceFinder(this)
         endpointer = ep
         val frames = MicFrames(
             onFrame = { frame ->

@@ -9,6 +9,9 @@ import com.spacejump.app.stt.core.LanguagePick
 import com.spacejump.app.stt.core.MelFeatures
 import com.spacejump.app.stt.core.ModelCatalog
 import com.spacejump.app.stt.core.TokenText
+import com.spacejump.app.stt.core.Score
+import com.spacejump.app.stt.core.VadEndpointer
+import com.spacejump.app.stt.core.VoiceDetector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -186,6 +189,56 @@ class SttCoreTest {
         frames(tone(500, 0.001f), tone(800, 0.3f)).forEach { ep.feed(it) }
         assertTrue(ep.flush() is Endpointer.Event.Sentence)
         assertNull(ep.flush())
+    }
+
+    /** A stand-in voice detector: "speech" wherever the audio is loud, like a perfect Silero. */
+    private class LoudIsVoice : VoiceDetector {
+        override val window = 512
+        override fun probability(samples: FloatArray) = if (samples.maxOf { kotlin.math.abs(it) } > 0.1f) 0.9f else 0.05f
+        override fun reset() = Unit
+    }
+
+    @Test
+    fun voiceDetectorFinderEndsAfterTheQuietAndKeepsTheStart() {
+        val ep = VadEndpointer(LoudIsVoice(), endSilenceMs = 600)
+        val events = frames(tone(500, 0.001f), tone(1500, 0.3f), tone(300, 0.001f), tone(500, 0.3f), tone(1500, 0.001f))
+            .mapNotNull { ep.feed(it) }
+        assertEquals(Endpointer.Event.VoiceStarted, events[0])
+        assertEquals(2, events.size)
+        val seconds = (events[1] as Endpointer.Event.Sentence).audio.size / 16_000.0
+        // 2.3 s of words and the pause inside them, plus up to 0.3 s before and 0.2 s after.
+        assertTrue("got $seconds s", seconds in 2.3..2.9)
+    }
+
+    @Test
+    fun voiceDetectorFinderIgnoresNoiseItSaysIsNotVoice() {
+        val quiet = object : VoiceDetector {
+            override val window = 512
+            override fun probability(samples: FloatArray) = 0.1f
+            override fun reset() = Unit
+        }
+        val ep = VadEndpointer(quiet)
+        assertTrue(frames(noise(4000, 0.3f)).mapNotNull { ep.feed(it) }.isEmpty())
+    }
+
+    @Test
+    fun voiceDetectorFinderCutsVeryLongSpeechAndDropsBlips() {
+        val long = VadEndpointer(LoudIsVoice(), maxSentenceMs = 3000)
+        assertTrue(frames(tone(5000, 0.3f)).mapNotNull { long.feed(it) }.any { it is Endpointer.Event.Sentence })
+        val blip = VadEndpointer(LoudIsVoice())
+        assertEquals(listOf(Endpointer.Event.VoiceStarted, Endpointer.Event.Dropped),
+            frames(tone(300, 0.001f), tone(64, 0.3f), tone(1500, 0.001f)).mapNotNull { blip.feed(it) })
+    }
+
+    @Test
+    fun wordErrorsCountByWordAndBySound() {
+        assertEquals(0.0, Score.wer("Open YouTube.", "open youtube").exact, 1e-9)
+        assertEquals(0.5, Score.wer("open youtube", "open you").exact, 1e-9)
+        // The Telugu model writes English words in Telugu letters: wrong by word, right by sound.
+        val mixed = Score.wer("youtube open", "యూట్యూబ్ ఓపెన్")
+        assertEquals(1.0, mixed.exact, 1e-9)
+        assertEquals(0.0, mixed.bySound, 1e-9)
+        assertEquals(1.0, Score.wer("go back", "").exact, 1e-9)
     }
 
     @Test

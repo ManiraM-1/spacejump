@@ -8,7 +8,7 @@ import java.io.File
  */
 object ModelCatalog {
 
-    enum class Kind { MOONSHINE, CONFORMER_CTC }
+    enum class Kind { MOONSHINE, CONFORMER_CTC, VAD }
 
     class Entry(
         val id: String,
@@ -115,13 +115,28 @@ object ModelCatalog {
         ),
     )
 
+    /** The voice detector that finds where sentences start and end; downloaded with any model. */
+    val VAD = Entry(
+        id = "silero-vad",
+        label = "Silero VAD (voice detector)",
+        language = "",
+        kind = Kind.VAD,
+        licence = "MIT",
+        base = "https://raw.githubusercontent.com/snakers4/silero-vad/446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4/src/silero_vad/data/",
+        files = listOf("silero_vad.onnx" to 2),
+        note = "finds where you start and stop talking",
+        sha256 = mapOf("silero_vad.onnx" to "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"),
+    )
+
     val english = listOf(ENGLISH_TINY, ENGLISH_BASE, ENGLISH_SMALL)
+    /** The speech models the user picks from. */
     val all = english + TELUGU
 
     fun byId(id: String): Entry? = all.firstOrNull { it.id == id }
 
     /** Opens the model in [dir], which holds the entry's files. */
     fun open(entry: Entry, dir: File, threads: Int): Recognizer = when (entry.kind) {
+        Kind.VAD -> error("The voice detector isn't a speech model")
         Kind.CONFORMER_CTC -> ConformerCtc(dir, threads)
         Kind.MOONSHINE -> {
             val names = entry.files.map { it.first.substringAfterLast('/') }
