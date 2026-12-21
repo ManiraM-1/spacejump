@@ -97,7 +97,12 @@ class StatusOverlay(
         updateHeard("")
     }
 
+    fun keepScreenOn(enabled: Boolean) {
+        root?.keepScreenOn = enabled
+    }
+
     fun hide() {
+        keepScreenOn(false)
         root?.let { wm.removeView(it) }
         root = null
     }

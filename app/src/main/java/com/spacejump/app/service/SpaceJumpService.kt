@@ -64,7 +64,6 @@ class SpaceJumpService : AccessibilityService() {
     private var speaker: Speaker? = null
     private var knownApps: List<AppMatch.App> = emptyList()
     private var overlay: StatusOverlay? = null
-    private var lastHeardAt = 0L
 
     private val stopReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -186,17 +185,24 @@ class SpaceJumpService : AccessibilityService() {
         )
         pilot = agent
 
+        val activity = SessionActivity(SystemClock.elapsedRealtime())
+        fun heardSpeech() {
+            activity.speech(SystemClock.elapsedRealtime())
+            statusOverlay.keepScreenOn(true)
+        }
+
         val listener = SpeechListener(
             context = this,
             language = settings.language,
             onPartial = { text ->
-                lastHeardAt = SystemClock.elapsedRealtime()
+                heardSpeech()
                 SessionBus.heard.value = text
                 statusOverlay.updateHeard(text)
                 agent.onHeard(text, final = false)
             },
             onFinal = { text, others ->
-                if (text.isNotEmpty()) {
+                if (text.isNotBlank()) {
+                    heardSpeech()
                     SessionBus.heard.value = text
                     statusOverlay.updateHeard(text)
                 }
@@ -215,8 +221,12 @@ class SpaceJumpService : AccessibilityService() {
             onVoice = {
                 // While a video or music plays, its own sound would pause the work: wait for words instead.
                 val audio = getSystemService(AudioManager::class.java)
-                if (audio?.isMusicActive != true) agent.onVoice()
+                if (audio?.isMusicActive != true) {
+                    heardSpeech()
+                    agent.onVoice()
+                }
             },
+            onSpeechEnd = { activity.speechEnded(SystemClock.elapsedRealtime()) },
         )
         speech = listener
         listener.start()
@@ -226,15 +236,14 @@ class SpaceJumpService : AccessibilityService() {
         }
 
         SessionBus.timeline.value = emptyList()
-        lastHeardAt = SystemClock.elapsedRealtime()
         sessionScope.launch { planner.warm() }
         sessionScope.launch {
             var warned = false
             while (true) {
                 delay(5_000)
-                // Time spent on a task doesn't count as quiet time.
-                if (agent.busy) lastHeardAt = SystemClock.elapsedRealtime()
-                val quiet = SystemClock.elapsedRealtime() - lastHeardAt
+                val now = SystemClock.elapsedRealtime()
+                statusOverlay.keepScreenOn(activity.keepScreenOn(now))
+                val quiet = activity.quietTime(now, agent.busy)
                 if (quiet > IDLE_STOP_MS) {
                     SessionBus.add("No speech for 5 minutes, so the session stopped")
                     stopSession()

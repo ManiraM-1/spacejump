@@ -28,6 +28,7 @@ class SpeechListener(
     private val onProblem: (String) -> Unit,
     /** The microphone heard a voice start, before any words are known. */
     private val onVoice: () -> Unit = {},
+    private val onSpeechEnd: () -> Unit = {},
     /** A recognizer error worth writing to the session log, to tell why something wasn't heard. */
     private val onNote: (String) -> Unit = {},
     /** Picks the best of the recognizer's guesses for a finished sentence. */
@@ -205,7 +206,7 @@ class SpeechListener(
 
         override fun onRmsChanged(rmsdB: Float) = Unit
         override fun onBufferReceived(buffer: ByteArray?) = Unit
-        override fun onEndOfSpeech() = Unit
+        override fun onEndOfSpeech() = onSpeechEnd()
 
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
@@ -235,11 +236,13 @@ class SpeechListener(
                 onFinal(text, guesses.map { it.trim() }.filter { it.isNotEmpty() && it != text }.take(3))
                 followLanguage(text)
             }
+            onSpeechEnd()
             heardInSentence = false
             restart(RESTART_MS, recreate = false)
         }
 
         override fun onError(error: Int) {
+            onSpeechEnd()
             handler.removeCallbacks(endSentence)
             lastPartial = ""
             if (heardInSentence && speaking == null) onFinal("", emptyList())
