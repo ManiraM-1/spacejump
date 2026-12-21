@@ -104,7 +104,7 @@ class Pilot(
         /** At most this many things learned in one task are offered to remember. */
         const val MAX_PROPOSALS = 2
 
-        private val rememberWords = setOf("remember", "gurtu", "gurthu", "gurtupetuko", "gurthupetuko", "note")
+        private val rememberWords = setOf("remember", "gurtu", "gurthu", "gurtupetuko", "gurthupetuko")
         private val forgetWords = setOf("forget", "marchipo", "marchipondi", "delete", "erase")
 
         private fun secs(ms: Long) = String.format(java.util.Locale.US, "%.1fs", ms / 1000.0)
@@ -801,8 +801,8 @@ class Pilot(
             m.problem = "it needs you: $text"
             m.pausedAt = now()
             // The PIN hand-back already says to tell SpaceJump what's next.
-            // No "carry on" in it: SpaceJump's own voice must not pick the task up again.
-            say(if (Words.of(text).contains("tell")) text else "$text Tell me once that part is finished.")
+            // No "carry on" or "done" in it: SpaceJump's own voice must not pick the task up again.
+            say(if (Words.of(text).contains("tell")) text else "$text Let me know when you're ready for me.")
             log("Your turn: $text")
             onStep("Your turn", text)
             show(AgentStatus(Phase.DONE, "Your turn", text, canResume = true, checklist = checklist(m)))
@@ -1299,7 +1299,9 @@ class Pilot(
         m.stepAt = 0
         log("Steps: " + move.list.mapIndexed { i, it -> "${i + 1}. $it" }.joinToString(" "))
         onStep("Steps", move.list.joinToString(", then "))
-        say("I'll do this in ${move.list.size} steps. First, ${Replies.clean(move.list.first())}.")
+        val first = Replies.clean(move.list.first()).trimEnd('.')
+        val lead = if (first.length > 1 && first[1].isLowerCase()) first.replaceFirstChar { it.lowercase() } else first
+        say("I'll do this in ${move.list.size} steps. First, $lead.")
     }
 
     private fun userSaid(m: Mission, words: Set<String>): Boolean {

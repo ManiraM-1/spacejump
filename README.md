@@ -205,7 +205,9 @@ after changing this setting.
 - "Open YouTube and search for lo-fi music"
 - "Open Settings and turn on dark mode"
 - "What's the battery percentage?" (it answers on the pill)
-- "Open WhatsApp and send hi to Ravi" (it counts down before sending; see below)
+- "Open WhatsApp and send hi to Ravi" (it asks before sending; see below)
+- "Book a cab to the station, then tell Ravi I'm on the way" (several steps; see below)
+- "Remember that Amma is Mom on WhatsApp"
 
 **Instant commands**, which act at once without asking the AI:
 
@@ -215,10 +217,11 @@ after changing this setting.
 | "home", "go home" | Goes to the home screen |
 | "back", "go back" | Presses Back |
 | "scroll down", "scroll up" | Scrolls the current screen. Try "kindiki" or "paiki" in Telugu. |
-| "close everything", "close all apps" | After the countdown, taps **Clear all** or swipes away the cards one at a time, then goes home |
+| "close everything", "close all apps" | After your yes, taps **Clear all** or swipes away the cards one at a time, then goes home |
 | "close it", "close this app" | Closes the app in front from the recent apps screen, then goes home |
 | "wait", "hold on" | Pauses the current task and keeps listening |
-| "go on", "carry on" | Carries on after "wait" |
+| "go on", "carry on", "done" | Carries on after "wait", or after a part of the task it handed to you |
+| "yes", "no" (also "avunu", "vaddu") | Answers SpaceJump when it asks before sending, calling or deleting |
 | "no", "not that" | Stops what it's doing; your next sentence says what to do instead |
 | "be quiet", "stop talking" | Stops speaking out loud (it still shows everything on the pill) |
 | "talk to me", "speak" | Speaks out loud again |
@@ -234,8 +237,29 @@ echo canceler to reduce sound picked up from the speaker. If the phone or recogn
 can't use that audio, SpaceJump falls back to the usual microphone input.
 
 **While you speak**, SpaceJump asks Android to keep the screen on. A few seconds after
-you finish, your normal screen timeout takes over. You don't need to change your display
-settings.
+you finish, your normal screen timeout takes over. While it works on a task, it also keeps
+the screen on, for at most 3 minutes after you last spoke or typed, so the phone doesn't
+lock under it. You don't need to change your display settings.
+
+**It asks before it sends.** Before a message, post, call or delete goes out, a card shows
+what it will send and to whom, with **No** and **Send** buttons. Nothing happens until you
+say "yes" or tap the button. No answer in 30 seconds means no. You can switch back to a
+3-second countdown in **Settings > Before sending or calling**.
+
+**Long goals, step by step.** Ask for something with several parts, like "book a cab to the
+station, then tell Ravi I'm on the way". The pill shows "Step 1 of 2" and a progress bar,
+and SpaceJump keeps going after you leave its screen. When a part needs you (choosing a
+ride, signing in, anything that pays), it stops and shows **Your turn**. Do that part, then
+say "carry on" or tap **Carry on**. When a goal with steps ends, a notification says how far
+it got.
+
+**It remembers what you tell it.** Say "remember that Amma is Mom on WhatsApp", and next time
+"message Amma" opens the right chat. When it learns something useful during a task, it asks
+"Remember this?" first. Everything is listed in **Settings > What I remember**, where you can
+remove one line or clear it all. Say "forget Amma" to remove it by voice.
+
+**Type instead of talking.** Type a command in the box under **Talk**, or tap the keyboard
+button on the pill to type over any app. It works the same as saying it.
 
 **Plain requests skip the AI.** "Open YouTube", or "open YouTube and search for lo-fi music",
 open straight away. Search works this way in YouTube, Play Store, Maps, Chrome and Spotify.
@@ -349,7 +373,12 @@ Each task is limited to 30 moves and 20 rounds, so it can't run away.
 - **Checkout in other apps.** SpaceJump stops when it recognizes payment buttons or UPI PIN
   prompts in English or Telugu.
   Never dictate payment details or PINs. Handle payments yourself.
-- **Other sensitive actions** such as sending or deleting still have a countdown with a Cancel button.
+- **Other sensitive actions** such as sending, calling, posting or deleting wait for your
+  yes on a card that shows what goes out and to whom. You can choose a 3-second countdown
+  with a Cancel button instead, in Settings.
+- **What SpaceJump remembers** stays on your phone, encrypted and left out of backups. Only
+  the lines that match a request are sent with it to your model. It never keeps message
+  text, numbers, codes or passwords.
 - **It stops listening by itself** after 5 idle minutes. Speech and time spent on a task count as activity.
 - **To stop listening**, tap **Stop** in the notification or on SpaceJump's home screen.
   Saying "stop" or tapping **Stop** on the pill stops the current task and keeps listening.
