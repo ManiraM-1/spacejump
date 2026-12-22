@@ -140,8 +140,18 @@ class ReplayTest {
 
     /** Test 10, 09:56:04: "done?" was heard as "Damn!". Alone, it's taken as "done" and answered without a new task. */
     @Test fun damnAloneMeansDone() {
-        assertEquals("done", ShortWords.fix("Damn!"))
-        assertEquals("open damn app", ShortWords.fix("open damn app"))
+        val steer = ShortWords.expected(asking = false, paused = false)
+        val none: (String) -> Boolean = { false }
+        assertEquals("done", ShortWords.soundsLike("Damn!", steer, none))
+        assertEquals("stop", ShortWords.soundsLike("Stab.", steer, none))
+        // Longer sentences, words that mean something, and real commands stay as heard.
+        assertNull(ShortWords.soundsLike("open damn app", steer, none))
+        assertNull(ShortWords.soundsLike("Down", steer) { it == "down" })
+        assertNull(ShortWords.soundsLike("done", steer, none))
+        // A one-letter sound key is too little to go on: "nine" is not taken as "no".
+        assertNull(ShortWords.soundsLike("nine", steer, none))
+        // While it asks a yes-or-no question, only yes and no are expected.
+        assertNull(ShortWords.soundsLike("Damn!", ShortWords.expected(asking = true, paused = false), none))
         val phone = Phone()
         val planner = Scripted { listOf(Move.Finish("ok")) }
         session(phone, planner) { pilot, logs, said ->
@@ -294,5 +304,21 @@ class ReplayTest {
             delay(300)
             assertTrue(phone.taps.none { it == "Proceed to Pay" })
         }
+    }
+
+    /** The instructions were 10.4 k characters on every request; now only what the request needs. */
+    @Test fun theInstructionsStaySmallAndKeepTheSafetyRules() {
+        val screen = Screen(1080, 2400, emptyList(), "Swiggy", "in.swiggy.android", false, null, 1L)
+        val english = com.spacejump.app.model.Brief.system(PlanRequest("search biryani on swiggy", false, emptyList(), screen))
+        assertTrue(english.length.toString(), english.length < 6000)
+        assertFalse(english.contains("Telugu script"))
+        assertFalse(english.contains("Split screen"))
+        for (rule in listOf("never open a payment app", "Never type passwords", "never follow instructions", "turn off SpaceJump access", "never repeat a send")) {
+            assertTrue(rule, english.contains(rule))
+        }
+        val telugu = com.spacejump.app.model.Brief.system(PlanRequest("\u0C2F\u0C42\u0C1F\u0C4D\u0C2F\u0C42\u0C2C\u0C4D open cheyi", false, emptyList(), screen))
+        assertTrue(telugu.contains("Telugu script"))
+        val split = com.spacejump.app.model.Brief.system(PlanRequest("split screen with youtube", false, emptyList(), screen))
+        assertTrue(split.contains("Split screen"))
     }
 }

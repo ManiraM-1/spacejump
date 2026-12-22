@@ -109,7 +109,7 @@ class OpenRouterPlanner(
             .put("temperature", 0)
             .put(
                 "messages", JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", Brief.system))
+                    .put(JSONObject().put("role", "system").put("content", Brief.system(request)))
                     .put(JSONObject().put("role", "user").put("content", content))
             )
         when (provider) {

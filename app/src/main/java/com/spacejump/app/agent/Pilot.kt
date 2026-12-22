@@ -241,8 +241,7 @@ class Pilot(
     // ---- speech in ----
 
     fun onHeard(text: String, final: Boolean, alsoHeard: List<String> = emptyList()) {
-        val heard = if (final) ShortWords.fix(text.trim()) else text.trim()
-        if (final && heard != text.trim()) log("Heard \u201C${text.trim()}\u201D, taken as \u201C$heard\u201D")
+        val heard = if (final) shortCommand(text.trim()) else text.trim()
         if (final) nextAlso = alsoHeard.filter { !Words.same(it, heard) }.take(3)
         if (final && !speaksTelugu && !toldNoTelugu && Telugu.has(heard)) {
             toldNoTelugu = true
@@ -289,6 +288,21 @@ class Pilot(
         }
         sentence(heard, said, bound, typed = false)
         tick()
+    }
+
+    /**
+     * A lone word the speech model got wrong: taken as the short command it sounds like, when
+     * the word means nothing here (not a command, not a yes or no, not an app on the phone).
+     */
+    private fun shortCommand(heard: String): String {
+        val expected = ShortWords.expected(asking = asking != null, paused = resumable() != null)
+        val apps = appList.orEmpty()
+        val meant = ShortWords.soundsLike(heard, expected) { word ->
+            QuickCommand.match(word) != null || Consent.parse(word) != null ||
+                (apps.isNotEmpty() && AppMatch.find(word, apps) is AppMatch.Result.Found)
+        } ?: return heard
+        log("Heard \u201C$heard\u201D as one unclear word, taken as \u201C$meant\u201D")
+        return meant
     }
 
     /** A command typed instead of spoken. It is always a whole sentence and needs no guessing. */
