@@ -12,7 +12,13 @@ object FastPath {
     }
 
     private val openers = listOf("open", "launch", "start")
-    private val fillers = setOf("please", "hey", "ok", "okay", "now", "just", "bro", "spacejump", "can", "could", "you", "the", "app")
+    private val fillers = setOf(
+        "please", "hey", "ok", "okay", "now", "just", "bro", "spacejump", "can", "could", "you", "the", "app",
+        "uh", "um", "umm", "uhm", "hmm", "ah", "so", "well", "yeah", "yes", "alright", "right", "would", "will",
+        "kindly", "go", "ahead", "and", "for", "me", "quickly", "fast", "real", "quick", "my",
+    )
+    /** Said before a command and meaning nothing for it: "uh okay can you please". */
+    private val leadFillers = fillers + setOf("i", "want", "to", "need", "like", "d", "let", "s", "lets")
     /** "Search for X in this app" names no app: the model works out what is meant. */
     private val notAnApp = setOf("this", "that", "here", "it", "my", "phone", "the", "screen", "page", "there", "chat")
 
@@ -80,9 +86,10 @@ object FastPath {
 
     private fun english(text: String): Ask? {
         val all = text.split(splitter).filter { it.isNotEmpty() }
-        val skip = all.indexOfFirst { val w = it.lowercase(); !(w in fillers || w == "i" || w == "want" || w == "to") }
+        val skip = all.indexOfFirst { it.lowercase() !in leadFillers }
         if (skip < 0) return null
-        val original = all.drop(skip)
+        // "... for me please", "... right now": trailing politeness changes nothing either.
+        val original = all.drop(skip).dropLastWhile { it.lowercase() in fillers }
         val words = original.map { if (Telugu.has(it)) asEnglish(Telugu.loose(it)) else it.lowercase() }
         fun said(from: Int, to: Int) = original.subList(from, to).joinToString(" ")
         /** The app's name as said, without filler words. */

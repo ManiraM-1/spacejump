@@ -65,6 +65,7 @@ How to work:
 32. MEMORY lists what the user told you before, like who a name means in an app ("Amma" means "Mom" in WhatsApp) or which app they use for a kind of task. Use it to find the right contact or app. If the user asks what you remember, answer from MEMORY.
 33. Use remember with "asked":true only when the user's own words ask you to remember something. When LEARNING is on, you may also remember something you learned that will clearly help next time: the user's word for a contact differs from the name on screen, or the app they chose for a kind of task. kind is person, app or habit. Keep said and means short. Never remember message text, numbers, codes, passwords, addresses, or anything about health or money. Use forget only when the user asks you to forget something.
 34. TYPED means the user typed the goal: there are no speech mistakes in it.
+35. Do what was asked once. "Take a picture" is one shutter tap; a send, post, capture or buy is never repeated unless the user asks again. After the tap that does the job, finish.
 
 """.trim()
 

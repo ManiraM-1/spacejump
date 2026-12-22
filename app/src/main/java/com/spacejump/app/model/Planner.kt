@@ -24,6 +24,9 @@ interface Planner {
 
     /** Opens the connection ahead of the first request, so that request doesn't wait for it. */
     suspend fun warm() {}
+
+    /** Where the last request's time went, for the session log: waiting for the service, then the model's answer. */
+    val lastTiming: String? get() = null
 }
 
 object Models {
@@ -64,6 +67,13 @@ class OpenRouterPlanner(
 
     private var sendsImages = true
 
+    /** Google's own key header, used when its Bearer form of the key is turned down. */
+    private var googleHeader = false
+
+    @Volatile
+    override var lastTiming: String? = null
+        private set
+
     private class Retryable(message: String) : Exception(message)
 
     private val http = OkHttpClient.Builder()
@@ -86,6 +96,7 @@ class OpenRouterPlanner(
     }
 
     private suspend fun attempt(request: PlanRequest, onMove: suspend (Move) -> Unit) {
+        lastTiming = null
         val content = JSONArray().put(JSONObject().put("type", "text").put("text", Brief.user(request)))
         request.screen.jpeg?.takeIf { sendsImages }?.let {
             val url = "data:image/jpeg;base64," + Base64.encodeToString(it, Base64.NO_WRAP)
@@ -111,17 +122,23 @@ class OpenRouterPlanner(
 
         val builder = Request.Builder()
             .url(urlOverride ?: provider.url)
-            .header("Authorization", "Bearer $apiKey")
             .header("Accept", "text/event-stream")
+        if (googleHeader) builder.header("x-goog-api-key", apiKey) else builder.header("Authorization", "Bearer $apiKey")
         if (provider == Provider.OPENROUTER) {
             builder.header("HTTP-Referer", "https://github.com/ManiraM-1/spacejump").header("X-Title", "SpaceJump")
         }
-        val call = http.newCall(builder.post(body.toString().toRequestBody("application/json".toMediaType())).build())
+        val payload = body.toString()
+        val sentAt = System.nanoTime()
+        var answeredAt = 0L
+        var firstAt = 0L
+        val withImage = content.length() > 1
+        val call = http.newCall(builder.post(payload.toRequestBody("application/json".toMediaType())).build())
         val cancelHook = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
         val stream = MoveStream()
         try {
             withContext(Dispatchers.IO) {
                 call.execute().use { response ->
+                    answeredAt = System.nanoTime()
                     if (!response.isSuccessful) {
                         val why = reason(response.body?.string())
                         val code = response.code
@@ -137,6 +154,12 @@ class OpenRouterPlanner(
                         if (sendsImages && (code == 400 || code == 404) && why.contains("image", ignoreCase = true)) {
                             sendsImages = false
                             throw Retryable("$name: doesn't accept screenshots, retrying with text only")
+                        }
+                        if (provider == Provider.GEMINI && !googleHeader && code in listOf(400, 401, 403) &&
+                            !why.contains("image", ignoreCase = true)
+                        ) {
+                            googleHeader = true
+                            throw Retryable("$name: trying Google's own key header")
                         }
                         if (code == 402) throw PlannerException(creditProblem(name, why))
                         if (code == 401 || code == 403) throw PlannerException(keyProblem(provider, name, code, why))
@@ -157,6 +180,7 @@ class OpenRouterPlanner(
                         event.optJSONObject("error")?.let { throw PlannerException("$name: ${it.optString("message")}") }
                         val delta = event.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
                         if (delta.isNull("content")) continue
+                        if (firstAt == 0L) firstAt = System.nanoTime()
                         val moves = stream.push(delta.optString("content"))
                         if (moves.isNotEmpty()) withContext(Dispatchers.Main) { moves.forEach { onMove(it) } }
                     }
@@ -172,6 +196,12 @@ class OpenRouterPlanner(
             throw Retryable("$name: ${e.message ?: "network error"}")
         } finally {
             cancelHook?.dispose()
+            if (answeredAt > 0) {
+                fun ms(from: Long, to: Long) = String.format(java.util.Locale.US, "%.1fs", (to - from) / 1e9)
+                lastTiming = "$name: service answered in ${ms(sentAt, answeredAt)}" +
+                    (if (firstAt > 0) ", first words ${ms(answeredAt, firstAt)} later" else "") +
+                    ", sent ${payload.length / 1000} k characters" + if (withImage) " with a screenshot" else ""
+            }
         }
     }
 
@@ -225,9 +255,13 @@ class BackedUpPlanner(
 
     override suspend fun warm() = main.warm()
 
+    private var served: Planner = main
+    override val lastTiming: String? get() = served.lastTiming
+
     override suspend fun plan(request: PlanRequest, onMove: suspend (Move) -> Unit) {
         var produced = false
         try {
+            served = main
             main.plan(request) { produced = true; onMove(it) }
         } catch (e: CancellationException) {
             throw e
@@ -236,6 +270,7 @@ class BackedUpPlanner(
             // The backup uses the same OpenRouter account, so it can't help when credits ran out.
             if (e.message?.contains("credits are too low") == true) throw e
             note("Main model ${main.name} failed (${e.message?.substringAfter(": ")?.take(80)}), asking the backup ${backup.name}")
+            served = backup
             backup.plan(request, onMove)
         }
     }

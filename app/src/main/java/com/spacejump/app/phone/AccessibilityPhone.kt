@@ -8,12 +8,15 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
+import android.text.InputType
 import android.os.SystemClock
 import android.view.Display
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.view.inputmethod.EditorInfo
 import com.spacejump.app.agent.AppMatch
 import com.spacejump.app.agent.Guard
 import com.spacejump.app.model.Dir
@@ -270,9 +273,59 @@ class AccessibilityPhone(
 
     // ---- text ----
 
-    private suspend fun type(text: String, submit: Boolean, screen: Screen) {
-        val field = awaitField(screen) ?: throw PhoneException("No text field is selected: tap one first")
-        fill(field, text, submit)
+    private suspend fun type(text: String, submit: Boolean, screen: Screen?) {
+        val field = awaitField(screen)
+        if (field != null) {
+            try {
+                fill(field, text, submit)
+                return
+            } catch (e: PhoneException) {
+                if (e.message?.contains("passwords") == true || !typeThroughKeyboard(text, submit)) throw e
+                return
+            }
+        }
+        // The box has the keyboard but doesn't show itself to accessibility (apps with their own
+        // widgets, like Swiggy's search): type into it the way a keyboard does.
+        if (typeThroughKeyboard(text, submit)) return
+        throw PhoneException("No text field is selected: tap one first")
+    }
+
+    private val passwordTypes = setOf(
+        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+        InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,
+    )
+
+    /** A text box has the keyboard open, so typing can go in through it (Android 13 and newer). */
+    private fun keyboardReady(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        val im = service.inputMethod ?: return false
+        val info = im.currentInputEditorInfo ?: return false
+        return im.currentInputStarted && info.packageName != service.packageName
+    }
+
+    /** Types the way a keyboard does, into whatever box has the keyboard. False when none has. */
+    private suspend fun typeThroughKeyboard(text: String, submit: Boolean): Boolean {
+        if (!keyboardReady()) return false
+        val im = service.inputMethod ?: return false
+        val info = im.currentInputEditorInfo ?: return false
+        val kind = info.inputType and (InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION)
+        if (kind in passwordTypes) throw PhoneException("SpaceJump never types passwords. Please type it yourself")
+        checkWindows()
+        checkPackage(info.packageName)
+        val input = im.currentInputConnection ?: return false
+        // Replaces what the box holds, like the other way of typing.
+        input.performContextMenuAction(android.R.id.selectAll)
+        input.commitText(text, 1, null)
+        delay(120)
+        if (submit) {
+            val action = (info.imeOptions and EditorInfo.IME_MASK_ACTION)
+                .takeIf { it != EditorInfo.IME_ACTION_NONE && it != EditorInfo.IME_ACTION_UNSPECIFIED }
+                ?: EditorInfo.IME_ACTION_SEARCH
+            input.performEditorAction(action)
+        }
+        return true
     }
 
     private suspend fun fill(field: AccessibilityNodeInfo, text: String, submit: Boolean) {
@@ -308,6 +361,8 @@ class AccessibilityPhone(
             val (nodes, views) = liveViews()
             val i = SearchEntry.field(views)
             if (i >= 0) return select(nodes[i])
+            // No box shows itself, but one has the keyboard: the caller types through the keyboard.
+            if (keyboardReady()) return null
             if (SystemClock.elapsedRealtime() >= until) return null
             delay(150)
         }
@@ -323,10 +378,12 @@ class AccessibilityPhone(
 
     /** The views of the app in front as they are now, not as the last reading saw them. */
     private fun liveViews(): Pair<List<AccessibilityNodeInfo>, List<SearchEntry.View>> {
-        val root = service.rootInActiveWindow ?: return emptyList<AccessibilityNodeInfo>() to emptyList()
-        if (root.packageName?.toString() == service.packageName) return emptyList<AccessibilityNodeInfo>() to emptyList()
+        // The active window and every app window: a search page can open as a window of its own.
+        val roots = (listOfNotNull(service.rootInActiveWindow) + appWindows().map { it.second })
+            .filter { it.packageName?.toString().let { p -> !p.isNullOrEmpty() && p != service.packageName } }
+            .distinctBy { it.windowId }
         val nodes = mutableListOf<AccessibilityNodeInfo>()
-        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { addAll(roots) }
         while (queue.isNotEmpty() && nodes.size < LIVE_MAX_NODES) {
             val n = queue.removeFirst()
             if (n.isVisibleToUser) nodes.add(n)
@@ -344,6 +401,9 @@ class AccessibilityPhone(
                 top = r.top,
                 width = r.width(),
                 height = r.height(),
+                focused = n.isFocused,
+                takesText = n.className?.contains("EditText") == true ||
+                    n.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT },
             )
         }
         return nodes to views
@@ -449,8 +509,14 @@ class AccessibilityPhone(
             found.getBoundsInScreen(r)
             tap(r.exactCenterX(), r.exactCenterY())
         }
-        val field = awaitField(null) ?: throw PhoneException("Opened $name's search, but its text box didn't show. Look at the screen")
-        fill(field, query, submit = true)
+        try {
+            type(query, submit = true, screen = null)
+        } catch (e: PhoneException) {
+            if (e.message?.startsWith("No text field") == true) {
+                throw PhoneException("Opened $name's search, but its text box didn't show. Look at the screen")
+            }
+            throw e
+        }
         delay(400)
     }
 

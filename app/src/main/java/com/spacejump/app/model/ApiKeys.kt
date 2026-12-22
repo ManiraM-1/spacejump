@@ -6,7 +6,13 @@ package com.spacejump.app.model
  * the service reject it as missing.
  */
 object ApiKeys {
-    enum class Kind { OPENROUTER, GOOGLE, UNKNOWN }
+    enum class Kind(val label: String) {
+        OPENROUTER("OpenRouter"),
+        GOOGLE("Google AI Studio"),
+        GROQ("Groq"),
+        OPENAI("OpenAI"),
+        UNKNOWN("unknown"),
+    }
 
     private val invisible = Regex("[\\s\\u200B-\\u200D\\uFEFF\\u00A0]")
 
@@ -17,9 +23,12 @@ object ApiKeys {
         return key.trim('"', '\'', ':', '=')
     }
 
+    /** Google AI Studio keys started with "AIza"; new ones start with "AQ.". */
     fun kind(key: String): Kind = when {
         key.startsWith("sk-or-") -> Kind.OPENROUTER
-        key.startsWith("AIza") -> Kind.GOOGLE
+        key.startsWith("AIza") || key.startsWith("AQ.") -> Kind.GOOGLE
+        key.startsWith("gsk_") -> Kind.GROQ
+        key.startsWith("sk-") -> Kind.OPENAI
         else -> Kind.UNKNOWN
     }
 
@@ -28,10 +37,21 @@ object ApiKeys {
     /** An OpenRouter key of the usual length and letters. False suggests it was copied only in part. */
     fun looksWhole(key: String): Boolean = kind(key) != Kind.OPENROUTER || openRouterShape.matches(key)
 
-    /** Safe to show and log: the start and the last four characters, never the key itself. */
-    fun describe(key: String): String = when {
-        key.isEmpty() -> "none saved"
-        key.length < 12 -> "saved, but only ${key.length} characters long"
-        else -> "${key.take(6)}…${key.takeLast(4)}, ${key.length} characters"
+    /**
+     * Safe to show and to log: whether a key is saved and which service it looks like, never any
+     * of its characters.
+     */
+    fun describe(key: String, expected: Kind): String {
+        if (key.isEmpty()) return "none saved"
+        val kind = kind(key)
+        return when {
+            kind == expected && (expected != Kind.OPENROUTER || looksWhole(key)) -> "saved"
+            kind == expected -> "saved, but shorter or longer than usual"
+            kind == Kind.UNKNOWN -> "saved, but it doesn't look like a ${expected.label} key"
+            else -> "saved, but it looks like a ${kind.label} key, not ${expected.label}"
+        }
     }
+
+    /** True when the saved key is plainly for another service. */
+    fun wrongService(key: String, expected: Kind): Boolean = key.isNotEmpty() && kind(key) != expected
 }

@@ -16,6 +16,10 @@ object SearchEntry {
         val top: Int,
         val width: Int,
         val height: Int,
+        /** Has focus now (some apps' text boxes report focus but not that they're editable). */
+        val focused: Boolean = false,
+        /** Takes text, by its class or its actions, though it may not say it's editable. */
+        val takesText: Boolean = false,
     )
 
     /** Search's neighbours that are not the search box: the mic, the camera, the history list. */
@@ -42,10 +46,17 @@ object SearchEntry {
             .minByOrNull { views[it].top } ?: -1
     }
 
-    /** The field to type into when none has focus: the only one, or the only search field. -1 when it's unclear. */
+    /**
+     * The field to type into when none has input focus: the only field, or the only search field.
+     * Apps built with their own widgets don't always mark a text box as editable, so a box that
+     * takes text and has focus counts too. -1 when it's unclear.
+     */
     fun field(views: List<View>): Int {
         val fields = views.indices.filter { views[it].editable && shown(views[it]) }
         fields.singleOrNull()?.let { return it }
-        return fields.filter { looksLikeSearch(views[it]) }.singleOrNull() ?: -1
+        fields.filter { looksLikeSearch(views[it]) }.singleOrNull()?.let { return it }
+        if (fields.isNotEmpty()) return fields.filter { views[it].focused }.singleOrNull() ?: -1
+        val loose = views.indices.filter { (views[it].takesText || views[it].focused && looksLikeSearch(views[it])) && shown(views[it]) }
+        return loose.filter { views[it].focused }.singleOrNull() ?: loose.singleOrNull() ?: -1
     }
 }

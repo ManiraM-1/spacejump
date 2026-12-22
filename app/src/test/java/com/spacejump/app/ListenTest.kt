@@ -91,7 +91,7 @@ class ListenTest {
 
     private val fiveTaps = listOf(Move.Tap(1), Move.Tap(2), Move.Tap(3), Move.Tap(4), Move.Tap(5), Move.Finish("tapped"))
 
-    @Test fun aVoiceStopsTheNextTapsAtOnce() {
+    @Test fun aCorrectionStopsTheNextTapsAtOnce() {
         val phone = ButtonPhone()
         val planner = SlowPlanner(gapMs = 80) { req ->
             if (req.goal.lines().size > 1) listOf(Move.Home, Move.Finish("went home")) else fiveTaps
@@ -100,14 +100,29 @@ class ListenTest {
             pilot.onHeard("tap the first five buttons", final = true)
             waitUntil { phone.tapped.size == 1 }
             pilot.onVoice()
+            pilot.onHeard("not those", final = false)
             delay(400)
             assertEquals(listOf(1), phone.tapped)
-            pilot.onHeard("not those", final = false)
             pilot.onHeard("not those go home", final = true)
             waitUntil { logs.any { it.startsWith("Done") } }
             assertEquals(listOf(1), phone.tapped)
             assertEquals(listOf<Move>(Move.Home), phone.other)
             assertTrue(Brief.user(planner.requests.last()).contains("LATEST (corrects anything above): not those go home"))
+        }
+    }
+
+    @Test fun fillerWhileWorkingDoesntPauseIt() {
+        val phone = ButtonPhone()
+        val planner = SlowPlanner(gapMs = 80) { fiveTaps }
+        session(phone, planner) { pilot, logs ->
+            pilot.onHeard("tap the first five buttons", final = true)
+            waitUntil { phone.tapped.size == 1 }
+            pilot.onVoice()
+            pilot.onHeard("uh okay", final = false)
+            pilot.onHeard("uh okay", final = true)
+            waitUntil { logs.any { it.startsWith("Done") } }
+            assertEquals(listOf(1, 2, 3, 4, 5), phone.tapped)
+            assertTrue(logs.none { it.contains("paused the work") })
         }
     }
 

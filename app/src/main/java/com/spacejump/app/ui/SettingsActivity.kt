@@ -114,10 +114,14 @@ class SettingsActivity : AppCompatActivity() {
             if (mic) openAppSettings() else askMic.launch(Manifest.permission.RECORD_AUDIO)
         })
         val freeOn = settings.freeBrain && secrets.geminiKey.isNotBlank()
-        setupRows.addView(row("OpenRouter key", if (key.isBlank()) "Add" else "Saved · sk-or-…${key.takeLast(4)}", done = key.isNotBlank() || freeOn) {
+        setupRows.addView(row("OpenRouter key", when {
+            key.isBlank() -> "Add"
+            ApiKeys.wrongService(key, ApiKeys.Kind.OPENROUTER) -> "Check: not an OpenRouter key"
+            else -> "Saved"
+        }, done = key.isNotBlank() || freeOn) {
             editKey()
         })
-        setupRows.addView(row("Free Google AI brain", if (freeOn) "On · key …${secrets.geminiKey.takeLast(4)}" else "Off · free key") {
+        setupRows.addView(row("Free Google AI brain", if (freeOn) "On" else "Off · free key") {
             editFreeBrain()
         })
         setupRows.addView(speechRow())
@@ -243,16 +247,16 @@ class SettingsActivity : AppCompatActivity() {
 
     /** The free brain: the user's own Google AI Studio key, tried before the OpenRouter models. */
     private fun editFreeBrain() {
-        val field = input("AIza…", password = true)
+        val field = input("AQ.… or AIza…", password = true)
         val on = settings.freeBrain && secrets.geminiKey.isNotBlank()
         MaterialAlertDialogBuilder(this)
             .setTitle("Free Google AI brain")
             .setMessage(
-                "Get a free key at aistudio.google.com (Get API key). SpaceJump tries Google's free model first, " +
+                "Get a free key at aistudio.google.com: Get API key, then Create API key, then Copy. New keys start with AQ. SpaceJump tries Google's free model first, " +
                     "and your OpenRouter models take over when its daily limit is used up. " +
                     "On the free tier Google may use what's sent, including screenshots, to improve its products. " +
                     "The key is stored encrypted on this phone." +
-                    if (secrets.geminiKey.isNotBlank()) "\n\nSaved key: ${ApiKeys.describe(secrets.geminiKey)}" else ""
+                    if (secrets.geminiKey.isNotBlank()) "\n\nSaved key: ${ApiKeys.describe(secrets.geminiKey, ApiKeys.Kind.GOOGLE)}" else ""
             )
             .setView(padded(field))
             .setPositiveButton("Save and turn on") { _, _ ->
@@ -262,7 +266,7 @@ class SettingsActivity : AppCompatActivity() {
                     toast("Paste your Google AI Studio key first")
                 } else {
                     settings.freeBrain = true
-                    toast(if (ApiKeys.kind(secrets.geminiKey) == ApiKeys.Kind.GOOGLE) "Free brain on" else "Saved, but Google keys usually start with AIza")
+                    toast(if (ApiKeys.kind(secrets.geminiKey) == ApiKeys.Kind.GOOGLE) "Free brain on" else "Saved, but Google AI Studio keys start with AQ. or AIza. Check you copied the whole key")
                 }
                 render()
             }
@@ -284,7 +288,7 @@ class SettingsActivity : AppCompatActivity() {
             .setTitle("OpenRouter key")
             .setMessage(
                 "Create one at openrouter.ai/keys. It starts with sk-or-. It's stored encrypted on this phone." +
-                    if (secrets.openRouterKey.isNotBlank()) "\n\nSaved key: ${ApiKeys.describe(secrets.openRouterKey)}" else ""
+                    if (secrets.openRouterKey.isNotBlank()) "\n\nSaved key: ${ApiKeys.describe(secrets.openRouterKey, ApiKeys.Kind.OPENROUTER)}" else ""
             )
             .setView(padded(field))
             .setPositiveButton("Save") { _, _ ->
@@ -297,9 +301,13 @@ class SettingsActivity : AppCompatActivity() {
                         settings.freeBrain = true
                         toast("That's a Google AI Studio key, so I saved it as the free brain's key")
                     }
-                    ApiKeys.kind(value) == ApiKeys.Kind.UNKNOWN -> {
+                    ApiKeys.kind(value) != ApiKeys.Kind.OPENROUTER -> {
                         secrets.openRouterKey = value
-                        toast("Saved, but OpenRouter keys start with sk-or-. Check you copied the whole key")
+                        val other = ApiKeys.kind(value)
+                        toast(
+                            if (other == ApiKeys.Kind.UNKNOWN) "Saved, but OpenRouter keys start with sk-or-. Check you copied the whole key"
+                            else "Saved, but that's a ${other.label} key. OpenRouter keys start with sk-or-, from openrouter.ai/keys"
+                        )
                     }
                     !ApiKeys.looksWhole(value) -> {
                         secrets.openRouterKey = value

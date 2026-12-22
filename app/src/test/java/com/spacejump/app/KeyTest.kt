@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -27,11 +28,18 @@ class KeyTest {
     @Test fun keysAreToldApart() {
         assertEquals(ApiKeys.Kind.OPENROUTER, ApiKeys.kind("sk-or-v1-abc"))
         assertEquals(ApiKeys.Kind.GOOGLE, ApiKeys.kind("AIzaSyExample"))
+        assertEquals(ApiKeys.Kind.GOOGLE, ApiKeys.kind("AQ.Ab8RN6Example"))
+        assertEquals(ApiKeys.Kind.GROQ, ApiKeys.kind("gsk_example"))
         assertEquals(ApiKeys.Kind.UNKNOWN, ApiKeys.kind("hello"))
-        assertEquals("none saved", ApiKeys.describe(""))
+        assertEquals("none saved", ApiKeys.describe("", ApiKeys.Kind.OPENROUTER))
         assertTrue(ApiKeys.looksWhole("sk-or-v1-" + "a".repeat(64)))
         assertEquals(false, ApiKeys.looksWhole("sk-or-v1-abc"))
-        assertEquals("sk-or-…6789, 22 characters", ApiKeys.describe("sk-or-v1-0000000006789"))
+        val groq = "gsk_" + "x".repeat(52)
+        assertEquals("saved, but it looks like a Groq key, not OpenRouter", ApiKeys.describe(groq, ApiKeys.Kind.OPENROUTER))
+        assertEquals("saved", ApiKeys.describe("AQ.Ab8RN6Example", ApiKeys.Kind.GOOGLE))
+        // Nothing of the key itself is ever shown or logged.
+        assertFalse(ApiKeys.describe(groq, ApiKeys.Kind.OPENROUTER).contains("gsk"))
+        assertTrue(ApiKeys.wrongService(groq, ApiKeys.Kind.OPENROUTER))
     }
 
     private fun request() = PlanRequest(

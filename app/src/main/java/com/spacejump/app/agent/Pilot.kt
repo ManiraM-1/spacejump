@@ -137,6 +137,9 @@ class Pilot(
         var waitingFix = false
         /** Finish was refused once because the screen hadn't changed yet. */
         var finishChecked = false
+        /** The finish that waited for a check, and the tap it followed, so that tap isn't simply repeated. */
+        var heldFinish: String? = null
+        var heldAfter: Pair<Move, Screen>? = null
         /** Other guesses the recognizer made for the latest sentence. */
         var alsoHeard: List<String> = emptyList()
         /** The model's own short plan for the task, kept from round to round. */
@@ -238,7 +241,8 @@ class Pilot(
     // ---- speech in ----
 
     fun onHeard(text: String, final: Boolean, alsoHeard: List<String> = emptyList()) {
-        val heard = text.trim()
+        val heard = if (final) ShortWords.fix(text.trim()) else text.trim()
+        if (final && heard != text.trim()) log("Heard \u201C${text.trim()}\u201D, taken as \u201C$heard\u201D")
         if (final) nextAlso = alsoHeard.filter { !Words.same(it, heard) }.take(3)
         if (final && !speaksTelugu && !toldNoTelugu && Telugu.has(heard)) {
             toldNoTelugu = true
@@ -261,8 +265,8 @@ class Pilot(
             if (bound != null) {
                 bound.hearing = said
             } else {
-                // Words while a task runs: freeze it until the sentence is complete.
-                if (running != null) hushNow(MAX_HUSH_MS)
+                // "Stop…", "wait…", "not that…" while a task runs: freeze it until the sentence is complete.
+                if (running != null && ShortWords.startsAHold(heard)) hushNow(MAX_HUSH_MS)
                 // Only "open X…" can act before the sentence ends, so only that starts early:
                 // asking the AI about anything else mid-sentence costs time and does nothing.
                 if (Words.of(heard).size >= MIN_WORDS_TO_START && startsWithOpen(heard) && QuickCommand.match(heard) == null &&
@@ -276,6 +280,13 @@ class Pilot(
         }
 
         live = null
+        if (bound == null && ShortWords.onlyFiller(heard)) {
+            // "Uh", "okay", "hmm": nothing to do, and the work carries on.
+            log("Ignored: $heard")
+            release()
+            tick()
+            return
+        }
         sentence(heard, said, bound, typed = false)
         tick()
     }
@@ -419,11 +430,10 @@ class Pilot(
 
     // ---- barge-in ----
 
-    /** The microphone heard a voice start. Nothing new is tapped until it's clear what was said. */
+    /** The microphone heard a voice start. */
     fun onVoice() {
-        if (running == null || countingDown || asking != null || live != null || hush.value) return
-        if (now() < noiseQuietUntil) return
-        hushNow(VOICE_GRACE_MS)
+        // A voice alone doesn't pause the work any more: most of what's said while it works is
+        // "uh", "okay" or a remark. The work pauses when the words start a stop or a correction.
     }
 
     /** Freezes the work; it opens again by itself after [ms] unless words or a command keep it closed. */
@@ -506,6 +516,7 @@ class Pilot(
         m.problem = null
         m.waitingFix = false
         m.finishChecked = false
+        m.heldAfter = null
         m.fast = null
         m.askOnly = false
         say("Carrying on.")
@@ -542,6 +553,7 @@ class Pilot(
             current.problem = null
             current.waitingFix = false
             current.finishChecked = false
+            current.heldAfter = null
             current.pausedAt = null
             current.typedGoal = typed
             current
@@ -654,6 +666,10 @@ class Pilot(
                     release()
                 } else if (!Echo.isEcho(heard, lastSaid) && resumePaused(heard)) {
                     return
+                } else if (Words.of(heard).let { w -> w.size <= 3 && w.any { it == "done" || it == "finished" } }) {
+                    // "Done?" with nothing waiting for the user: they're asking whether it's done.
+                    answerStatus(heard)
+                    if (running == null) release()
                 } else {
                     heardLine(heard)
                     begin(heard, final = true)
@@ -979,7 +995,7 @@ class Pilot(
             val timing = Timing(rounds, settled - began, read - settled, read)
             val historyAt = m.history.size
             val end = round(m, screen, speaking, budget, timing, before?.lastOrNull())
-            log(timing.line(now()))
+            log(timing.line(now()) + (planner.lastTiming?.let { " ($it)" } ?: ""))
             if (!speaking) {
                 val did = m.history.drop(historyAt).filter { acts(it.first) }.joinToString(", ") { MoveCodec.encode(it.first) }
                 // A round that only waited or answered isn't a circle: the stuck check covers those.
@@ -1119,6 +1135,7 @@ class Pilot(
         var end = RoundEnd.LOOK_AGAIN
         var touched = false
         var lastAct: Move? = null
+        var lastBase: Screen? = null
         var first = true
         coroutineScope {
             val moves = Channel<Move>(Channel.UNLIMITED)
@@ -1151,9 +1168,11 @@ class Pilot(
                     }
                     when (move) {
                         is Move.Finish -> {
-                            if (needsCheck(lastAct) && !m.finishChecked && unchanged(screen)) {
+                            if (needsCheck(lastAct) && !oneShot(lastAct, lastBase) && !m.finishChecked && unchanged(screen)) {
                                 m.finishChecked = true
-                                remember(m, move, "not accepted yet: the screen hasn't changed")
+                                m.heldFinish = move.note
+                                m.heldAfter = lastAct?.let { it to (lastBase ?: screen) }
+                                remember(m, move, "not accepted yet: the screen looks the same. Check whether it worked; never repeat a capture, send, post or buy")
                                 break
                             }
                             m.note = move.note
@@ -1209,11 +1228,23 @@ class Pilot(
                                     base = fresh
                                 }
                             }
-                            // Typing right after a tap waits for the page the tap opened to settle.
-                            if (touched && act is Move.Type) phone.waitQuiet()
+                            // The model said it was done, then wants the same tap again: the first one
+                            // worked, the screen just didn't show it (a camera's shutter). Don't do it twice.
+                            val held = m.heldAfter
+                            if (held != null && sameTarget(held.first, held.second, act, base)) {
+                                m.note = m.heldFinish.orEmpty()
+                                m.heldAfter = null
+                                log("Not repeating ${MoveCodec.encode(act)}: it was done once already")
+                                end = RoundEnd.FINISHED
+                                break
+                            }
                             val ok = carryOut(act, m, base, budget)
                             touched = true
                             lastAct = act
+                            lastBase = base
+                            // Every action is given time to land before the next one: a page that
+                            // opens, a box that gets focus, a list that loads.
+                            if (ok) phone.waitQuiet()
                             if (!ok) break
                         }
                     }
@@ -1225,6 +1256,32 @@ class Pilot(
         }
         if (speaking && end != RoundEnd.FINISHED) end = RoundEnd.WAIT_FOR_SPEECH
         return end
+    }
+
+    private val shutterWords = listOf("shutter", "capture", "take photo", "take picture", "take a photo", "take a picture", "record")
+
+    /**
+     * A tap that does its work without changing the screen: a camera's shutter leaves the same
+     * preview on screen, so "nothing changed" isn't a reason to press it again (that took two
+     * photos when one was asked for).
+     */
+    private fun oneShot(last: Move?, screen: Screen?): Boolean {
+        if (last !is Move.Tap && last !is Move.TapAt) return false
+        val name = screen?.targetOf(last)?.name?.lowercase().orEmpty()
+        return shutterWords.any { it in name }
+    }
+
+    /** Two taps that hit the same thing: the same element, or points close together on the same app's screen. */
+    private fun sameTarget(a: Move, aOn: Screen, b: Move, bOn: Screen): Boolean {
+        if ((a !is Move.Tap && a !is Move.TapAt) || (b !is Move.Tap && b !is Move.TapAt)) return false
+        if (aOn.pkg != bOn.pkg) return false
+        val ea = aOn.targetOf(a)
+        val eb = bOn.targetOf(b)
+        if (ea != null && eb != null && ea.name.isNotEmpty() && ea.name == eb.name) return true
+        val pa = aOn.pointOf(a) ?: return false
+        val pb = bOn.pointOf(b) ?: return false
+        val near = minOf(aOn.widthPx, aOn.heightPx) / 10
+        return kotlin.math.abs(pa.first - pb.first) <= near && kotlin.math.abs(pa.second - pb.second) <= near
     }
 
     /** Finishing right after a tap or a submitted search is checked: the screen must have changed. */
