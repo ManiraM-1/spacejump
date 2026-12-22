@@ -26,6 +26,8 @@ android {
         // The speech engine is native code; phones from the last several years are 64-bit ARM.
         ndk {
             abiFilters += "arm64-v8a"
+            // Only for the emulator check in CI, which runs an x86_64 phone image.
+            if (project.findProperty("emulatorAbi") == "true") abiFilters += "x86_64"
         }
 
         // A test build installs beside the real app, under its own id and name.
@@ -93,4 +95,5 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

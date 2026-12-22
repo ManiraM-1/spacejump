@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.spacejump.app.agent.SpeechLanguage
+import com.spacejump.app.model.ApiKeys
 import com.spacejump.app.model.Models
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -73,15 +74,15 @@ class SecretStore(context: Context) {
         } catch (e: IllegalArgumentException) {
             return ""
         }
-        return sealer.open(bytes)?.toString(Charsets.UTF_8) ?: ""
+        return sealer.open(bytes)?.toString(Charsets.UTF_8)?.let { ApiKeys.clean(it) } ?: ""
     }
 
     private fun write(name: String, value: String) {
-        if (value.isBlank()) {
+        if (ApiKeys.clean(value).isEmpty()) {
             prefs.edit().remove(name).apply()
             return
         }
-        val sealed = sealer.seal(value.trim().toByteArray(Charsets.UTF_8))
+        val sealed = sealer.seal(ApiKeys.clean(value).toByteArray(Charsets.UTF_8))
         prefs.edit().putString(name, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
     }
 

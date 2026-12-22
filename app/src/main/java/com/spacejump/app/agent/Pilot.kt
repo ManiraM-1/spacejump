@@ -819,7 +819,14 @@ class Pilot(
             say(if (e.title == "Gave up") "I couldn't get that done, so I stopped. Tell me another way to try." else e.message ?: "")
             fail(m, e.title, e.message ?: "")
         } catch (e: PlannerException) {
-            say(if (e.message?.contains("credits") == true) "Your OpenRouter credits are too low, so I can't think right now." else "I couldn't reach the AI just now.")
+            val why = e.message.orEmpty()
+            say(
+                when {
+                    why.contains("didn't accept the key") -> "My AI key isn't working, so I can't think right now. Please paste it again in Settings."
+                    why.contains("credits") -> "Your OpenRouter credits are too low, so I can't think right now."
+                    else -> "I couldn't reach the AI just now."
+                }
+            )
             fail(m, "Model problem", e.message ?: "")
         } catch (e: PhoneException) {
             say("The phone didn't let me do that.")

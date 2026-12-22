@@ -54,9 +54,12 @@ enum class Provider(val label: String, val url: String, val warmUrl: String) {
 
 class OpenRouterPlanner(
     private val modelId: String,
-    private val apiKey: String,
+    apiKey: String,
     private val provider: Provider = Provider.OPENROUTER,
+    /** Only for tests: send requests here instead of the provider's address. */
+    private val urlOverride: String? = null,
 ) : Planner {
+    private val apiKey = ApiKeys.clean(apiKey)
     override val name: String = modelId.substringAfter('/')
 
     private var sendsImages = true
@@ -107,7 +110,7 @@ class OpenRouterPlanner(
         }
 
         val builder = Request.Builder()
-            .url(provider.url)
+            .url(urlOverride ?: provider.url)
             .header("Authorization", "Bearer $apiKey")
             .header("Accept", "text/event-stream")
         if (provider == Provider.OPENROUTER) {
@@ -136,6 +139,7 @@ class OpenRouterPlanner(
                             throw Retryable("$name: doesn't accept screenshots, retrying with text only")
                         }
                         if (code == 402) throw PlannerException(creditProblem(name, why))
+                        if (code == 401 || code == 403) throw PlannerException(keyProblem(provider, name, code, why))
                         if (code == 408 || code == 429 || code >= 500) throw Retryable("$name: HTTP $code $why".trim())
                         throw PlannerException("$name: HTTP $code $why".trim())
                     }
@@ -192,6 +196,11 @@ class OpenRouterPlanner(
         }
     }
 }
+
+/** The service turned the key down. Said plainly, with where to fix it. */
+fun keyProblem(provider: Provider, model: String, code: Int, why: String): String =
+    "$model: ${provider.label} didn't accept the key (HTTP $code${if (why.isNotEmpty()) ", $why" else ""}). " +
+        "Paste the key again in SpaceJump Settings."
 
 /** A free provider said no because its per-minute or daily allowance is used up. */
 fun freeLimit(provider: Provider, model: String, retryAfterSeconds: Long?): String =

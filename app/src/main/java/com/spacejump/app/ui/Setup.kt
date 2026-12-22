@@ -25,6 +25,6 @@ object Setup {
     fun missing(context: Context, secrets: SecretStore): List<String> = buildList {
         if (!accessibilityOn()) add("turn on Accessibility")
         if (!micAllowed(context)) add("allow the microphone")
-        if (!anyKey(context, secrets)) add("add your OpenRouter key")
+        if (!anyKey(context, secrets)) add("add an AI key (OpenRouter or free Google)")
     }
 }

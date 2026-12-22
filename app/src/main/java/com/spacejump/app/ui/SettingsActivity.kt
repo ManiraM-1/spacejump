@@ -31,6 +31,13 @@ import com.spacejump.app.BuildConfig
 import com.spacejump.app.R
 import com.spacejump.app.data.AppSettings
 import com.spacejump.app.data.MemoryStore
+import com.spacejump.app.model.ApiKeys
+import com.spacejump.app.stt.SpeechModels
+import com.spacejump.app.stt.SttPrefs
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import com.spacejump.app.data.SecretStore
 import com.spacejump.app.service.SessionBus
 import com.spacejump.app.service.SpaceJumpService
@@ -59,6 +66,12 @@ class SettingsActivity : AppCompatActivity() {
         helpRows = findViewById(R.id.help_rows)
         findViewById<ImageButton>(R.id.back).setOnClickListener { finish() }
         findViewById<TextView>(R.id.version).text = "SpaceJump ${BuildConfig.VERSION_NAME}"
+        // The speech download keeps going in the background; its row follows it here.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                SpeechModels.state.collect { render() }
+            }
+        }
     }
 
     override fun onResume() {
@@ -100,9 +113,14 @@ class SettingsActivity : AppCompatActivity() {
         setupRows.addView(row("Microphone", if (mic) "Allowed" else "Allow", done = mic) {
             if (mic) openAppSettings() else askMic.launch(Manifest.permission.RECORD_AUDIO)
         })
-        setupRows.addView(row("OpenRouter key", if (key.isBlank()) "Add" else "Saved · sk-or-…${key.takeLast(4)}", done = key.isNotBlank()) {
+        val freeOn = settings.freeBrain && secrets.geminiKey.isNotBlank()
+        setupRows.addView(row("OpenRouter key", if (key.isBlank()) "Add" else "Saved · sk-or-…${key.takeLast(4)}", done = key.isNotBlank() || freeOn) {
             editKey()
         })
+        setupRows.addView(row("Free Google AI brain", if (freeOn) "On · key …${secrets.geminiKey.takeLast(4)}" else "Off · free key") {
+            editFreeBrain()
+        })
+        setupRows.addView(speechRow())
 
         modelRows.removeAllViews()
         modelRows.addView(row("Main", Names.model(settings.primaryModel)) { pickModel(main = true) })
@@ -175,17 +193,118 @@ class SettingsActivity : AppCompatActivity() {
         addView(view)
     }
 
+    /** On-device speech: download the models, follow the download, or switch them on and off. */
+    private fun speechRow(): View {
+        val language = settings.language
+        val missing = SpeechModels.missingMb(this, language)
+        val state = SpeechModels.state.value
+        val value = when {
+            state is SpeechModels.State.Downloading -> "Downloading ${state.percent}%"
+            missing > 0 && state is SpeechModels.State.Failed -> "Try again · ${state.reason.take(30)}"
+            missing > 0 -> "Download · $missing MB"
+            SpeechModels.inUse(this) -> "On"
+            else -> "Off · phone recognizer"
+        }
+        val ready = missing == 0 && SpeechModels.inUse(this)
+        return row("On-device speech", value, done = ready) {
+            when {
+                SpeechModels.downloading -> MaterialAlertDialogBuilder(this)
+                    .setTitle("Stop the download?")
+                    .setPositiveButton("Stop") { _, _ -> SpeechModels.cancel() }
+                    .setNegativeButton("Keep going", null)
+                    .show()
+                missing > 0 -> offerSpeechDownload()
+                else -> {
+                    val prefs = SttPrefs(this)
+                    prefs.useModels = !prefs.useModels
+                    toast(if (prefs.useModels) "On-device speech on" else "Using the phone's recognizer")
+                    render()
+                }
+            }
+        }
+    }
+
+    private fun offerSpeechDownload() {
+        val mb = SpeechModels.missingMb(this, settings.language)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Download on-device speech?")
+            .setMessage(
+                "SpaceJump will hear you with free models that run on this phone, in English and Telugu, " +
+                    "without sending your voice anywhere. It's a one-time download of about $mb MB, best on Wi-Fi. " +
+                    "Until it finishes, the phone's own recognizer is used."
+            )
+            .setPositiveButton("Download") { _, _ ->
+                SpeechModels.download(this, settings.language)
+                render()
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
+    /** The free brain: the user's own Google AI Studio key, tried before the OpenRouter models. */
+    private fun editFreeBrain() {
+        val field = input("AIza…", password = true)
+        val on = settings.freeBrain && secrets.geminiKey.isNotBlank()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Free Google AI brain")
+            .setMessage(
+                "Get a free key at aistudio.google.com (Get API key). SpaceJump tries Google's free model first, " +
+                    "and your OpenRouter models take over when its daily limit is used up. " +
+                    "On the free tier Google may use what's sent, including screenshots, to improve its products. " +
+                    "The key is stored encrypted on this phone." +
+                    if (secrets.geminiKey.isNotBlank()) "\n\nSaved key: ${ApiKeys.describe(secrets.geminiKey)}" else ""
+            )
+            .setView(padded(field))
+            .setPositiveButton("Save and turn on") { _, _ ->
+                val value = ApiKeys.clean(field.text.toString())
+                if (value.isNotEmpty()) secrets.geminiKey = value
+                if (secrets.geminiKey.isBlank()) {
+                    toast("Paste your Google AI Studio key first")
+                } else {
+                    settings.freeBrain = true
+                    toast(if (ApiKeys.kind(secrets.geminiKey) == ApiKeys.Kind.GOOGLE) "Free brain on" else "Saved, but Google keys usually start with AIza")
+                }
+                render()
+            }
+            .setNeutralButton(if (on) "Turn off" else "Cancel") { _, _ ->
+                settings.freeBrain = false
+                render()
+            }
+            .setNegativeButton("Remove key") { _, _ ->
+                secrets.geminiKey = ""
+                settings.freeBrain = false
+                render()
+            }
+            .show()
+    }
+
     private fun editKey() {
         val field = input("sk-or-…", password = true)
         MaterialAlertDialogBuilder(this)
             .setTitle("OpenRouter key")
-            .setMessage("Create one at openrouter.ai/keys. It's stored encrypted on this phone.")
+            .setMessage(
+                "Create one at openrouter.ai/keys. It starts with sk-or-. It's stored encrypted on this phone." +
+                    if (secrets.openRouterKey.isNotBlank()) "\n\nSaved key: ${ApiKeys.describe(secrets.openRouterKey)}" else ""
+            )
             .setView(padded(field))
             .setPositiveButton("Save") { _, _ ->
-                val value = field.text.toString().trim()
-                if (value.isNotEmpty()) {
-                    secrets.openRouterKey = value
-                    toast("Key saved")
+                val value = ApiKeys.clean(field.text.toString())
+                when {
+                    value.isEmpty() -> Unit
+                    ApiKeys.kind(value) == ApiKeys.Kind.GOOGLE -> {
+                        // A Google AI Studio key belongs to the free brain, not OpenRouter.
+                        secrets.geminiKey = value
+                        settings.freeBrain = true
+                        toast("That's a Google AI Studio key, so I saved it as the free brain's key")
+                    }
+                    ApiKeys.kind(value) == ApiKeys.Kind.UNKNOWN -> {
+                        secrets.openRouterKey = value
+                        toast("Saved, but OpenRouter keys start with sk-or-. Check you copied the whole key")
+                    }
+                    else -> {
+                        secrets.openRouterKey = value
+                        toast("Key saved")
+                    }
                 }
                 render()
             }

@@ -137,9 +137,9 @@ object SttEngine {
 class SttPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("stt_test", Context.MODE_PRIVATE)
 
-    /** Sessions listen with the downloaded models instead of the phone's recognizer. */
+    /** Sessions listen with the downloaded models instead of the phone's recognizer (the default once they're on the phone). */
     var useModels: Boolean
-        get() = prefs.getBoolean("use_models", false)
+        get() = prefs.getBoolean("use_models", true)
         set(value) = prefs.edit().putBoolean("use_models", value).apply()
 
     var englishModel: String
@@ -147,6 +147,11 @@ class SttPrefs(context: Context) {
         set(value) = prefs.edit().putString("english_model", value).apply()
 
     /** "auto", "en-IN" or "te-IN" for the test screen. */
+    /** The user was offered the speech download once, so Talk doesn't ask again. */
+    var offered: Boolean
+        get() = prefs.getBoolean("download_offered", false)
+        set(value) = prefs.edit().putBoolean("download_offered", value).apply()
+
     var testLanguage: String
         get() = prefs.getString("test_language", "auto") ?: "auto"
         set(value) = prefs.edit().putString("test_language", value).apply()

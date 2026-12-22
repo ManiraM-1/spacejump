@@ -21,8 +21,12 @@ object SessionBus {
         timeline.value = (timeline.value + (what to detail)).takeLast(40)
     }
 
+    /** Debug builds also print the session log to logcat, for the emulator check. Null in release builds. */
+    var echo: ((String) -> Unit)? = null
+
     fun add(line: String) {
         val entry = "${time.format(Date())}  $line"
         log.value = (log.value + entry).takeLast(80)
+        echo?.invoke(line)
     }
 }

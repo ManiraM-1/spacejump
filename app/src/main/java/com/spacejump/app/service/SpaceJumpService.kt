@@ -20,6 +20,7 @@ import com.spacejump.app.agent.AppMatch
 import com.spacejump.app.agent.Hearing
 import com.spacejump.app.data.AppSettings
 import com.spacejump.app.data.MemoryStore
+import com.spacejump.app.model.ApiKeys
 import com.spacejump.app.data.SecretStore
 import com.spacejump.app.model.BackedUpPlanner
 import com.spacejump.app.model.OpenRouterPlanner
@@ -31,7 +32,7 @@ import com.spacejump.app.speech.Listening
 import com.spacejump.app.speech.SpeechListener
 import com.spacejump.app.stt.ModelListener
 import com.spacejump.app.stt.SttEngine
-import com.spacejump.app.stt.SttPrefs
+import com.spacejump.app.stt.SpeechModels
 import com.spacejump.app.ui.MainActivity
 import com.spacejump.app.ui.StatusOverlay
 import com.spacejump.app.ui.TypeBar
@@ -85,6 +86,7 @@ class SpaceJumpService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        if (com.spacejump.app.BuildConfig.DEBUG) SessionBus.echo = { android.util.Log.i("SpaceJump", it) }
         disabling = false
         payments = PaymentApps.policy(this)
         instance = this
@@ -156,10 +158,17 @@ class SpaceJumpService : AccessibilityService() {
         }
         val hands = AccessibilityPhone(this, payments, ::stopSession, ::turnOffAccess)
         val secrets = SecretStore(this)
-        val key = secrets.openRouterKey
         val settings = AppSettings(this)
+        // A Google AI Studio key pasted where the OpenRouter key goes: use it as the free brain's key.
+        if (ApiKeys.kind(secrets.openRouterKey) == ApiKeys.Kind.GOOGLE) {
+            if (secrets.geminiKey.isBlank()) secrets.geminiKey = secrets.openRouterKey
+            secrets.openRouterKey = ""
+            settings.freeBrain = true
+            SessionBus.add("The OpenRouter key was a Google AI Studio key, so it's now the free brain's key")
+        }
+        val key = secrets.openRouterKey
         val freeKey = if (settings.freeBrain) secrets.geminiKey else ""
-        if (key.isBlank() && freeKey.isBlank()) return "Add your OpenRouter API key first"
+        if (key.isBlank() && freeKey.isBlank()) return "Add an AI key in Settings first: OpenRouter, or a free Google AI Studio key"
         val chosen = if (key.isBlank()) null else OpenRouterPlanner(settings.primaryModel, key)
         val backupId = settings.fallbackModel
         val chosenBackup = if (key.isBlank() || backupId.isBlank() || backupId == settings.primaryModel) null else OpenRouterPlanner(backupId, key)
@@ -266,8 +275,15 @@ class SpaceJumpService : AccessibilityService() {
             statusOverlay.updateHeard(text)
             agent.onHeard(text, final = false)
         }
-        val useModels = SttPrefs(this).useModels &&
-            (SttEngine.englishEntry(this) != null || SttEngine.teluguEntry(this) != null)
+        val useModels = SpeechModels.inUse(this)
+        SessionBus.add(
+            if (useModels) {
+                "Listening with the on-device speech models: " +
+                    listOfNotNull(SttEngine.englishEntry(this)?.label, SttEngine.teluguEntry(this)?.label).joinToString(" and ")
+            } else {
+                "Listening with the phone's recognizer. Download the on-device speech models in Settings to use them instead"
+            }
+        )
         val listener: Listening = if (useModels) ModelListener(
             context = this,
             language = settings.language,
@@ -349,6 +365,10 @@ class SpaceJumpService : AccessibilityService() {
         voice.say("I'm listening.")
         SessionBus.running.value = true
         SessionBus.add("Session started with ${main.name}" + (backup?.let { ", backup ${it.name}" } ?: ""))
+        SessionBus.add(
+            "Keys: OpenRouter ${ApiKeys.describe(key)}" +
+                (if (settings.freeBrain) ", Google AI Studio ${ApiKeys.describe(secrets.geminiKey)}" else ", free Google brain off")
+        )
         return null
     }
 

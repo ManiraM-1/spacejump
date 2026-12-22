@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Drives the app on the CI emulator through adb: finds a view by its text or id and taps it.
+
+Usage: ui.py tap TEXT_OR_ID [--wait SECONDS]
+       ui.py has TEXT [--wait SECONDS]     exits 1 when the text never shows
+       ui.py shot NAME                      saves a screenshot to shots/NAME.png
+"""
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+
+def adb(*args, binary=False):
+    out = subprocess.run(["adb", *args], capture_output=True, check=False)
+    return out.stdout if binary else out.stdout.decode("utf-8", "replace")
+
+
+def nodes():
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+    xml = adb("shell", "cat", "/sdcard/ui.xml")
+    try:
+        root = ET.fromstring(xml[xml.index("<?xml"):] if "<?xml" in xml else xml)
+    except Exception:
+        return []
+    return list(root.iter("node"))
+
+
+def find(label):
+    want = label.lower()
+    for n in nodes():
+        if want.startswith("class:"):
+            if (n.get("class") or "").lower() == want[6:]:
+                return n
+            continue
+        text = (n.get("text") or "").lower()
+        rid = (n.get("resource-id") or "").split("/")[-1].lower()
+        desc = (n.get("content-desc") or "").lower()
+        if want in (text, rid, desc) or (len(want) > 3 and text.startswith(want)):
+            return n
+    return None
+
+
+def center(node):
+    a, b, c, d = map(int, re.findall(r"\d+", node.get("bounds")))
+    return (a + c) // 2, (b + d) // 2
+
+
+def wait_for(label, seconds):
+    end = time.time() + seconds
+    while True:
+        n = find(label)
+        if n is not None or time.time() > end:
+            return n
+        time.sleep(2)
+
+
+def main():
+    cmd, arg = sys.argv[1], sys.argv[2]
+    wait = float(sys.argv[sys.argv.index("--wait") + 1]) if "--wait" in sys.argv else 10
+    if cmd == "shot":
+        with open(f"shots/{arg}.png", "wb") as f:
+            f.write(adb("exec-out", "screencap", "-p", binary=True))
+        return
+    node = wait_for(arg, wait)
+    if node is None:
+        print(f"NOT FOUND: {arg}")
+        sys.exit(1)
+    if cmd == "tap":
+        x, y = center(node)
+        adb("shell", "input", "tap", str(x), str(y))
+        print(f"tapped {arg} at {x},{y}")
+        time.sleep(1.5)
+    else:
+        print(f"found: {arg}")
+
+
+main()
