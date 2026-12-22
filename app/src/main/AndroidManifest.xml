@@ -52,16 +52,12 @@
             android:name=".ui.MemoryActivity"
             android:exported="false" />
 
-        <!-- Experiment: compare on-device speech models with the phone's recognizer. -->
+        <!-- Compares the on-device speech models with the phone's recognizer. Opened from
+             Settings > Help, so it has no icon of its own. -->
         <activity
             android:name=".stt.SttTestActivity"
-            android:exported="true"
-            android:label="Speech test">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:exported="false"
+            android:label="Speech test" />
 
         <service
             android:name=".service.SpaceJumpService"

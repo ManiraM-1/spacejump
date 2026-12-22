@@ -142,6 +142,9 @@ class SettingsActivity : AppCompatActivity() {
         helpRows.removeAllViews()
         helpRows.addView(row("Session log", "For bug reports") { showLog() })
         helpRows.addView(row("Save screen dump", "Any app, in 6 s") { saveScreenDump() })
+        helpRows.addView(row("Speech test", "Compare how each model hears you") {
+            startActivity(Intent(this, com.spacejump.app.stt.SttTestActivity::class.java))
+        })
         helpRows.addView(row("Report a problem", "GitHub") {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ManiraM-1/spacejump/issues/new/choose")))
         })

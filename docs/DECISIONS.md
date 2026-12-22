@@ -1,7 +1,7 @@
-# Decisions behind build 64
+# Decisions behind build 66
 
 Build 30 could only do short, simple tasks, and it often misheard me. Between build 30 and
-build 64 I rebuilt how SpaceJump hears, thinks and acts, one test build at a time on my
+build 66 I rebuilt how SpaceJump hears, thinks and acts, one test build at a time on my
 own phone, and I only kept what worked there. This page records what I decided, why, and
 what I tried and dropped, so the reasons don't get lost.
 
@@ -129,6 +129,9 @@ notes about Swiggy, Zomato, YouTube and WhatsApp go with requests about those ap
 **Save screen dump.** In **Settings > Help**, **Save screen dump** saves what SpaceJump can
 read from any app's screen to Downloads, six seconds after you tap it. It skips payment
 apps. That's how I found out why Swiggy ignored taps.
+
+**One app, one icon.** The speech test I used to compare models had its own icon, so
+installing SpaceJump showed two apps. It now opens from **Settings > Help > Speech test**.
 
 ## Keys
 

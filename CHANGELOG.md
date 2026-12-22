@@ -3,7 +3,7 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
-## Build 64 · 22 December 2026 (draft, not yet published)
+## Build 66 · 22 December 2026 (draft, not yet published)
 
 Why each change was made is in [docs/DECISIONS.md](docs/DECISIONS.md).
 
@@ -63,6 +63,8 @@ Why each change was made is in [docs/DECISIONS.md](docs/DECISIONS.md).
   pay or other sensitive buttons.
 - **Settings > Help > Save screen dump** saves what SpaceJump can read on any screen to
   Downloads, to help report an app that doesn't work. It skips payment apps.
+- **Settings > Help > Speech test** compares how each speech model hears you. It's part of
+  SpaceJump, with no icon of its own.
 
 ### Keys
 
