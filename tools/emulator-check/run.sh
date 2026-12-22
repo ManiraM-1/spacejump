@@ -11,6 +11,8 @@ adb shell pm grant $PKG android.permission.RECORD_AUDIO
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
 adb shell settings put secure enabled_accessibility_services $PKG/com.spacejump.app.service.SpaceJumpService
 adb shell settings put secure accessibility_enabled 1
+# Let the emulator finish starting its own apps before the check begins.
+sleep 30
 adb logcat -c
 adb shell am start -n $PKG/com.spacejump.app.ui.MainActivity
 sleep 6

@@ -17,7 +17,7 @@ def adb(*args, binary=False):
     return out.stdout if binary else out.stdout.decode("utf-8", "replace")
 
 
-def nodes():
+def nodes(retry=True):
     adb("shell", "rm", "-f", "/sdcard/ui.xml")
     said = adb("shell", "uiautomator", "dump", "/sdcard/ui.xml").strip()
     xml = adb("shell", "cat", "/sdcard/ui.xml")
@@ -25,10 +25,19 @@ def nodes():
         print(f"  (no screen dump: {said[:160]})")
         return []
     try:
-        root = ET.fromstring(xml[xml.index("<?xml"):] if "<?xml" in xml else xml)
+        found = list(ET.fromstring(xml[xml.index("<hierarchy"):]).iter("node"))
     except Exception:
         return []
-    return list(root.iter("node"))
+    # The emulator's own launcher sometimes stalls at boot; its "isn't responding" box covers the app.
+    if retry and any("isn't responding" in (n.get("text") or "") for n in found):
+        wait = next((n for n in found if (n.get("text") or "").lower() == "wait"), None)
+        if wait is not None:
+            x, y = center(wait)
+            adb("shell", "input", "tap", str(x), str(y))
+            print("  (closed a system 'isn't responding' box)")
+            time.sleep(2)
+            return nodes(retry=False)
+    return found
 
 
 def find(label):
