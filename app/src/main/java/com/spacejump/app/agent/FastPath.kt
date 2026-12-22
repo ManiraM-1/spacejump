@@ -146,7 +146,7 @@ object FastPath {
         if (words.size < 4 || words.size > 30) return null
         if (words.any { it in here }) return null
         // Only a real request: something to do in the app. A misheard scrap like "Michael in the
-        // Duet" names an app but asks for nothing, and must never open one.
+        // notes" names an app but asks for nothing, and must never open one.
         if (words.none { it in doWords }) return null
         val trimmed = words.dropLastWhile { it in fillers || it == "please" }
         val at = (trimmed.size - 2 downTo maxOf(1, trimmed.size - 4)).firstOrNull { trimmed[it] in leadMarks } ?: return null

@@ -234,8 +234,9 @@ class SettingsActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle("Download on-device speech?")
             .setMessage(
-                "SpaceJump will hear you with free models that run on this phone, in English and Telugu, " +
-                    "without sending your voice anywhere. It's a one-time download of about $mb MB, best on Wi-Fi. " +
+                "SpaceJump will hear you with free models that run on this phone, in English and Telugu. " +
+                    "If you also save a Google AI Studio key, Gemini hears each command too. " +
+                    "It's a one-time download of about $mb MB, best on Wi-Fi. " +
                     "Until it finishes, the phone's own recognizer is used."
             )
             .setPositiveButton("Download") { _, _ ->
@@ -246,7 +247,7 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
-    /** The free brain: the user's own Google AI Studio key, tried before the OpenRouter models. */
+    /** The user's own Google AI Studio key: Gemini hears commands with it, and thinks when there's no OpenRouter key. */
     private fun editFreeBrain() {
         val field = input("AQ.… or AIza…", password = true)
         val on = settings.freeBrain && secrets.geminiKey.isNotBlank()
@@ -254,8 +255,8 @@ class SettingsActivity : AppCompatActivity() {
             .setTitle("Free Google AI brain")
             .setMessage(
                 "Get a free key at aistudio.google.com: Get API key, then Create API key, then Copy. New keys start with AQ. With this key, Gemini hears your spoken commands, which fixes most mishearing. " +
-                    "Your OpenRouter models still do the thinking; Google's free model thinks only if you have no OpenRouter key, or as the last backup. " +
-                    "On the free tier Google may use what's sent, including screenshots, to improve its products. " +
+                    "Your OpenRouter models still do the thinking; Google's free model thinks only if you have no OpenRouter key, or as the backup when you haven't chosen one. " +
+                    "On the free tier Google may use what's sent, including your voice commands and screenshots, to improve its products. " +
                     "The key is stored encrypted on this phone." +
                     if (secrets.geminiKey.isNotBlank()) "\n\nSaved key: ${ApiKeys.describe(secrets.geminiKey, ApiKeys.Kind.GOOGLE)}" else ""
             )

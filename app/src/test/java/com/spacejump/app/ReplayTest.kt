@@ -327,9 +327,9 @@ class ReplayTest {
         assertTrue(Brief.user(split).contains("Split screen"))
     }
 
-    /** Test 12, 10:47:41: the misheard scrap "Michael in the duet" opened Claude Duet and typed itself there. */
+    /** Test 12: a misheard scrap that ended in an app's name opened that app and typed itself there. */
     @Test fun aMisheardScrapNeverOpensAnApp() {
-        assertNull(FastPath.leadApp("Michael in the duet,"))
+        assertNull(FastPath.leadApp("Michael in the notes,"))
         assertEquals("swiggy", FastPath.leadApp("I am hungry could you order me something on swiggy"))
     }
 
