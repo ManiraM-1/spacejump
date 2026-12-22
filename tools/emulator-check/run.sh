@@ -35,14 +35,16 @@ adb shell input text "sk-or-v1-emulatorcheck0000"
 $UI shot 06a-key-typed
 $UI tap Save
 $UI shot 06-key-saved
+on_main() { adb shell dumpsys activity activities | grep -m1 topResumedActivity | grep -q "ui.MainActivity"; }
 main_screen() {
-  for i in 1 2 3; do
-    if $UI has type_field --wait 3 >/dev/null; then return 0; fi
+  for i in 1 2 3 4; do
+    if on_main; then return 0; fi
     adb shell input keyevent KEYCODE_BACK
     sleep 2
   done
   adb shell am start -n $PKG/com.spacejump.app.ui.MainActivity
   sleep 3
+  on_main || echo "  (still not on the main screen)"
 }
 typed() {
   main_screen
