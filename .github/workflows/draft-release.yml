@@ -12,9 +12,9 @@ permissions:
   actions: read
 
 env:
-  BUILD_RUN_ID: "51003743777"
-  BUILD_NUMBER: "64"
-  BUILD_COMMIT: "70277323c0208e12258c8568ae5f4682bd88feb8"
+  BUILD_RUN_ID: "51008744544"
+  BUILD_NUMBER: "66"
+  BUILD_COMMIT: "ad81dc62fff44a434456ea3aaa44e946474c73d3"
 
 jobs:
   draft:
