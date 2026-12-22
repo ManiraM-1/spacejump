@@ -39,12 +39,12 @@ adb shell input text "sk-or-v1-emulatorcheck0000"
 $UI shot 06a-key-typed
 $UI tap Save
 $UI shot 06-key-saved
-adb shell am start -n $PKG/com.spacejump.app.ui.MainActivity
-sleep 3
+$UI tap back
+sleep 2
 # Type a command on the main screen: it starts a session.
 $UI tap type_field
 adb shell input text "open%sthe%scalculator"
-$UI tap type_send
+adb shell input keyevent KEYCODE_ENTER
 sleep 25
 $UI shot 07-after-typed
 # What the app writes to its session log, as a user would see it in Settings > Session log.

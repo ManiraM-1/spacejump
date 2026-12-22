@@ -88,8 +88,10 @@ class MainActivity : AppCompatActivity() {
         talk.setOnClickListener { onTalk() }
         typeField = findViewById(R.id.type_field)
         findViewById<View>(R.id.type_send).setOnClickListener { onType() }
-        typeField.setOnEditorActionListener { _, action, _ ->
-            if (action == EditorInfo.IME_ACTION_SEND) {
+        typeField.setOnEditorActionListener { _, action, event ->
+            // The keyboard's Send key, or Enter on a hardware keyboard.
+            val enter = event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER && event.action == android.view.KeyEvent.ACTION_DOWN
+            if (action == EditorInfo.IME_ACTION_SEND || enter) {
                 onType()
                 true
             } else {
