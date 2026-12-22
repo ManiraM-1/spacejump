@@ -101,6 +101,22 @@ class SpaceJumpService : AccessibilityService() {
             it.type == AccessibilityWindowInfo.TYPE_APPLICATION && payments.protects(it.root?.packageName?.toString())
         }
 
+    /** Saves what the app in front shows to accessibility, [delayMs] from now, as a file in Downloads. */
+    fun saveScreenDump(delayMs: Long, done: (String) -> Unit) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        main.postDelayed({
+            val message = try {
+                val saved = ScreenDump.save(this) { payments.protects(it) }
+                "Saved \u201C${saved.name}\u201D in Downloads (${saved.views} views)" +
+                    if (saved.skipped.isNotEmpty()) ". A payment app on screen was left out" else ""
+            } catch (e: Exception) {
+                "Couldn't save the screen (${e.message})"
+            }
+            SessionBus.add(message)
+            done(message)
+        }, delayMs)
+    }
+
     fun reloadPaymentApps() {
         if (disabling) return
         stopSession()
@@ -284,9 +300,21 @@ class SpaceJumpService : AccessibilityService() {
                 "Listening with the phone's recognizer. Download the on-device speech models in Settings to use them instead"
             }
         )
+        // With a Google AI Studio key, Gemini hears each command too: the on-device model alone gets
+        // accents and words like "biryani" wrong. The recording goes to Google with the key.
+        val googleKey = SecretStore(this).geminiKey
+        val ear = googleKey.takeIf { it.isNotBlank() }?.let { com.spacejump.app.stt.core.GeminiEar(it) }
+        if (useModels) {
+            SessionBus.add(
+                if (ear != null) "Gemini hears each command too (your Google key; commands are sent to Google)"
+                else "Only the on-device model hears you. Add a free Google AI Studio key in Settings so Gemini hears you better"
+            )
+        }
         val listener: Listening = if (useModels) ModelListener(
             context = this,
             language = settings.language,
+            ear = ear,
+            englishOnly = settings.language == "en-IN",
             onPartial = onPartialWords,
             onFinal = { text, others ->
                 if (text.isNotBlank()) {
@@ -330,6 +358,7 @@ class SpaceJumpService : AccessibilityService() {
         sessionScope.launch {
             knownApps = hands.installedApps()
             speech?.bias = Hearing.biasing(knownApps)
+            (speech as? ModelListener)?.apps = knownApps.map { it.label }
         }
 
         SessionBus.timeline.value = emptyList()

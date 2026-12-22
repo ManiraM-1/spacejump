@@ -141,6 +141,7 @@ class SettingsActivity : AppCompatActivity() {
 
         helpRows.removeAllViews()
         helpRows.addView(row("Session log", "For bug reports") { showLog() })
+        helpRows.addView(row("Save screen dump", "Any app, in 6 s") { saveScreenDump() })
         helpRows.addView(row("Report a problem", "GitHub") {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ManiraM-1/spacejump/issues/new/choose")))
         })
@@ -424,6 +425,31 @@ class SettingsActivity : AppCompatActivity() {
                 toast("Copied")
             }
             .setNegativeButton("Close", null)
+            .show()
+    }
+
+    /**
+     * For an app that hides its screen from SpaceJump: the user opens it within 6 seconds, and
+     * what it shows to accessibility is saved as a text file in Downloads, to share for a fix.
+     */
+    private fun saveScreenDump() {
+        val service = SpaceJumpService.instance
+        if (service == null) {
+            toast("Turn on SpaceJump's Accessibility switch first")
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Save screen dump")
+            .setMessage(
+                "After you tap Start, open the app and screen you want, like Swiggy's home or search. " +
+                    "In 6 seconds SpaceJump saves what that screen shows it as a text file in Downloads. " +
+                    "It can include text on that screen. It stays on your phone until you share it."
+            )
+            .setPositiveButton("Start") { _, _ ->
+                toast("Open the app now. Saving in 6 seconds")
+                service.saveScreenDump(6_000) { message -> Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show() }
+            }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 

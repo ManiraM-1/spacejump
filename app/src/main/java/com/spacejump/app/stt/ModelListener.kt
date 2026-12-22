@@ -31,9 +31,13 @@ class ModelListener(
     private val onBargeIn: () -> Unit = {},
     /** The models can't be used; the reason is in plain words. */
     private val onGiveUp: (String) -> Unit = {},
-    /** Also give each sentence to the phone's own recognizer and act on the better of the two. */
-    private val phoneToo: Boolean = true,
+    /** Gemini, hearing each command's recording with the user's Google key; null when there's no key. */
+    private val ear: com.spacejump.app.stt.core.GeminiEar? = null,
+    private val englishOnly: Boolean = false,
 ) : Listening {
+
+    /** Names of the apps on the phone, so Gemini can spell them right. */
+    @Volatile var apps: List<String> = emptyList()
     override var bias: List<String> = emptyList()
 
     private companion object {
@@ -42,26 +46,18 @@ class ModelListener(
         /** A sentence taking longer than this to write down counts as slow. */
         const val SLOW_MS = 4000L
         const val SLOW_OR_FAILED_LIMIT = 2
-        /** How long the model's result waits for the phone recognizer's, at most. */
-        const val PHONE_WAIT_MS = 1500L
-        const val PHONE_TIMEOUT_MS = 6000L
+        /** After this many failed hearings in a row (a used-up free allowance, no internet), Gemini rests a while. */
+        const val EAR_FAILS_TO_REST = 3
+        const val EAR_REST_MS = 120_000L
+        /** Under 0.4 s of sound is a click or a breath, not worth asking Gemini about. */
+        const val MIN_EAR_SAMPLES = 6_400
     }
-
-    /** One sentence's two hearings, joined on the main thread. */
-    private class Pending(val audioSeconds: String) {
-        var model: SttEngine.Heard? = null
-        var modelMs = 0L
-        var phone: PhoneOnAudio.Outcome? = null
-        var phoneDone = false
-        var decided = false
-    }
-
-    private val pending = HashMap<Int, Pending>()
-    private var nextSentence = 0
-    @Volatile private var phoneUsable = phoneToo
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "SpaceJump-stt") }
+    private val network = Executors.newSingleThreadExecutor { Thread(it, "SpaceJump-ear") }
+    private var earFails = 0
+    private var earRestUntil = 0L
     private val endpointer = SttEngine.sentenceFinder(context)
     private var mic: MicFrames? = null
     @Volatile private var running = false
@@ -148,15 +144,8 @@ class ModelListener(
             }
             is Endpointer.Event.Sentence -> {
                 soFar.clear()
-                val audio = event.audio
-                main.post {
-                    if (!running) return@post
-                    onSpeechEnd()
-                    val id = nextSentence++
-                    pending[id] = Pending("%.1f".format(audio.size / 16_000.0))
-                    if (phoneUsable) askPhone(id, audio) else pending[id]?.phoneDone = true
-                    worker.execute { transcribe(id, audio) }
-                }
+                main.post { if (running) onSpeechEnd() }
+                worker.execute { transcribe(event.audio) }
             }
             null -> if (endpointer.speaking) maybePartial()
         }
@@ -190,84 +179,95 @@ class ModelListener(
         }
     }
 
-    // Main thread: the phone's recognizer hears the same recording.
-    private fun askPhone(id: Int, audio: FloatArray) {
-        val lang = if (language == "te-IN") "te-IN" else "en-IN"
-        val started = SystemClock.elapsedRealtime()
-        PhoneOnAudio(context).run(audio, lang, realTime = false, timeoutMs = PHONE_TIMEOUT_MS) { outcome ->
-            val p = pending[id] ?: return@run
-            p.phone = outcome
-            p.phoneDone = true
-            val problem = outcome.problem
-            if (problem != null && ("Android 13" in problem || "refused" in problem || "no speech recognizer" in problem)) {
-                phoneUsable = false
-                onNote("Phone recognizer can't take recordings on this phone ($problem): using the on-device model only")
-            }
-            onNote(
-                "Phone recognizer: " + (problem?.let { "nothing ($it)" } ?: "\u201C${outcome.text}\u201D") +
-                    " (${SystemClock.elapsedRealtime() - started} ms after the sentence)"
-            )
-            decide(id)
-        }
-    }
-
     // Worker thread.
-    private fun transcribe(id: Int, audio: FloatArray) {
+    private fun transcribe(audio: FloatArray) {
         if (!running) return
         val started = SystemClock.elapsedRealtime()
         val heard = try {
             SttEngine.hear(context, language, audio)
         } catch (e: Throwable) {
             trouble("The speech model failed (${e.message})")
-            main.post {
-                val p = pending[id] ?: return@post
-                p.model = SttEngine.Heard("", null, null, null, LanguagePick.Pick.ENGLISH)
-                decide(id)
-            }
+            main.post { if (running) understand(audio, "", null) }
             return
         }
         val ms = SystemClock.elapsedRealtime() - started
         if (ms > SLOW_MS) trouble("The speech models are too slow on this phone (${ms / 1000.0} s for one sentence)") else troubles.set(0)
+        val seconds = "%.1f".format(audio.size / 16_000.0)
         main.post {
             if (!running) return@post
-            val p = pending[id] ?: return@post
-            p.model = heard
-            p.modelMs = ms
             val which = if (heard.picked == LanguagePick.Pick.TELUGU) "Telugu model" else "English model"
-            onNote("$which: \u201C${heard.text.trim()}\u201D (${p.audioSeconds} s of speech, written in $ms ms" +
+            onNote("$which: \u201C${heard.text.trim()}\u201D ($seconds s of speech, written in $ms ms" +
                 (heard.english?.let { e -> heard.telugu?.let { t -> "; English ${e.ms} ms, Telugu ${t.ms} ms" } } ?: "") + ")" +
                 (heard.other?.let { ", other model heard \u201C$it\u201D" } ?: ""))
-            if (!p.phoneDone) main.postDelayed({ decide(id, waited = true) }, PHONE_WAIT_MS)
-            decide(id)
+            understand(audio, heard.text.trim(), heard.other)
         }
     }
 
-    /** Main thread. Once the model has answered, and the phone has too or the wait is over: act on the better one. */
-    private fun decide(id: Int, waited: Boolean = false) {
-        val p = pending[id] ?: return
-        if (p.decided || !running) return
-        val model = p.model ?: return
-        if (!p.phoneDone && !waited) return
-        p.decided = true
-        pending.remove(id)
-        val phoneText = if (p.phoneDone) p.phone?.text.orEmpty() else null
-        val known = bias.flatMap { com.spacejump.app.agent.Words.of(it) }.toSet()
-        val choice = com.spacejump.app.stt.core.TwoEars.choose(
-            model.text, phoneText, model.picked == LanguagePick.Pick.TELUGU, known,
-        )
-        if (phoneText != null && choice.other != null) {
-            onNote("Using the ${if (choice.from == com.spacejump.app.stt.core.TwoEars.From.PHONE) "phone recognizer's" else "model's"} words: ${choice.why}")
+    /**
+     * Main thread. A short, safe command ("open Swiggy", "stop", "yes") goes on at once on the
+     * model's words, so it isn't slowed down. Anything else is heard again by Gemini, whose words
+     * are used; the model's words go along as another guess. Without Gemini, the model's words go on.
+     */
+    private fun understand(audio: FloatArray, modelText: String, other: String?) {
+        val now = SystemClock.elapsedRealtime()
+        val ear = ear?.takeIf { now >= earRestUntil }
+        if (ear == null || audio.size < MIN_EAR_SAMPLES || quick(modelText)) {
+            deliver(modelText, listOfNotNull(other))
+            return
         }
-        val text = choice.text.trim()
-        if (text.isEmpty()) {
+        val apps = apps
+        network.execute {
+            val result = ear.hear(audio, modelText, apps, englishOnly)
+            main.post {
+                if (!running) return@post
+                when (result) {
+                    is com.spacejump.app.stt.core.GeminiEar.Result.Heard -> {
+                        earFails = 0
+                        onNote("Gemini heard: \u201C${result.said}\u201D in ${result.ms} ms" + if (!result.forMe) ", not meant for me" else "")
+                        when {
+                            !result.forMe -> {
+                                onNote("Ignored: it didn't sound like it was meant for me")
+                                onFinal("", emptyList())
+                            }
+                            result.said.isBlank() -> deliver(modelText, listOfNotNull(other))
+                            else -> deliver(result.said, listOfNotNull(modelText.takeIf { it.isNotBlank() }, other))
+                        }
+                    }
+                    is com.spacejump.app.stt.core.GeminiEar.Result.Failed -> {
+                        earFails++
+                        onNote("Gemini couldn't hear it (${result.why}), using the on-device words")
+                        if (earFails >= EAR_FAILS_TO_REST) {
+                            earRestUntil = SystemClock.elapsedRealtime() + EAR_REST_MS
+                            earFails = 0
+                            onNote("Gemini failed ${EAR_FAILS_TO_REST} times in a row, so for 2 minutes only the on-device model hears you")
+                        }
+                        deliver(modelText, listOfNotNull(other))
+                    }
+                }
+            }
+        }
+    }
+
+    /** Words that are safe and quick to act on at once, even from the on-device model. */
+    private fun quick(text: String): Boolean {
+        if (text.isBlank()) return false
+        return com.spacejump.app.agent.QuickCommand.match(text) != null ||
+            com.spacejump.app.agent.FastPath.parse(text) != null ||
+            com.spacejump.app.agent.Consent.parse(text) != null ||
+            com.spacejump.app.agent.ShortWords.onlyFiller(text)
+    }
+
+    private fun deliver(text: String, others: List<String>) {
+        val t = text.trim()
+        if (t.isEmpty()) {
             onFinal("", emptyList())
             return
         }
-        if (ownVoice(text)) {
-            onNote("Ignored while speaking: $text")
+        if (ownVoice(t)) {
+            onNote("Ignored while speaking: $t")
             return
         }
-        onFinal(text, listOfNotNull(choice.other, model.other).distinct().filter { it != text })
+        onFinal(t, others.map { it.trim() }.filter { it.isNotEmpty() && it != t }.distinct())
     }
 
     private fun trouble(reason: String) {
@@ -281,8 +281,8 @@ class ModelListener(
         mic?.close()
         mic = null
         endpointer.reset()
-        pending.clear()
         main.removeCallbacksAndMessages(null)
+        network.shutdownNow()
         // Give the memory back once listening ends.
         worker.execute { SttEngine.closeAll() }
         worker.shutdown()

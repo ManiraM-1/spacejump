@@ -4,6 +4,9 @@ import android.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -246,32 +249,129 @@ fun creditProblem(model: String, why: String): String {
 }
 
 /** Uses [main]; if it fails before producing any move, asks [backup] instead. */
+/**
+ * The main model, with a backup that steps in three ways:
+ * - the main model fails before its first move: the backup is asked instead;
+ * - the main model is slow: past 1.6 times its usual time to the first move, the backup is asked
+ *   too and whichever answers first is used (free tiers sometimes hold a 1 s request for 10 s);
+ * - the main model hit its rate limit: it rests for a minute and the backup goes first;
+ * - the task is stuck ([PlanRequest.stuck]): the backup, usually the stronger model, goes first.
+ */
 class BackedUpPlanner(
     private val main: Planner,
     private val backup: Planner?,
     private val note: (String) -> Unit = {},
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : Planner {
     override val name: String get() = main.name
 
     override suspend fun warm() = main.warm()
 
-    private var served: Planner = main
+    @Volatile private var served: Planner = main
     override val lastTiming: String? get() = served.lastTiming
 
+    /** The main model's recent times to its first move, newest last. */
+    private val firstMoveMs = ArrayDeque<Long>()
+    private var restUntil = 0L
+
+    private fun hedgeAfter(): Long {
+        if (firstMoveMs.isEmpty()) return HEDGE_MAX_MS
+        val usual = firstMoveMs.sorted()[firstMoveMs.size / 2]
+        return (usual * 16 / 10).coerceIn(HEDGE_MIN_MS, HEDGE_MAX_MS)
+    }
+
     override suspend fun plan(request: PlanRequest, onMove: suspend (Move) -> Unit) {
-        var produced = false
-        try {
+        val backup = backup
+        if (backup == null) {
             served = main
-            main.plan(request) { produced = true; onMove(it) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (produced || backup == null) throw e
-            // The backup uses the same OpenRouter account, so it can't help when credits ran out.
-            if (e.message?.contains("credits are too low") == true) throw e
-            note("Main model ${main.name} failed (${e.message?.substringAfter(": ")?.take(80)}), asking the backup ${backup.name}")
-            served = backup
-            backup.plan(request, onMove)
+            main.plan(request, onMove)
+            return
         }
+        val first = when {
+            request.stuck -> backup.also { note("Stuck, so asking the stronger model ${backup.name}") }
+            clock() < restUntil -> backup
+            else -> main
+        }
+        val second = if (first === main) backup else main
+        val winner = java.util.concurrent.atomic.AtomicReference<Planner?>(null)
+        val started = clock()
+        fun relay(p: Planner): suspend (Move) -> Unit = { move ->
+            val won = winner.compareAndSet(null, p)
+            if (won && p === main) {
+                firstMoveMs.addLast(clock() - started)
+                while (firstMoveMs.size > 8) firstMoveMs.removeFirst()
+            }
+            if (won) served = p
+            if (winner.get() === p) onMove(move)
+        }
+        coroutineScope {
+            val done = Channel<Pair<Planner, Exception?>>(2)
+            val jobs = HashMap<Planner, Job>()
+            fun start(p: Planner) {
+                jobs[p] = launch {
+                    val error = try {
+                        p.plan(request, relay(p))
+                        null
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        e
+                    }
+                    done.send(p to error)
+                }
+            }
+            start(first)
+            val hedge = launch {
+                delay(hedgeAfter())
+                if (winner.get() == null && jobs[second] == null) {
+                    note("${first.name} is slow, asking ${second.name} too")
+                    start(second)
+                }
+            }
+            try {
+                while (true) {
+                    val (p, error) = done.receive()
+                    val won = winner.get()
+                    if (error == null) {
+                        // Finished: the winner, or a model that had nothing to say before anyone else spoke.
+                        if (won == null || won === p) {
+                            served = p
+                            return@coroutineScope
+                        }
+                        continue
+                    }
+                    if (won === p) throw error
+                    if (p === main && isLimit(error)) {
+                        restUntil = clock() + REST_MS
+                        note("${main.name} hit its limit, so ${backup.name} goes first for a minute")
+                    }
+                    // The backup uses the same OpenRouter account, so it can't help when credits ran out.
+                    if (error.message?.contains("credits are too low") == true) throw error
+                    val other = if (p === first) second else first
+                    when {
+                        jobs[other] == null -> {
+                            note("${p.name} failed (${error.message?.substringAfter(": ")?.take(80)}), asking ${other.name}")
+                            start(other)
+                        }
+                        jobs[other]?.isActive == true -> Unit
+                        else -> throw error
+                    }
+                }
+            } finally {
+                hedge.cancel()
+                jobs.values.forEach { it.cancel() }
+            }
+        }
+    }
+
+    private fun isLimit(e: Exception): Boolean {
+        val m = e.message.orEmpty()
+        return "limit is used up" in m || "429" in m || "rate limit" in m.lowercase()
+    }
+
+    private companion object {
+        const val HEDGE_MIN_MS = 1400L
+        const val HEDGE_MAX_MS = 3500L
+        const val REST_MS = 60_000L
     }
 }

@@ -109,6 +109,8 @@ data class PlanRequest(
     val typed: Boolean = false,
     /** SpaceJump may suggest things to remember from this task. */
     val learning: Boolean = false,
+    /** The last steps changed nothing: the stronger model is asked first. */
+    val stuck: Boolean = false,
 )
 
 /** Tiny brightness pictures of screens and how far apart two of them are. */

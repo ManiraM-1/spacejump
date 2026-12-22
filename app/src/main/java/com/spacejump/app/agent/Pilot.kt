@@ -54,7 +54,9 @@ class Pilot(
     companion object {
         const val MAX_ROUNDS = 20
         /** Rounds in a row where the screen didn't change at all before the mission gives up. */
-        const val MAX_STUCK_ROUNDS = 3
+        const val MAX_STUCK_ROUNDS = 4
+        /** After this many rounds that changed nothing, the stronger (backup) model is asked first. */
+        const val STRONGER_AFTER = 2
         const val MAX_EARLY_ROUNDS = 4
         const val MAX_MOVES = 30
         const val COUNTDOWN_SECONDS = 3
@@ -89,7 +91,7 @@ class Pilot(
         /** After typing with submit, how long to wait for the results before looking again. */
         const val SUBMIT_WAIT_MS = 2000L
         /** With fewer named elements than this, the model gets a screenshot too. */
-        const val IMAGE_MIN_NAMED = 12
+        const val IMAGE_MIN_NAMED = 4
         const val MAX_APPS_SHOWN = 8
         const val NOTHING_CHANGED = "but nothing changed on screen"
         /** How long a sensitive step waits for the user's yes before it is dropped. */
@@ -133,6 +135,10 @@ class Pilot(
         var fast: FastPath.Ask? = null
         /** The app a longer request ends with, opened before the model is asked. */
         var leadApp: String? = null
+        /** The model asked to see the screen: the next screen goes with a screenshot. */
+        var wantLook = false
+        /** Rounds in a row that changed nothing. */
+        var stuckRounds = 0
         /** The user said "no": the next sentence fixes this task, even a little later. */
         var waitingFix = false
         /** Finish was refused once because the screen hadn't changed yet. */
@@ -989,13 +995,17 @@ class Pilot(
                 if (screen.samePlace(last)) {
                     markNothingChanged(m, lastHistory)
                     stuck++
+                    m.stuckRounds = stuck
                     if (stuck >= MAX_STUCK_ROUNDS) {
                         throw HandBack("The screen isn't changing, so I stopped. Carry on yourself, or tell me what to try.")
                     }
                 } else {
                     stuck = 0
+                    m.stuckRounds = 0
                 }
             }
+            // A step that changed nothing: this round looks at the picture too.
+            if (stuck > 0 && screen.jpeg == null) phone.shot()?.let { (jpeg, look) -> screen = screen.withImage(jpeg, look) }
             hidden = if (screen.namedCount < 2) hidden + 1 else 0
             if (hidden >= MAX_HIDDEN_ROUNDS && !speaking) {
                 throw HandBack("This screen is hidden from me, so please carry on yourself. Tell me when you're done.")
@@ -1115,10 +1125,22 @@ class Pilot(
     }
 
     /** A screenshot only helps when the element list says little, or something just went wrong. */
+    /**
+     * A screenshot makes a step several times slower (your logs: 1 s with text only, 4 to 9.6 s
+     * with a picture), so it goes only when the element list can't carry the step: the model asked
+     * to look, the screen names fewer than [IMAGE_MIN_NAMED] things, the keyboard is up but no text
+     * box is listed, or the last step failed or changed nothing.
+     */
     private fun wantsImage(screen: Screen, m: Mission): Boolean {
+        if (m.wantLook) {
+            m.wantLook = false
+            return true
+        }
         if (screen.namedCount < IMAGE_MIN_NAMED) return true
+        if (screen.keyboard && screen.elements.none { it.editable }) return true
         val last = m.history.lastOrNull()?.second ?: return false
-        return last.startsWith("failed") || last.startsWith("refused") || last.contains(NOTHING_CHANGED)
+        return last.startsWith("failed") || last.startsWith("refused") || last.contains(NOTHING_CHANGED) ||
+            last.startsWith("not accepted yet")
     }
 
     private val appWords = setOf("app", "apps", "application", "applications", "game", "games", "installed")
@@ -1154,7 +1176,7 @@ class Pilot(
             apps = appsFor(m), earlier = m.before, askOnly = m.askOnly,
             plan = m.plan, beenHere = beenHere, allApps = allAppsIfAsked(m), alsoHeard = m.alsoHeard, englishOnly = !speaksTelugu,
             memory = memory.relevant(m.goal()).map { it.line }, steps = m.goalSteps.toList(), stepAt = m.stepAt,
-            typed = m.typedGoal, learning = memory.learning,
+            typed = m.typedGoal, learning = memory.learning, stuck = m.stuckRounds >= STRONGER_AFTER,
         )
         var end = RoundEnd.LOOK_AGAIN
         var touched = false
@@ -1236,6 +1258,10 @@ class Pilot(
                             }
                         }
                         is Move.YourTurn -> throw HandBack(Replies.clean(move.text))
+                        Move.Look -> {
+                            m.wantLook = true
+                            break
+                        }
                         is Move.Remember -> learn(m, move)
                         is Move.Forget -> forget(m, move)
                         else -> {

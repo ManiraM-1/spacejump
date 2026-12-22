@@ -195,6 +195,16 @@ class AccessibilityPhone(
 
     override suspend fun shot(): Pair<ByteArray, LongArray?>? = shot(bounds())
 
+    /** True when the screen sent any change within [ms] after [since]. */
+    private suspend fun eventSince(since: Long, ms: Long): Boolean {
+        val until = SystemClock.elapsedRealtime() + ms
+        while (SystemClock.elapsedRealtime() < until) {
+            if (lastEventAt > since) return true
+            delay(50)
+        }
+        return lastEventAt > since
+    }
+
     override suspend fun waitQuiet() {
         val start = SystemClock.elapsedRealtime()
         while (SystemClock.elapsedRealtime() - start < QUIET_MAX_MS) {
@@ -211,7 +221,14 @@ class AccessibilityPhone(
             is Move.Tap -> {
                 val e = screen.element(move.id) ?: throw PhoneException("No element ${move.id} on this screen")
                 val node = readings[screen.takenAt]?.nodes?.get(move.id)
-                if (e.editable || node == null || !clickNode(node)) tap(e.cx.toFloat(), e.cy.toFloat())
+                val before = lastEventAt
+                if (e.editable || node == null || !clickNode(node)) {
+                    tap(e.cx.toFloat(), e.cy.toFloat())
+                } else if (!move.sensitive && !e.toggle && Guard.review(move, screen, null) == null && !eventSince(before, CLICK_ANSWER_MS)) {
+                    // Some apps report an accessibility click as done and then ignore it: nothing
+                    // on screen moved. Tap the same spot the way a finger does.
+                    tap(e.cx.toFloat(), e.cy.toFloat())
+                }
             }
             is Move.TapAt -> tap(screen.px(move.gx).toFloat(), screen.py(move.gy).toFloat())
             is Move.Type -> type(move.text, move.submit, screen)
@@ -761,6 +778,8 @@ class AccessibilityPhone(
         const val QUIET_GAP_MS = 200L
         /** How long typing waits for a field that a tap has just opened. */
         const val FIELD_WAIT_MS = 2500L
+        /** How long a click has to show any change on screen before it's tapped again like a finger. */
+        const val CLICK_ANSWER_MS = 700L
         /** How long a search waits for an app's first screen to show its search bar. */
         const val ENTRY_WAIT_MS = 6000L
         const val LIVE_MAX_NODES = 500

@@ -28,6 +28,7 @@ object Brief {
         if (req.beenHere != null) extra += BEEN_HERE
         if (req.allApps.isNotEmpty()) extra += INSTALLED
         if (req.typed) extra += TYPED
+        AppNotes.forRequest(req.screen.pkg, req.goal).forEach { extra += "APP NOTES, $it" }
         return extra
     }
 
@@ -47,6 +48,7 @@ Reply only with JSON objects, one per line, no prose or code fences:
 {"do":"split","app":"YouTube"}  current app and that app side by side
 {"do":"back"} {"do":"home"} {"do":"recents"}
 {"do":"pause","ms":400}  wait for something visibly loading
+{"do":"look"}  see a screenshot with the next screen, when the elements don't show what you need
 {"do":"plan","text":"I'll open WhatsApp and call them."}  say your plan once, at the start of a task with several steps
 {"do":"reply","text":"It's 82%."}  say something short
 {"do":"finish","note":"Opened Maps"}  the goal is fully done
@@ -59,7 +61,7 @@ Positions use a 0-1000 grid (x right, y down); boxes are [left,top,right,bottom]
 
 Rules:
 1. Plan only what this screen allows; moves run in order. After a move that opens a new screen, stop: you get it next. If nothing needs reading back, put finish right after the last move; the app checks the screen changed.
-2. Tap by id when an element fits; x and y only for something in the image with no id.
+2. Tap by id when an element fits; x and y only for something in the image with no id. Most steps need no image: use look only when the elements can't show what you need (unlabelled icons, a picture).
 3. Plan all keys of a sequence at once (all calculator keys of a sum).
 4. Tap a field before typing, unless the keyboard is open. Typing replaces the field's text.
 5. Add "sensitive":true and "to" (the person or page it reaches, as the screen names it) to any move that sends, posts, pays, buys, books, deletes or changes an account. To call or message someone: open the app, search the name, open the chat or contact, tap call or send. Calls and sends wait for the user's yes; if HISTORY shows they said no, don't try another way: reply and finish.

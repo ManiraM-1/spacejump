@@ -25,6 +25,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
 
 /**
@@ -347,17 +348,122 @@ class ReplayTest {
         assertTrue(home.samePlace(page(0b1111L)))
     }
 
-    /** Test 12: on-device model and phone recognizer heard different words; the choice between them. */
-    @Test fun theBetterHearingIsUsed() {
-        val known = setOf("swiggy", "open", "search")
-        val accent = com.spacejump.app.stt.core.TwoEars.choose("Search for it, be really then.", "search for biryani then", false, known)
-        assertEquals("search for biryani then", accent.text)
-        assertEquals("Search for it, be really then.", accent.other)
-        val offline = com.spacejump.app.stt.core.TwoEars.choose("open swiggy", null, false, known)
-        assertEquals("open swiggy", offline.text)
-        val telugu = com.spacejump.app.stt.core.TwoEars.choose("\u0C38\u0C4D\u0C35\u0C3F\u0C17\u0C4D\u0C17\u0C40", "sweety", true, known)
-        assertEquals(com.spacejump.app.stt.core.TwoEars.From.MODEL, telugu.from)
-        val apps = com.spacejump.app.stt.core.TwoEars.choose("open swiggy", "open sweaty", false, known)
-        assertEquals("open swiggy", apps.text)
+    /** Test 13: Gemini hears the recording; its answer is read, and a refusal is a plain failure. */
+    @Test fun geminiHearsTheRecording() {
+        val server = MockWebServer()
+        val answer = JSONObject().put("candidates", org.json.JSONArray().put(JSONObject().put("content",
+            JSONObject().put("parts", org.json.JSONArray().put(JSONObject().put("text", "{\"said\":\"search for biryani then\",\"for_me\":true}"))))))
+        server.enqueue(MockResponse().setBody(answer.toString()))
+        server.enqueue(MockResponse().setResponseCode(429).setBody("""{"error":{"message":"Resource has been exhausted"}}"""))
+        server.start()
+        try {
+            val ear = com.spacejump.app.stt.core.GeminiEar("AQ.test", url = server.url("/hear").toString())
+            val audio = FloatArray(16_000) { (kotlin.math.sin(it / 10.0) * 0.1).toFloat() }
+            val heard = ear.hear(audio, "Search for it, be really then.", listOf("Swiggy", "Zomato"), englishOnly = false)
+            assertEquals("search for biryani then", (heard as com.spacejump.app.stt.core.GeminiEar.Result.Heard).said)
+            val sent = server.takeRequest()
+            assertEquals("AQ.test", sent.getHeader("x-goog-api-key"))
+            val body = sent.body.readUtf8()
+            assertTrue(body.contains("Swiggy") && body.contains("audio/wav") && body.contains("be really"))
+            val refused = ear.hear(audio, "x", emptyList(), englishOnly = true)
+            assertTrue(refused is com.spacejump.app.stt.core.GeminiEar.Result.Failed)
+        } finally {
+            server.shutdown()
+        }
+        // The recording is a proper WAV: 44-byte header, 16-bit samples.
+        assertEquals(44 + 2 * 100, com.spacejump.app.stt.core.GeminiEar.wav(FloatArray(100)).size)
+    }
+
+
+    private class Timed(override val name: String, private val waitMs: Long, private val fail: String? = null) : Planner {
+        var asked = 0
+        override suspend fun plan(request: PlanRequest, onMove: suspend (Move) -> Unit) {
+            asked++
+            delay(waitMs)
+            if (fail != null) throw com.spacejump.app.model.PlannerException(fail)
+            onMove(Move.Finish(name))
+        }
+    }
+
+    private val anyRequest = PlanRequest("x", false, emptyList(), Screen(1000, 2000, emptyList(), "Home", "launcher", false, null, 1L))
+
+    /** Test 13: free-tier steps took up to 9.6 s. A slow main model is raced by the backup; the first answer wins. */
+    @Test fun aSlowStepIsAskedAgainAndTheFirstAnswerWins() = runBlocking {
+        val main = Timed("flash-lite", 6000)
+        val backup = Timed("deepseek", 200)
+        val moves = mutableListOf<Move>()
+        val started = System.nanoTime()
+        com.spacejump.app.model.BackedUpPlanner(main, backup).plan(anyRequest) { moves.add(it) }
+        val ms = (System.nanoTime() - started) / 1_000_000
+        assertEquals(listOf<Move>(Move.Finish("deepseek")), moves)
+        assertTrue("took $ms ms", ms < 4500)
+    }
+
+    /** A rate-limited main model rests, and the backup goes first meanwhile. */
+    @Test fun aRateLimitedModelRests() = runBlocking {
+        val main = Timed("flash-lite", 10, fail = "flash-lite: the free Google AI Studio limit is used up for now")
+        val backup = Timed("deepseek", 10)
+        val planner = com.spacejump.app.model.BackedUpPlanner(main, backup)
+        planner.plan(anyRequest) {}
+        planner.plan(anyRequest) {}
+        assertEquals("rested after its limit", 1, main.asked)
+        assertEquals(2, backup.asked)
+    }
+
+    /** When the task is stuck, the stronger model is asked first. */
+    @Test fun aStuckStepGoesToTheStrongerModel() = runBlocking {
+        val main = Timed("flash-lite", 10)
+        val backup = Timed("deepseek", 10)
+        val moves = mutableListOf<Move>()
+        com.spacejump.app.model.BackedUpPlanner(main, backup).plan(anyRequest.copy(stuck = true)) { moves.add(it) }
+        assertEquals(listOf<Move>(Move.Finish("deepseek")), moves)
+    }
+
+    /** A screen that names its buttons, and counts screenshots. */
+    private class RichPhone : PhoneControl {
+        var shots = 0
+        private var n = 0L
+        override suspend fun capture(includeImage: Boolean): Screen {
+            val els = (1..15).map { Element(it, "button", "Item $it", "", 0, it * 100, 1000, it * 100 + 90, editable = false, toggle = false) }
+            return Screen(1000, 2000, els, "Settings", "settings", keyboard = false, jpeg = null, takenAt = ++n)
+        }
+        override suspend fun perform(move: Move, screen: Screen) = Unit
+        override suspend fun fingerprint(): Int = 1
+        override suspend fun waitQuiet() = Unit
+        override suspend fun screenshot(): ByteArray {
+            shots++
+            return ByteArray(10)
+        }
+    }
+
+    /** Test 12/13: screenshot steps took 4 to 9.6 s, text-only 1 s. A screen that names its buttons goes as text only. */
+    @Test fun aReadableScreenGoesWithoutAScreenshotUnlessTheModelAsks() {
+        val phone = RichPhone()
+        val planner = Scripted { req -> if (req.history.isEmpty() && req.screen.jpeg == null && req.goal.contains("icon")) listOf(Move.Look) else listOf(Move.Finish("ok")) }
+        session(phone, planner) { pilot, logs, _ ->
+            pilot.onHeard("open the display settings", final = true)
+            waitUntil { logs.any { it.startsWith("Done") } }
+            assertEquals(0, phone.shots)
+            assertTrue(planner.requests.all { it.screen.jpeg == null })
+        }
+        val asking = RichPhone()
+        val planner2 = Scripted { req -> if (req.screen.jpeg == null) listOf(Move.Look) else listOf(Move.Finish("saw it")) }
+        session(asking, planner2) { pilot, logs, _ ->
+            pilot.onHeard("tap the gear icon", final = true)
+            waitUntil { logs.any { it.startsWith("Done") } }
+            assertEquals(1, asking.shots)
+            assertTrue(planner2.requests.last().screen.jpeg != null)
+        }
+    }
+
+    /** Swiggy and Zomato hide their screens: the request carries notes on where things are, only for those apps. */
+    @Test fun appNotesGoWithTheirApps() {
+        val swiggy = Screen(1080, 2400, emptyList(), "Swiggy", "in.swiggy.android", false, null, 1L)
+        val text = com.spacejump.app.model.Brief.user(PlanRequest("search for biryani", false, emptyList(), swiggy))
+        assertTrue(text.contains("APP NOTES, Swiggy") && text.contains("View Cart"))
+        val home = Screen(1080, 2400, emptyList(), "Home", "launcher", false, null, 1L)
+        assertTrue(com.spacejump.app.model.Brief.user(PlanRequest("order biryani on zomato", false, emptyList(), home)).contains("APP NOTES, Zomato"))
+        assertFalse(com.spacejump.app.model.Brief.user(PlanRequest("what's the time", false, emptyList(), home)).contains("APP NOTES"))
+        assertEquals(Move.Look, com.spacejump.app.model.MoveCodec.decode("""{"do":"look"}"""))
     }
 }
