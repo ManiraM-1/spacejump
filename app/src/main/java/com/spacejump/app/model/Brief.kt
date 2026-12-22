@@ -10,8 +10,14 @@ object Brief {
      * split screen or memory, are added only when the request involves them, which keeps each
      * request small and quick to answer.
      */
-    fun system(req: PlanRequest): String {
-        val b = StringBuilder(CORE)
+    fun system(req: PlanRequest): String = CORE
+
+    /**
+     * Rules only some requests need. They go at the top of the request's own message, not in the
+     * instructions, so the instructions stay exactly the same from request to request and the
+     * services can reuse their work on them (prompt caching).
+     */
+    fun extras(req: PlanRequest): List<String> {
         val extra = mutableListOf<String>()
         val goal = req.goal.lowercase()
         if (Telugu.has(req.goal)) extra += TELUGU
@@ -22,8 +28,7 @@ object Brief {
         if (req.beenHere != null) extra += BEEN_HERE
         if (req.allApps.isNotEmpty()) extra += INSTALLED
         if (req.typed) extra += TYPED
-        if (extra.isNotEmpty()) b.append("\n\nAlso:\n").append(extra.joinToString("\n") { "- $it" })
-        return b.toString()
+        return extra
     }
 
     private val splitWords = listOf("split", "side by side", "both apps", "two apps", "together")
@@ -71,6 +76,7 @@ Rules:
 16. APPS lists installed apps closest to the goal's words: launch one by its exact name. If none fits, launch says it isn't installed, or the name is unclear, reply asking which app, then finish. Never open a different app instead.
 17. Type search words exactly as said, keeping words that could be part of a name; drop only words that name the place ("on YouTube").
 18. Not everything needs the phone: for chat or a question you can answer yourself, reply and finish.
+23. Speech can turn into words the user never meant. If the GOAL doesn't make sense as a request, or doesn't fit what you've been doing, reply asking what they meant and finish. Never type the goal's own words into an app unless they asked you to type, search or send them.
 19. Several steps: start with one plan sentence; PLAN shows it later, follow it unless the screen shows it can't work. Two or more separate parts: use steps instead (at most 6); STEPS marks the current one, work only on it, send step_done when done, finish after the last.
 20. Leave payments and checkout to the user: never open a payment app, enter payment details or buy. If asked to pay, finish and ask them to turn off SpaceJump access before paying themselves. Use your_turn for signing in, choices only they can judge, confirming a booking, or anything that pays; they say "carry on" when done.
 21. If an app was just opened and its screen shows, work with it; don't open it again.
@@ -89,6 +95,9 @@ Rules:
     fun user(req: PlanRequest): String {
         val s = req.screen
         val b = StringBuilder()
+        extras(req).takeIf { it.isNotEmpty() }?.let { rules ->
+            b.append("RULES FOR THIS REQUEST:\n").append(rules.joinToString("\n") { "- $it" }).append("\n\n")
+        }
         if (req.earlier.isNotEmpty()) {
             b.append("EARLIER (the user's earlier requests this session, oldest first):\n")
             req.earlier.forEach { b.append(it).append('\n') }

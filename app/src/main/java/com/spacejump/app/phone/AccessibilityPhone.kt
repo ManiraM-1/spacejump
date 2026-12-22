@@ -21,6 +21,7 @@ import com.spacejump.app.agent.AppMatch
 import com.spacejump.app.agent.Guard
 import com.spacejump.app.model.Dir
 import com.spacejump.app.model.Move
+import com.spacejump.app.model.Looks
 import com.spacejump.app.model.Screen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -109,10 +110,36 @@ class AccessibilityPhone(
             appLabel = label,
             pkg = pkg,
             keyboard = service.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD },
-            jpeg = if (includeImage) shot(size) else null,
+            jpeg = if (includeImage) shot(size)?.first else null,
             takenAt = takenAt,
             pkgs = pkgs.ifEmpty { listOf(pkg) },
+            hiddenNote = if (reading.elements.count { it.name.isNotBlank() } < HIDDEN_NAMED) describeHidden(roots) else null,
         )
+    }
+
+    /**
+     * When an app shows almost nothing to accessibility, what it does show: how many views, of
+     * which kinds, whether a text box is among them. It tells apart an app drawn by its own engine
+     * (Flutter, a game, a web page) from one whose views simply have no labels.
+     */
+    private fun describeHidden(roots: List<AccessibilityNodeInfo>): String {
+        val kinds = mutableMapOf<String, Int>()
+        var total = 0
+        var editable = 0
+        var clickable = 0
+        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { addAll(roots) }
+        while (queue.isNotEmpty() && total < LIVE_MAX_NODES) {
+            val n = queue.removeFirst()
+            total++
+            val kind = n.className?.toString()?.substringAfterLast('.') ?: "?"
+            kinds[kind] = (kinds[kind] ?: 0) + 1
+            if (n.isEditable) editable++
+            if (n.isClickable) clickable++
+            for (i in 0 until n.childCount) n.getChild(i)?.let(queue::add)
+        }
+        val top = kinds.entries.sortedByDescending { it.value }.take(5).joinToString(", ") { "${it.key} ${it.value}" }
+        val keyboard = service.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        return "$total views ($top), $clickable clickable, $editable text boxes, keyboard ${if (keyboard) "open" else "closed"}"
     }
 
     /**
@@ -164,7 +191,9 @@ class AccessibilityPhone(
 
     override suspend fun fingerprint(): Int = capture(includeImage = false).fingerprint
 
-    override suspend fun screenshot(): ByteArray? = shot(bounds())
+    override suspend fun screenshot(): ByteArray? = shot(bounds())?.first
+
+    override suspend fun shot(): Pair<ByteArray, LongArray?>? = shot(bounds())
 
     override suspend fun waitQuiet() {
         val start = SystemClock.elapsedRealtime()
@@ -651,7 +680,7 @@ class AccessibilityPhone(
 
     private class ShotFailed(code: Int) : Exception("Screenshot failed ($code)")
 
-    private suspend fun shot(size: Rect): ByteArray? {
+    private suspend fun shot(size: Rect): Pair<ByteArray, LongArray?>? {
         for (attempt in 1..3) {
             val wait = SHOT_GAP_MS - (SystemClock.elapsedRealtime() - lastShotAt)
             if (wait > 0) delay(wait)
@@ -676,13 +705,27 @@ class AccessibilityPhone(
                     val small = if (scale < 1f) Bitmap.createScaledBitmap(bitmap, w, h, true) else bitmap
                     val out = ByteArrayOutputStream()
                     small.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                    val look = lookOf(small)
                     if (small !== bitmap) small.recycle()
                     bitmap.recycle()
-                    out.toByteArray()
+                    out.toByteArray() to look
                 }
             }
         }
         return null
+    }
+
+    /** The screen shrunk to 16 by 16 brightness values: two pages of an app that hides its views still look different. */
+    private fun lookOf(bitmap: Bitmap): LongArray {
+        val tiny = Bitmap.createScaledBitmap(bitmap, LOOK_SIDE, LOOK_SIDE, true)
+        val px = IntArray(LOOK_SIDE * LOOK_SIDE)
+        tiny.getPixels(px, 0, LOOK_SIDE, 0, 0, LOOK_SIDE, LOOK_SIDE)
+        if (tiny !== bitmap) tiny.recycle()
+        val gray = IntArray(px.size) { i ->
+            val c = px[i]
+            ((c shr 16 and 0xFF) * 30 + (c shr 8 and 0xFF) * 59 + (c and 0xFF) * 11) / 100
+        }
+        return Looks.fromGray(gray)
     }
 
     private suspend fun grab(): Bitmap = suspendCancellableCoroutine { cont ->
@@ -705,8 +748,14 @@ class AccessibilityPhone(
     }
 
     companion object {
-        const val IMAGE_WIDTH = 720
-        const val JPEG_QUALITY = 62
+        // The screenshot was 720 px wide at quality 62: about 115 KB, which made each request
+        // about 160 k characters and several seconds slower. 480 px at 55 keeps buttons and text
+        // readable at about a third of the size.
+        const val IMAGE_WIDTH = 480
+        const val JPEG_QUALITY = 55
+        const val LOOK_SIDE = 16
+        /** Fewer named views than this: the screen hides itself, and the log says what it shows. */
+        const val HIDDEN_NAMED = 4
         const val SHOT_GAP_MS = 350L
         /** The screen counts as settled after this long with no accessibility events... */
         const val QUIET_GAP_MS = 200L

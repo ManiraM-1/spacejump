@@ -960,10 +960,11 @@ class Pilot(
         var totalRounds = 0
         var earlyRounds = 0
         var stuck = 0
-        var lastPrint: Int? = null
         var lastHistory = m.history.size
         /** For each exact screen, what was done the earlier times the mission was on it. */
-        val fromHere = mutableMapOf<Int, MutableList<String>>()
+        val fromHere = mutableListOf<Pair<Screen, MutableList<String>>>()
+        var lastScreen: Screen? = null
+        var lastHiddenNote: String? = null
         var hidden = 0
         while (true) {
             if (rounds >= MAX_ROUNDS) throw Halt("Gave up", "No result after $MAX_ROUNDS tries")
@@ -977,8 +978,15 @@ class Pilot(
             val settled = now()
             var screen = phone.capture(includeImage = false)
             val speaking = !m.final
-            if (lastPrint != null && !speaking) {
-                if (screen.contentPrint == lastPrint) {
+            // The picture comes first: on an app that hides its views it's the only way to tell its pages apart.
+            if (wantsImage(screen, m)) phone.shot()?.let { (jpeg, look) -> screen = screen.withImage(jpeg, look) }
+            screen.hiddenNote?.takeIf { it != lastHiddenNote }?.let {
+                lastHiddenNote = it
+                log("Screen shows little to accessibility: $it" + (screen.jpeg?.let { j -> "; screenshot ${j.size / 1024} KB" } ?: ""))
+            }
+            val last = lastScreen
+            if (last != null && !speaking) {
+                if (screen.samePlace(last)) {
                     markNothingChanged(m, lastHistory)
                     stuck++
                     if (stuck >= MAX_STUCK_ROUNDS) {
@@ -992,11 +1000,10 @@ class Pilot(
             if (hidden >= MAX_HIDDEN_ROUNDS && !speaking) {
                 throw HandBack("This screen is hidden from me, so please carry on yourself. Tell me when you're done.")
             }
-            val before = if (speaking) null else fromHere[screen.contentPrint]
+            val before = if (speaking) null else fromHere.firstOrNull { it.first.samePlace(screen) }?.second
             if (before != null && before.size >= MAX_VISITS - 1) {
                 throw Halt("Gave up", "I kept coming back to the same screen")
             }
-            if (wantsImage(screen, m)) screen = screen.withImage(phone.screenshot())
             val read = now()
             Guard.handBack(screen)?.let { throw HandBack(it) }
             val askedWith = m.hearing
@@ -1004,7 +1011,7 @@ class Pilot(
             totalRounds++
             if (speaking) earlyRounds++
             show(AgentStatus(Phase.THINKING, "Thinking", m.hearing))
-            lastPrint = screen.contentPrint
+            lastScreen = screen.withImage(null)
             lastHistory = m.history.size
             val timing = Timing(rounds, settled - began, read - settled, read)
             val historyAt = m.history.size
@@ -1013,7 +1020,10 @@ class Pilot(
             if (!speaking) {
                 val did = m.history.drop(historyAt).filter { acts(it.first) }.joinToString(", ") { MoveCodec.encode(it.first) }
                 // A round that only waited or answered isn't a circle: the stuck check covers those.
-                if (did.isNotEmpty()) fromHere.getOrPut(screen.contentPrint) { mutableListOf() }.add(did)
+                if (did.isNotEmpty()) {
+                    val seen = fromHere.firstOrNull { it.first.samePlace(screen) }
+                    if (seen != null) seen.second.add(did) else fromHere.add(screen.withImage(null) to mutableListOf(did))
+                }
             }
             when (end) {
                 RoundEnd.FINISHED -> return
@@ -1021,13 +1031,13 @@ class Pilot(
                     // A new step starts fresh: its own tries, moves and screens.
                     rounds = 0
                     stuck = 0
-                    lastPrint = null
+                    lastScreen = null
                     fromHere.clear()
                     budget.moves = 0
                 }
                 RoundEnd.LOOK_AGAIN -> Unit
                 RoundEnd.WAIT_FOR_SPEECH -> {
-                    lastPrint = null
+                    lastScreen = null
                     awaitChangeFrom(m, askedWith)
                 }
             }
@@ -1303,12 +1313,13 @@ class Pilot(
 
     private suspend fun unchanged(before: Screen): Boolean {
         phone.waitQuiet()
-        val after = try {
+        var after = try {
             phone.capture(includeImage = false)
         } catch (e: PhoneException) {
             return false
         }
-        return after.contentPrint == before.contentPrint
+        if (before.look != null) phone.shot()?.let { (_, look) -> after = after.withImage(null, look) }
+        return after.samePlace(before)
     }
 
     private suspend fun carryOut(move: Move, m: Mission, screen: Screen, budget: Budget): Boolean {

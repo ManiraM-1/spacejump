@@ -130,6 +130,10 @@ object FastPath {
     /** Words that point at what's on screen now: opening another app first would lose it. */
     private val here = setOf("this", "that", "it", "these", "those", "here", "screen", "above", "current", "share", "forward")
     private val leadMarks = setOf("on", "in", "using", "via")
+    private val doWords = setOf(
+        "order", "search", "find", "look", "play", "watch", "listen", "book", "buy", "show", "check", "get",
+        "message", "call", "send", "text", "browse", "track", "add", "open", "start", "put", "read",
+    )
 
     /**
      * The app a longer request ends with ("order me something on Swiggy"), so it can be opened
@@ -139,8 +143,11 @@ object FastPath {
     fun leadApp(text: String): String? {
         val original = text.split(splitter).filter { it.isNotEmpty() }
         val words = original.map { it.lowercase() }
-        if (words.size < 3 || words.size > 30) return null
+        if (words.size < 4 || words.size > 30) return null
         if (words.any { it in here }) return null
+        // Only a real request: something to do in the app. A misheard scrap like "Michael in the
+        // Duet" names an app but asks for nothing, and must never open one.
+        if (words.none { it in doWords }) return null
         val trimmed = words.dropLastWhile { it in fillers || it == "please" }
         val at = (trimmed.size - 2 downTo maxOf(1, trimmed.size - 4)).firstOrNull { trimmed[it] in leadMarks } ?: return null
         val name = original.subList(at + 1, trimmed.size).filter { it.lowercase() !in fillers }

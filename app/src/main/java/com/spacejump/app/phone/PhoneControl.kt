@@ -16,6 +16,9 @@ interface PhoneControl {
     /** A screenshot of the screen as it is now, or null when it can't be taken. */
     suspend fun screenshot(): ByteArray? = null
 
+    /** A screenshot and its tiny picture (see [com.spacejump.app.model.Screen.look]). */
+    suspend fun shot(): Pair<ByteArray, LongArray?>? = screenshot()?.let { it to null }
+
     /** The names of the apps that can be opened. */
     suspend fun appNames(): List<String> = emptyList()
 

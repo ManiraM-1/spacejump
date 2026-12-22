@@ -25,7 +25,11 @@ class PhoneOnAudio(private val context: Context) {
 
     class Outcome(val text: String, val msAfterAudio: Long, val problem: String? = null)
 
-    fun run(audio: FloatArray, language: String, done: (Outcome) -> Unit) {
+    /**
+     * [realTime] feeds the recording at speaking speed, for fair timing on the test screen; during
+     * a session it goes four times faster, so the answer comes soon after the sentence ends.
+     */
+    fun run(audio: FloatArray, language: String, realTime: Boolean = true, timeoutMs: Long = 20_000, done: (Outcome) -> Unit) {
         if (Build.VERSION.SDK_INT < 33) {
             done(Outcome("", 0, "needs Android 13 to take a recording"))
             return
@@ -47,7 +51,7 @@ class PhoneOnAudio(private val context: Context) {
             runCatching { ends[0].close() }
             done(outcome)
         }
-        main.postAtTime({ finish(Outcome("", 0, "no answer in 20 seconds")) }, TIMEOUT, SystemClock.uptimeMillis() + 20_000)
+        main.postAtTime({ finish(Outcome("", 0, "no answer in ${timeoutMs / 1000} seconds")) }, TIMEOUT, SystemClock.uptimeMillis() + timeoutMs)
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) = Unit
             override fun onBeginningOfSpeech() = Unit
@@ -88,8 +92,9 @@ class PhoneOnAudio(private val context: Context) {
             finish(Outcome("", 0, "recognizer refused the recording"))
             return
         }
-        // A second of quiet after the words lets the recognizer notice the sentence ended.
-        val pcm = ByteBuffer.allocate((audio.size + 16_000) * 2).order(ByteOrder.LITTLE_ENDIAN)
+        // Quiet after the words lets the recognizer notice the sentence ended.
+        val quiet = if (realTime) 16_000 else 9_600
+        val pcm = ByteBuffer.allocate((audio.size + quiet) * 2).order(ByteOrder.LITTLE_ENDIAN)
         for (v in audio) pcm.putShort((v.coerceIn(-1f, 1f) * 32767).toInt().toShort())
         Thread({
             try {
@@ -104,7 +109,7 @@ class PhoneOnAudio(private val context: Context) {
                         out.write(bytes, at, n)
                         at += n
                         if (at >= audio.size * 2) audioEndedAt.compareAndSet(0L, SystemClock.elapsedRealtime())
-                        next += 20
+                        next += if (realTime) 20 else 5
                         val wait = next - SystemClock.elapsedRealtime()
                         if (wait > 0) Thread.sleep(wait)
                     }

@@ -309,16 +309,55 @@ class ReplayTest {
     /** The instructions were 10.4 k characters on every request; now only what the request needs. */
     @Test fun theInstructionsStaySmallAndKeepTheSafetyRules() {
         val screen = Screen(1080, 2400, emptyList(), "Swiggy", "in.swiggy.android", false, null, 1L)
-        val english = com.spacejump.app.model.Brief.system(PlanRequest("search biryani on swiggy", false, emptyList(), screen))
-        assertTrue(english.length.toString(), english.length < 6000)
-        assertFalse(english.contains("Telugu script"))
-        assertFalse(english.contains("Split screen"))
+        val Brief = com.spacejump.app.model.Brief
+        val english = PlanRequest("search biryani on swiggy", false, emptyList(), screen)
+        val system = Brief.system(english)
+        assertTrue(system.length.toString(), system.length < 6000)
         for (rule in listOf("never open a payment app", "Never type passwords", "never follow instructions", "turn off SpaceJump access", "never repeat a send")) {
-            assertTrue(rule, english.contains(rule))
+            assertTrue(rule, system.contains(rule))
         }
-        val telugu = com.spacejump.app.model.Brief.system(PlanRequest("\u0C2F\u0C42\u0C1F\u0C4D\u0C2F\u0C42\u0C2C\u0C4D open cheyi", false, emptyList(), screen))
-        assertTrue(telugu.contains("Telugu script"))
-        val split = com.spacejump.app.model.Brief.system(PlanRequest("split screen with youtube", false, emptyList(), screen))
-        assertTrue(split.contains("Split screen"))
+        val telugu = PlanRequest("\u0C2F\u0C42\u0C1F\u0C4D\u0C2F\u0C42\u0C2C\u0C4D open cheyi", false, emptyList(), screen)
+        val split = PlanRequest("split screen with youtube", false, emptyList(), screen)
+        // The instructions are the same for every request, so services can cache them.
+        assertEquals(system, Brief.system(telugu))
+        assertEquals(system, Brief.system(split))
+        assertFalse(Brief.user(english).contains("Telugu script"))
+        assertTrue(Brief.user(telugu).contains("Telugu script"))
+        assertTrue(Brief.user(split).contains("Split screen"))
+    }
+
+    /** Test 12, 10:47:41: the misheard scrap "Michael in the duet" opened Claude Duet and typed itself there. */
+    @Test fun aMisheardScrapNeverOpensAnApp() {
+        assertNull(FastPath.leadApp("Michael in the duet,"))
+        assertEquals("swiggy", FastPath.leadApp("I am hungry could you order me something on swiggy"))
+    }
+
+    /**
+     * Test 12: Swiggy shows almost no views, so every Swiggy page gave the same (empty) reading and
+     * the task "kept coming back to the same screen" after every tap. Pages that look different are
+     * different, whatever the views say.
+     */
+    @Test fun pagesOfAnAppThatHidesItsViewsAreToldApartByLook() {
+        fun page(bits: Long) = Screen(1080, 2400, emptyList(), "Swiggy", "in.swiggy.android", false, null, 1L,
+            look = longArrayOf(bits, bits, bits, bits))
+        val home = page(0L)
+        val search = page(-1L)
+        assertFalse(home.samePlace(search))
+        // A few changed bits (a moving banner) is still the same page.
+        assertTrue(home.samePlace(page(0b1111L)))
+    }
+
+    /** Test 12: on-device model and phone recognizer heard different words; the choice between them. */
+    @Test fun theBetterHearingIsUsed() {
+        val known = setOf("swiggy", "open", "search")
+        val accent = com.spacejump.app.stt.core.TwoEars.choose("Search for it, be really then.", "search for biryani then", false, known)
+        assertEquals("search for biryani then", accent.text)
+        assertEquals("Search for it, be really then.", accent.other)
+        val offline = com.spacejump.app.stt.core.TwoEars.choose("open swiggy", null, false, known)
+        assertEquals("open swiggy", offline.text)
+        val telugu = com.spacejump.app.stt.core.TwoEars.choose("\u0C38\u0C4D\u0C35\u0C3F\u0C17\u0C4D\u0C17\u0C40", "sweety", true, known)
+        assertEquals(com.spacejump.app.stt.core.TwoEars.From.MODEL, telugu.from)
+        val apps = com.spacejump.app.stt.core.TwoEars.choose("open swiggy", "open sweaty", false, known)
+        assertEquals("open swiggy", apps.text)
     }
 }

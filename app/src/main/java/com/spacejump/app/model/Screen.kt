@@ -30,6 +30,10 @@ class Screen(
     val jpeg: ByteArray?,
     val takenAt: Long,
     val pkgs: List<String> = listOf(pkg),
+    /** A tiny picture of the screen (16 by 16 brightness bits), for telling screens apart when the app hides its views. */
+    val look: LongArray? = null,
+    /** What the reading found when an app hides its views, for the session log. */
+    val hiddenNote: String? = null,
 ) {
     val fingerprint: Int = (listOf(pkg) + elements.map { "${it.role}:${it.left},${it.top},${it.right},${it.bottom}" }).hashCode()
 
@@ -39,8 +43,20 @@ class Screen(
     fun element(id: Int): Element? = elements.firstOrNull { it.id == id }
 
     /** The same reading with a screenshot added. */
-    fun withImage(image: ByteArray?): Screen =
-        Screen(widthPx, heightPx, elements, appLabel, pkg, keyboard, image, takenAt, pkgs)
+    fun withImage(image: ByteArray?, look: LongArray? = null): Screen =
+        Screen(widthPx, heightPx, elements, appLabel, pkg, keyboard, image, takenAt, pkgs, look ?: this.look, hiddenNote)
+
+    /**
+     * The same screen as [other]: the same views, and, when both have a tiny picture, a picture
+     * that looks the same. An app that hides its views gives the same (empty) view list on every
+     * page, so without the picture every page looked like the last one.
+     */
+    fun samePlace(other: Screen): Boolean {
+        if (contentPrint != other.contentPrint) return false
+        val a = look ?: return true
+        val b = other.look ?: return true
+        return Looks.distance(a, b) <= Looks.SAME_MAX
+    }
 
     /** How many elements have a name or label the model can read. */
     val namedCount: Int get() = elements.count { it.name.isNotBlank() || it.ref.isNotBlank() }
@@ -94,3 +110,23 @@ data class PlanRequest(
     /** SpaceJump may suggest things to remember from this task. */
     val learning: Boolean = false,
 )
+
+/** Tiny brightness pictures of screens and how far apart two of them are. */
+object Looks {
+    /** Out of 256 bits: more than this many differences is another screen, fewer is the same one. */
+    const val SAME_MAX = 20
+
+    fun distance(a: LongArray, b: LongArray): Int {
+        var d = 0
+        for (i in 0 until minOf(a.size, b.size)) d += java.lang.Long.bitCount(a[i] xor b[i])
+        return d + 64 * kotlin.math.abs(a.size - b.size)
+    }
+
+    /** 256 brightness values (16 by 16, row by row) to 256 bits: brighter than their average or not. */
+    fun fromGray(gray: IntArray): LongArray {
+        val mean = gray.average()
+        val bits = LongArray((gray.size + 63) / 64)
+        gray.forEachIndexed { i, g -> if (g > mean) bits[i / 64] = bits[i / 64] or (1L shl (i % 64)) }
+        return bits
+    }
+}
