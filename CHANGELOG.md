@@ -3,6 +3,73 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Build 64 · 22 December 2026 (draft, not yet published)
+
+Why each change was made is in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+### Asks before it acts
+
+- Before a message, post, call or delete goes out, a card shows what goes out and to whom.
+  Say "yes" or tap **Send**. No answer in 30 seconds means no. You can switch back to a
+  3-second countdown in **Settings > Before sending or calling**.
+- Goals with several parts run step by step. When a part needs you, such as choosing a
+  ride, signing in or paying, SpaceJump shows **Your turn** and waits for "carry on".
+- Say "remember that…" and SpaceJump keeps it, encrypted on your phone. See and remove
+  what it remembers in **Settings > What I remember**.
+- Type a command in the box under **Talk**, or tap the keyboard on the pill to type over
+  any app.
+
+### Hears you better
+
+- **On-device speech.** Turn it on in **Settings > On-device speech**. SpaceJump downloads
+  free English and Telugu models once, about 207 MB, best on Wi-Fi. They aren't inside the
+  APK. Until the download finishes, the phone's recognizer is used.
+- **Gemini hears your commands** when you save a free Google AI Studio key in **Settings >
+  Free Google AI brain**. It fixes most mishearing and ignores talk that isn't meant for
+  SpaceJump. With a key saved, your spoken commands are sent to Google.
+- One slow answer from Gemini no longer switches it off. It pauses for a minute only when
+  your free allowance is used up or there's no internet.
+- "Uh, okay, can you please open the camera?" opens the camera at once.
+- A lone unclear word, like "done?" heard as "Damn!", is matched by its sound.
+- "Um" or talking during a task no longer pauses it. "Wait", "hold on", "stop" or a
+  correction still do.
+- A phrase the on-device model repeats is shown and used once.
+
+### Faster and steadier
+
+- Your OpenRouter models do the thinking again, even when a Google key is saved. Google's
+  free model thinks only without an OpenRouter key, or as the backup when you haven't
+  chosen one. Each step goes to one model.
+- Steps send the list of on-screen items without a screenshot unless the screen shows
+  little text, the last step didn't work, or the model asks to look. In testing, a step took
+  about 1 to 1.5 seconds without a screenshot and 4 to 10 seconds with one.
+- After each action, SpaceJump waits for the screen to settle and never repeats a step
+  that worked. If the screen looks the same afterwards, like a camera after a photo, it
+  checks whether the task is done instead of giving up.
+- A rate-limited model rests for a minute while the other answers. When a task is stuck,
+  the backup model is asked first.
+- The APK has unused code and resources removed, so it stays small even with the speech
+  engine inside.
+
+### Works in more apps
+
+- Search works inside any app with a search box. On Android 13 and newer, SpaceJump types
+  through the keyboard when a box hides itself.
+- Swiggy: in testing, SpaceJump searched for a dish, chose one and went to checkout. It
+  stopped there, because payments are yours.
+- SpaceJump declares itself an accessibility tool, and its banner turns see-through while
+  it touches the screen, so apps that ignored it now take its taps.
+- If a tap does nothing, SpaceJump taps again like a finger. It never does this on send,
+  pay or other sensitive buttons.
+- **Settings > Help > Save screen dump** saves what SpaceJump can read on any screen to
+  Downloads, to help report an app that doesn't work. It skips payment apps.
+
+### Keys
+
+- New Google AI Studio keys starting with `AQ.` work, as well as older `AIza` keys.
+- Settings warns when a key belongs to another service.
+- No part of a key is written to the session log.
+
 ## [Build 30](https://github.com/ManiraM-1/spacejump/releases/tag/build-30) · 21 December 2026
 
 - A reel or the end of SpaceJump's own reply could sound like a new command. On compatible

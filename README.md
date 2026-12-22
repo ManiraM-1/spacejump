@@ -57,6 +57,8 @@ are on the main branch and may be newer than the APK on the Releases page.
   Android version**.
 - An **OpenRouter account with a little credit**. The AI model runs there, and you pay
   OpenRouter directly for what you use. [Getting started](#getting-started) shows how to get one.
+- Optional: a **free Google AI Studio key**, so Gemini hears your commands. See
+  [Hear you better](#hear-you-better-optional).
 
 ---
 
@@ -166,6 +168,23 @@ The key is encrypted with your phone's Android Keystore and is only ever sent to
 To change it later, tap **OpenRouter key** again. **Remove** deletes it from the phone.
 
 That's it. Go back to the home screen and tap **Talk**.
+
+### Hear you better (optional)
+
+**On-device speech.** In settings, tap **On-device speech** and then **Download**. SpaceJump
+downloads free English and Telugu speech models once, about 207 MB, best on Wi-Fi. They run
+on your phone. Until the download finishes, your phone's own recognizer is used.
+
+**Gemini hears your commands.** With a free Google AI Studio key, Gemini listens to each
+command too. This fixes most mishearing of accents, names and food words.
+
+1. Go to **[aistudio.google.com](https://aistudio.google.com)** and sign in with Google.
+2. Tap **Get API key**, then **Create API key**, then copy it. New keys start with `AQ.`.
+3. In SpaceJump's settings, tap **Free Google AI brain**, paste the key and tap **Save and turn on**.
+
+With a key saved, the recording of each spoken command is sent to Google. On the free tier,
+Google may use what it receives to improve its products. Your OpenRouter models still do the
+thinking.
 
 ### Choose models (optional)
 
@@ -307,7 +326,9 @@ what was heard, what the AI replied, and any error.
 | **Model Error** with "HTTP 402" | Your OpenRouter credit has run out. Add credit. |
 | **Model Error** with "HTTP 401" | The key is wrong or was deleted. Create a new one and save it. |
 | **Model Error** with "HTTP 404" or "no endpoints" | That model ID isn't available. Pick another, or reset to the defaults. |
-| It doesn't hear me | Check the microphone permission. Some phones also need the **Google** app installed and up to date, because it provides speech recognition. |
+| It doesn't hear me | Check the microphone permission. If on-device speech isn't downloaded, SpaceJump uses the phone's recognizer, and some phones need the **Google** app installed and up to date for it. |
+| It mishears me | Add a free Google AI Studio key so Gemini hears your commands. See [Hear you better](#hear-you-better-optional). In **Settings → Help → Session log**, each command shows "Gemini heard: …", or why Gemini couldn't hear it. |
+| An app ignores SpaceJump's taps | In **Settings → Help**, tap **Save screen dump**, open the app within 6 seconds, and attach the saved file from Downloads to an issue. |
 | It beeps each time it starts listening | That's Android's speech recognizer. Some phones let you turn the sound off in the Google app's voice settings. |
 | It doesn't hear me without internet | Offline listening needs a supported phone and a downloaded speech pack. Open **Settings**, search for **offline speech recognition** (on some phones it is under **Google → Voice**), and download your language. |
 | It stops listening after a while | A session ends after 5 idle minutes. Tap **Talk** to start another. If it stops earlier, check your phone's battery settings. |
@@ -323,7 +344,7 @@ what was heard, what the AI replied, and any error.
 
 ```mermaid
 flowchart LR
-    A[You speak] --> B[Android speech<br/>recognizer]
+    A[You speak] --> B[On-device speech,<br/>Gemini or the phone's recognizer]
     B -->|words as you say them| C[Agent loop]
     C -->|on-screen items +<br/>optional screenshot| D[Vision model<br/>on OpenRouter]
     D -->|actions, streamed<br/>one line at a time| C
@@ -332,10 +353,13 @@ flowchart LR
     F -->|new screen| C
 ```
 
-1. **Listen.** Android turns your voice into text. SpaceJump checks for instant commands
-   and simple app requests it can handle on the phone.
+1. **Listen.** The on-device model turns your voice into text. With a Google key saved,
+   Gemini hears each command too, and its answer is used. Without the on-device models,
+   Android's recognizer is used. SpaceJump checks for instant commands and simple app
+   requests it can handle on the phone.
 2. **Look.** The Accessibility service lists the items it can read and where they are.
-   If there's little text or the last step didn't work, it can also take a screenshot.
+   If there's little text, the last step didn't work, or the model asks to look, it also
+   takes a small screenshot.
 3. **Decide.** For tasks that need the AI, SpaceJump sends your request, the list and any
    screenshot to the model through OpenRouter. It streams back moves as small JSON objects:
 
@@ -384,10 +408,14 @@ Each task is limited to 30 moves and 20 rounds, so it can't run away.
   Saying "stop" or tapping **Stop** on the pill stops the current task and keeps listening.
 - **What leaves your phone.** During a session, SpaceJump can send your words, the phone's
   other guesses, on-screen items and screenshots to OpenRouter and your chosen model provider.
-  Stop the session before opening anything private.
+  With a Google AI Studio key saved, the recording of each spoken command also goes to
+  Google. Stop the session before opening anything private.
 
-- **Your key** is stored encrypted on your phone and is only sent to OpenRouter.
-- **No accounts, no analytics, no servers of our own.** SpaceJump talks only to OpenRouter.
+- **Your keys** are stored encrypted on your phone. The OpenRouter key is only sent to
+  OpenRouter, and the Google key only to Google.
+- **No accounts, no analytics, no servers of our own.** SpaceJump talks to OpenRouter, to
+  Google if you saved a Google key, and once to Hugging Face and GitHub to download the
+  speech models.
 
 ---
 

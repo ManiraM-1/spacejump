@@ -52,11 +52,11 @@ android {
 
     buildTypes {
         release {
-            // Test builds are shrunk (unused code and resources removed) to keep them small.
-            val shrink = testBuild != null
-            isMinifyEnabled = shrink
-            isShrinkResources = shrink
-            if (shrink) proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Shrunk (unused code and resources removed) to keep the APK small. Test builds were
+            // shrunk the same way, so the release is built the way it was tested.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (keystorePath != null) signingConfigs.getByName("ci") else signingConfigs.getByName("debug")
         }
     }
