@@ -969,6 +969,7 @@ class Pilot(
         var lastHistory = m.history.size
         /** For each exact screen, what was done the earlier times the mission was on it. */
         val fromHere = mutableListOf<Pair<Screen, MutableList<String>>>()
+        var doneChecked = false
         var lastScreen: Screen? = null
         var lastHiddenNote: String? = null
         var hidden = 0
@@ -1011,8 +1012,18 @@ class Pilot(
                 throw HandBack("This screen is hidden from me, so please carry on yourself. Tell me when you're done.")
             }
             val before = if (speaking) null else fromHere.firstOrNull { it.first.samePlace(screen) }?.second
+            // Back on a screen that looks the same after steps that worked: a camera after a photo, a chat
+            // after a message. That can be "done", not a circle, so the model is asked once before giving up.
+            var doneCheck = false
             if (before != null && before.size >= MAX_VISITS - 1) {
-                throw Halt("Gave up", "I kept coming back to the same screen")
+                if (doneChecked || !lastStepWorked(m)) throw Halt("Gave up", "I kept coming back to the same screen")
+                doneChecked = true
+                doneCheck = true
+                log("Same screen after a step that worked: asking whether the task is done")
+            } else if (stuck >= 1 && !doneChecked && lastStepWorked(m)) {
+                doneChecked = true
+                doneCheck = true
+                log("Screen unchanged after a step that worked: asking whether the task is done")
             }
             val read = now()
             Guard.handBack(screen)?.let { throw HandBack(it) }
@@ -1025,7 +1036,7 @@ class Pilot(
             lastHistory = m.history.size
             val timing = Timing(rounds, settled - began, read - settled, read)
             val historyAt = m.history.size
-            val end = round(m, screen, speaking, budget, timing, before?.lastOrNull())
+            val end = round(m, screen, speaking, budget, timing, before?.lastOrNull(), doneCheck)
             log(timing.line(now()) + (planner.lastTiming?.let { " ($it)" } ?: ""))
             if (!speaking) {
                 val did = m.history.drop(historyAt).filter { acts(it.first) }.joinToString(", ") { MoveCodec.encode(it.first) }
@@ -1043,6 +1054,7 @@ class Pilot(
                     stuck = 0
                     lastScreen = null
                     fromHere.clear()
+                    doneChecked = false
                     budget.moves = 0
                 }
                 RoundEnd.LOOK_AGAIN -> Unit
@@ -1108,6 +1120,10 @@ class Pilot(
         return true
     }
 
+    /** The newest step that touched the phone went through. */
+    private fun lastStepWorked(m: Mission): Boolean =
+        m.history.lastOrNull { acts(it.first) }?.second?.startsWith("ok") == true
+
     /** The moves of the last round left the screen exactly as it was: say so in the history. */
     private fun markNothingChanged(m: Mission, from: Int) {
         if (mission !== m) return
@@ -1170,6 +1186,7 @@ class Pilot(
 
     private suspend fun round(
         m: Mission, screen: Screen, speaking: Boolean, budget: Budget, timing: Timing, beenHere: String?,
+        doneCheck: Boolean = false,
     ): RoundEnd {
         val request = PlanRequest(
             goal = m.goal(), speaking = speaking, history = m.history.toList(), screen = screen,
@@ -1177,6 +1194,7 @@ class Pilot(
             plan = m.plan, beenHere = beenHere, allApps = allAppsIfAsked(m), alsoHeard = m.alsoHeard, englishOnly = !speaksTelugu,
             memory = memory.relevant(m.goal()).map { it.line }, steps = m.goalSteps.toList(), stepAt = m.stepAt,
             typed = m.typedGoal, learning = memory.learning, stuck = m.stuckRounds >= STRONGER_AFTER,
+            doneCheck = doneCheck,
         )
         var end = RoundEnd.LOOK_AGAIN
         var touched = false

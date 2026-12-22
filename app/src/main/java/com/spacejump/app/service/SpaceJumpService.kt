@@ -185,13 +185,11 @@ class SpaceJumpService : AccessibilityService() {
         val key = secrets.openRouterKey
         val freeKey = if (settings.freeBrain) secrets.geminiKey else ""
         if (key.isBlank() && freeKey.isBlank()) return "Add an AI key in Settings first: OpenRouter, or a free Google AI Studio key"
-        val chosen = if (key.isBlank()) null else OpenRouterPlanner(settings.primaryModel, key)
-        val backupId = settings.fallbackModel
-        val chosenBackup = if (key.isBlank() || backupId.isBlank() || backupId == settings.primaryModel) null else OpenRouterPlanner(backupId, key)
-        // Experiment: the free Google AI Studio brain goes first, the user's OpenRouter models back it up.
-        val free = if (freeKey.isBlank()) null else OpenRouterPlanner(settings.freeBrainModel, freeKey, com.spacejump.app.model.Provider.GEMINI)
-        val main = free ?: chosen!!
-        val backup = if (free != null) chosen else chosenBackup
+        val brains = com.spacejump.app.model.Brains.pick(key, freeKey, settings.primaryModel, settings.fallbackModel, settings.freeBrainModel)!!
+        fun brain(b: com.spacejump.app.model.Brains.Brain) =
+            OpenRouterPlanner(b.model, if (b.provider == com.spacejump.app.model.Provider.GEMINI) freeKey else key, b.provider)
+        val main = brain(brains.main)
+        val backup = brains.backup?.let(::brain)
 
         startForegroundNotice()
 
@@ -209,6 +207,10 @@ class SpaceJumpService : AccessibilityService() {
         )
         overlay = statusOverlay
         statusOverlay.show()
+        hands.aside = { away ->
+            statusOverlay.stepAside(away)
+            bar.stepAside(away)
+        }
 
         val voice = Speaker(
             this, settings.language,
@@ -221,7 +223,9 @@ class SpaceJumpService : AccessibilityService() {
         speaker = voice
 
         phone = hands
-        val planner = BackedUpPlanner(main, backup, note = { SessionBus.add(it) })
+        // Racing a slow step against the backup doubles the cost on paid models, so it's only for a
+        // free main model.
+        val planner = BackedUpPlanner(main, backup, note = { SessionBus.add(it) }, race = brains.race)
         val agent = Pilot(
             phone = hands,
             planner = planner,

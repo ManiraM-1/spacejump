@@ -180,6 +180,9 @@ class StatusOverlay(
         root?.keepScreenOn = enabled
     }
 
+    /** Out of the way while SpaceJump touches the screen, so the app under it takes the touch. */
+    fun stepAside(away: Boolean) = StepAside.set(wm, root, away)
+
     fun hide() {
         keepScreenOn(false)
         root?.let { wm.removeView(it) }

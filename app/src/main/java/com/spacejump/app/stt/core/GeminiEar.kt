@@ -28,15 +28,18 @@ class GeminiEar(
     private val url: String = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent",
     timeoutMs: Long = TIMEOUT_MS,
 ) {
+    /** Why a hearing failed: only a used-up allowance or no internet is a reason to stop asking for a while. */
+    enum class Trouble { QUOTA, NETWORK, SLOW, OTHER }
+
     sealed interface Result {
         data class Heard(val said: String, val forMe: Boolean, val ms: Long) : Result
-        data class Failed(val why: String) : Result
+        data class Failed(val why: String, val kind: Trouble = Trouble.OTHER) : Result
     }
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(3, TimeUnit.SECONDS)
-        .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
         .build()
+    private val baseTimeoutMs = timeoutMs
 
     fun hear(audio: FloatArray, guess: String, apps: List<String>, englishOnly: Boolean): Result {
         if (apiKey.isBlank()) return Result.Failed("no Google key")
@@ -52,27 +55,50 @@ class GeminiEar(
                 )
             )
             .put("generationConfig", JSONObject().put("temperature", 0).put("maxOutputTokens", 200).put("responseMimeType", "application/json"))
+        // Longer sentences take longer to send and hear: half a second more per second of speech.
+        val limit = (baseTimeoutMs + audio.size / 16_000.0 * 500).toLong().coerceAtMost(MAX_TIMEOUT_MS)
         val request = Request.Builder().url(url)
             .header("x-goog-api-key", apiKey)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
         return try {
-            http.newCall(request).execute().use { response ->
+            val call = http.newCall(request)
+            call.timeout().timeout(limit, TimeUnit.MILLISECONDS)
+            call.execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val why = runCatching { JSONObject(text).optJSONObject("error")?.optString("message") }.getOrNull()
-                    return Result.Failed("HTTP ${response.code}${why?.takeIf { it.isNotBlank() }?.let { ": ${it.take(80)}" } ?: ""}")
+                    val kind = if (response.code == 429 || why?.contains("quota", true) == true || why?.contains("exhausted", true) == true) Trouble.QUOTA else Trouble.OTHER
+                    return Result.Failed("HTTP ${response.code}${why?.takeIf { it.isNotBlank() }?.let { ": ${it.take(80)}" } ?: ""}", kind)
                 }
                 parse(text, (System.nanoTime() - started) / 1_000_000)
             }
+        } catch (e: java.net.UnknownHostException) {
+            Result.Failed("no internet", Trouble.NETWORK)
+        } catch (e: java.io.InterruptedIOException) {
+            Result.Failed("no answer within ${limit / 1000.0} s", Trouble.SLOW)
+        } catch (e: java.net.ConnectException) {
+            Result.Failed("couldn't connect", Trouble.NETWORK)
         } catch (e: Exception) {
             Result.Failed(e.message?.take(80) ?: e.javaClass.simpleName)
         }
     }
 
     companion object {
+        /**
+         * Whether to stop asking Gemini for a while after a failure. A used-up allowance rests at once;
+         * no internet rests after [NETWORK_FAILS_TO_REST] in a row; a slow or odd answer never does,
+         * so one slow answer can't leave the user with the on-device model's guesses for minutes.
+         */
+        fun rests(kind: Trouble, networkFailsInARow: Int): Boolean = when (kind) {
+            Trouble.QUOTA -> true
+            Trouble.NETWORK -> networkFailsInARow >= NETWORK_FAILS_TO_REST
+            Trouble.SLOW, Trouble.OTHER -> false
+        }
+        const val NETWORK_FAILS_TO_REST = 3
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
-        const val TIMEOUT_MS = 4000L
+        const val TIMEOUT_MS = 3500L
+        const val MAX_TIMEOUT_MS = 6000L
         private const val MAX_APPS = 80
 
         fun prompt(guess: String, apps: List<String>, englishOnly: Boolean): String = buildString {

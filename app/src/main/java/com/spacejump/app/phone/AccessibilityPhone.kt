@@ -24,6 +24,7 @@ import com.spacejump.app.model.Move
 import com.spacejump.app.model.Looks
 import com.spacejump.app.model.Screen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -294,9 +295,26 @@ class AccessibilityPhone(
         delay(120)
     }
 
+    /** Called with true just before a finger touch and false right after, to move SpaceJump's own windows aside. */
+    var aside: ((Boolean) -> Unit)? = null
+
     private suspend fun stroke(path: Path, ms: Long) {
         checkWindows()
-        val done = suspendCancellableCoroutine<Boolean> { cont ->
+        val moved = aside
+        if (moved != null) {
+            withContext(Dispatchers.Main) { moved(true) }
+            delay(ASIDE_SETTLE_MS)
+        }
+        val done = try {
+            touch(path, ms)
+        } finally {
+            if (moved != null) withContext(Dispatchers.Main + NonCancellable) { moved(false) }
+        }
+        if (!done) throw PhoneException("The touch was interrupted")
+    }
+
+    private suspend fun touch(path: Path, ms: Long): Boolean =
+        suspendCancellableCoroutine<Boolean> { cont ->
             val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build()
             val sent = service.dispatchGesture(g, object : AccessibilityService.GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
@@ -309,8 +327,6 @@ class AccessibilityPhone(
             }, null)
             if (!sent && cont.isActive) cont.resume(false)
         }
-        if (!done) throw PhoneException("The touch was interrupted")
-    }
 
     private fun global(action: Int, what: String) {
         checkWindows()
@@ -778,6 +794,8 @@ class AccessibilityPhone(
         const val QUIET_GAP_MS = 200L
         /** How long typing waits for a field that a tap has just opened. */
         const val FIELD_WAIT_MS = 2500L
+        /** Time for Android to see SpaceJump's windows as moved aside before the touch lands. */
+        const val ASIDE_SETTLE_MS = 48L
         /** How long a click has to show any change on screen before it's tapped again like a finger. */
         const val CLICK_ANSWER_MS = 700L
         /** How long a search waits for an app's first screen to show its search bar. */

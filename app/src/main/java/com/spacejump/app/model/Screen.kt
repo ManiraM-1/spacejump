@@ -111,6 +111,8 @@ data class PlanRequest(
     val learning: Boolean = false,
     /** The last steps changed nothing: the stronger model is asked first. */
     val stuck: Boolean = false,
+    /** The last step worked but left the screen looking the same: is the request already done? */
+    val doneCheck: Boolean = false,
 )
 
 /** Tiny brightness pictures of screens and how far apart two of them are. */

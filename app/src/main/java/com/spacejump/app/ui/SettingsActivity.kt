@@ -253,8 +253,8 @@ class SettingsActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle("Free Google AI brain")
             .setMessage(
-                "Get a free key at aistudio.google.com: Get API key, then Create API key, then Copy. New keys start with AQ. SpaceJump tries Google's free model first, " +
-                    "and your OpenRouter models take over when its daily limit is used up. " +
+                "Get a free key at aistudio.google.com: Get API key, then Create API key, then Copy. New keys start with AQ. With this key, Gemini hears your spoken commands, which fixes most mishearing. " +
+                    "Your OpenRouter models still do the thinking; Google's free model thinks only if you have no OpenRouter key, or as the last backup. " +
                     "On the free tier Google may use what's sent, including screenshots, to improve its products. " +
                     "The key is stored encrypted on this phone." +
                     if (secrets.geminiKey.isNotBlank()) "\n\nSaved key: ${ApiKeys.describe(secrets.geminiKey, ApiKeys.Kind.GOOGLE)}" else ""

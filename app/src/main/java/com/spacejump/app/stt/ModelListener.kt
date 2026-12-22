@@ -7,6 +7,7 @@ import android.os.SystemClock
 import com.spacejump.app.agent.Echo
 import com.spacejump.app.speech.Listening
 import com.spacejump.app.stt.core.Endpointer
+import com.spacejump.app.stt.core.GeminiEar
 import com.spacejump.app.stt.core.LanguagePick
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -47,8 +48,7 @@ class ModelListener(
         const val SLOW_MS = 4000L
         const val SLOW_OR_FAILED_LIMIT = 2
         /** After this many failed hearings in a row (a used-up free allowance, no internet), Gemini rests a while. */
-        const val EAR_FAILS_TO_REST = 3
-        const val EAR_REST_MS = 120_000L
+        const val EAR_REST_MS = 60_000L
         /** Under 0.4 s of sound is a click or a breath, not worth asking Gemini about. */
         const val MIN_EAR_SAMPLES = 6_400
     }
@@ -167,7 +167,7 @@ class ModelListener(
         worker.execute {
             try {
                 val entry = SttEngine.englishEntry(context) ?: return@execute
-                val text = SttEngine.get(context, entry).transcribe(audio).trim()
+                val text = Repeats.collapse(SttEngine.get(context, entry).transcribe(audio))
                 if (text.isNotEmpty() && text != partialText) {
                     partialText = text
                     main.post { if (running && endpointer.speaking && speaking == null) onPartial(text) }
@@ -234,12 +234,17 @@ class ModelListener(
                         }
                     }
                     is com.spacejump.app.stt.core.GeminiEar.Result.Failed -> {
-                        earFails++
-                        onNote("Gemini couldn't hear it (${result.why}), using the on-device words")
-                        if (earFails >= EAR_FAILS_TO_REST) {
+                        onNote("Gemini couldn't hear this one (${result.why}), so the on-device words are used for it")
+                        // Only a used-up allowance or no internet stops the asking for a while. A slow
+                        // answer is one slow answer: the next sentence asks again.
+                        if (result.kind == GeminiEar.Trouble.NETWORK) earFails++
+                        if (GeminiEar.rests(result.kind, earFails)) {
                             earRestUntil = SystemClock.elapsedRealtime() + EAR_REST_MS
                             earFails = 0
-                            onNote("Gemini failed ${EAR_FAILS_TO_REST} times in a row, so for 2 minutes only the on-device model hears you")
+                            onNote(
+                                if (result.kind == GeminiEar.Trouble.QUOTA) "Google's free allowance is used up for now, so for a minute only the on-device model hears you"
+                                else "No internet, so for a minute only the on-device model hears you"
+                            )
                         }
                         deliver(modelText, listOfNotNull(other))
                     }
@@ -258,7 +263,7 @@ class ModelListener(
     }
 
     private fun deliver(text: String, others: List<String>) {
-        val t = text.trim()
+        val t = Repeats.collapse(text)
         if (t.isEmpty()) {
             onFinal("", emptyList())
             return
@@ -267,7 +272,7 @@ class ModelListener(
             onNote("Ignored while speaking: $t")
             return
         }
-        onFinal(t, others.map { it.trim() }.filter { it.isNotEmpty() && it != t }.distinct())
+        onFinal(t, others.map { Repeats.collapse(it) }.filter { it.isNotEmpty() && it != t }.distinct())
     }
 
     private fun trouble(reason: String) {

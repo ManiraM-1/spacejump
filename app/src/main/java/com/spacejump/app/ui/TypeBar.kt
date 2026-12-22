@@ -115,6 +115,9 @@ class TypeBar(private val context: Context, private val onSubmit: (String) -> Un
         if (text.isNotEmpty()) onSubmit(text)
     }
 
+    /** Out of the way while SpaceJump touches the screen, so the app under it takes the touch. */
+    fun stepAside(away: Boolean) = StepAside.set(wm, root, away)
+
     fun hide() {
         val view = root ?: return
         field?.let { context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken, 0) }

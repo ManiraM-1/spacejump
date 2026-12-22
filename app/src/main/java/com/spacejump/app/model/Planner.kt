@@ -262,6 +262,8 @@ class BackedUpPlanner(
     private val backup: Planner?,
     private val note: (String) -> Unit = {},
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** Ask the backup too when the main model is slow. Off for paid models, where it doubles the cost. */
+    private val race: Boolean = true,
 ) : Planner {
     override val name: String get() = main.name
 
@@ -322,6 +324,7 @@ class BackedUpPlanner(
             }
             start(first)
             val hedge = launch {
+                if (!race) return@launch
                 delay(hedgeAfter())
                 if (winner.get() == null && jobs[second] == null) {
                     note("${first.name} is slow, asking ${second.name} too")

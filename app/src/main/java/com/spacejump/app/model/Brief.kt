@@ -25,7 +25,8 @@ object Brief {
         if (req.memory.isNotEmpty() || req.learning || memoryWords.any { it in goal }) extra += MEMORY
         if (req.earlier.isNotEmpty()) extra += EARLIER
         if (req.alsoHeard.isNotEmpty()) extra += ALSO_HEARD
-        if (req.beenHere != null) extra += BEEN_HERE
+        if (req.doneCheck) extra += DONE_CHECK
+        else if (req.beenHere != null) extra += BEEN_HERE
         if (req.allApps.isNotEmpty()) extra += INSTALLED
         if (req.typed) extra += TYPED
         AppNotes.forRequest(req.screen.pkg, req.goal).forEach { extra += "APP NOTES, $it" }
@@ -90,6 +91,7 @@ Rules:
     private const val MEMORY = "MEMORY lists what the user told you before (who a name means in an app, which app they use for something): use it to find the right contact or app, and answer \"what do you remember\" from it. Use remember with \"asked\":true only when the user asks you to remember. When LEARNING is on, you may also remember something that clearly helps next time: their word for a contact that differs from the screen's, or the app they chose for a kind of task (kind person, app or habit; said and means short). Never remember message text, numbers, codes, passwords, addresses, health or money. Use forget only when asked."
     private const val EARLIER = "EARLIER lists the user's earlier requests this session: use it for \"it\", \"again\", \"that\" or \"I asked you to\", and to fix what they say went wrong. Asked what they asked before, list their requests from EARLIER in order, each in a few of their own words; the question itself isn't one."
     private const val ALSO_HEARD = "ALSO HEARD lists the recognizer's other guesses for the latest sentence. If the goal's words don't fit the screen or apps, use the guess that does; if none fits, reply asking what they meant."
+    private const val DONE_CHECK = "DONE CHECK: the last step worked, but some screens look the same afterwards (a camera after a photo, a chat after a message, a switch). Read the history: if the request is already done, finish now and say so. Only if it plainly isn't done, try one different step, never the same one again."
     private const val BEEN_HERE = "BEEN HERE: the task was on this exact screen before and what was done didn't help. Try a different way, or reply that you can't and finish."
     private const val INSTALLED = "INSTALLED APPS is every app on the phone: answer questions about the user's apps from it."
     private const val TYPED = "TYPED: the user typed the goal, so it has no speech mistakes."
