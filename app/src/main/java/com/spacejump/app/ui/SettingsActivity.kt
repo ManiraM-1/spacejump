@@ -301,6 +301,10 @@ class SettingsActivity : AppCompatActivity() {
                         secrets.openRouterKey = value
                         toast("Saved, but OpenRouter keys start with sk-or-. Check you copied the whole key")
                     }
+                    !ApiKeys.looksWhole(value) -> {
+                        secrets.openRouterKey = value
+                        toast("Saved, but it's not the usual length. Check you copied the whole key")
+                    }
                     else -> {
                         secrets.openRouterKey = value
                         toast("Key saved")

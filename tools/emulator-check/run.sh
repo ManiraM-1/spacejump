@@ -29,16 +29,15 @@ $UI shot 04-speech-done
 # Free Google brain dialog.
 $UI tap "Free Google AI brain"
 $UI shot 05-free-brain
-adb shell input keyevent KEYCODE_BACK
-sleep 1
+$UI tap Cancel
 # A made-up OpenRouter key, so a session can start and the 401 path shows.
 $UI tap "OpenRouter key"
 $UI tap class:android.widget.EditText
 adb shell input text "sk-or-v1-emulatorcheck0000"
 $UI tap Save
 $UI shot 06-key-saved
-adb shell input keyevent KEYCODE_BACK
-sleep 2
+adb shell am start -n $PKG/com.spacejump.app.ui.MainActivity
+sleep 3
 # Type a command on the main screen: it starts a session.
 $UI tap type_field
 adb shell input text "open%sthe%scalculator"

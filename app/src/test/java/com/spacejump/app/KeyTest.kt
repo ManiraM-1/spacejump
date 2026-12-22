@@ -29,6 +29,8 @@ class KeyTest {
         assertEquals(ApiKeys.Kind.GOOGLE, ApiKeys.kind("AIzaSyExample"))
         assertEquals(ApiKeys.Kind.UNKNOWN, ApiKeys.kind("hello"))
         assertEquals("none saved", ApiKeys.describe(""))
+        assertTrue(ApiKeys.looksWhole("sk-or-v1-" + "a".repeat(64)))
+        assertEquals(false, ApiKeys.looksWhole("sk-or-v1-abc"))
         assertEquals("sk-or-…6789, 22 characters", ApiKeys.describe("sk-or-v1-0000000006789"))
     }
 

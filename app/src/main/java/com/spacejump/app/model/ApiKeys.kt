@@ -23,6 +23,11 @@ object ApiKeys {
         else -> Kind.UNKNOWN
     }
 
+    private val openRouterShape = Regex("^sk-or-v1-[0-9a-f]{64}$")
+
+    /** An OpenRouter key of the usual length and letters. False suggests it was copied only in part. */
+    fun looksWhole(key: String): Boolean = kind(key) != Kind.OPENROUTER || openRouterShape.matches(key)
+
     /** Safe to show and log: the start and the last four characters, never the key itself. */
     fun describe(key: String): String = when {
         key.isEmpty() -> "none saved"

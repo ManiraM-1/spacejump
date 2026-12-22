@@ -32,17 +32,19 @@ def nodes():
 
 
 def find(label):
+    """An exact match on text, id or description first; a view whose text starts with it second."""
     want = label.lower()
-    for n in nodes():
-        if want.startswith("class:"):
-            if (n.get("class") or "").lower() == want[6:]:
-                return n
-            continue
+    found = nodes()
+    if want.startswith("class:"):
+        return next((n for n in found if (n.get("class") or "").lower() == want[6:]), None)
+    for n in found:
         text = (n.get("text") or "").lower()
         rid = (n.get("resource-id") or "").split("/")[-1].lower()
         desc = (n.get("content-desc") or "").lower()
-        if want in (text, rid, desc) or (len(want) > 3 and text.startswith(want)):
+        if want in (text, rid, desc):
             return n
+    if len(want) > 3:
+        return next((n for n in found if (n.get("text") or "").lower().startswith(want)), None)
     return None
 
 
