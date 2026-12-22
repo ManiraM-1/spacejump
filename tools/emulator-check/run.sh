@@ -36,6 +36,7 @@ $UI tap Cancel
 $UI tap "OpenRouter key"
 $UI tap class:android.widget.EditText
 adb shell input text "sk-or-v1-emulatorcheck0000"
+$UI shot 06a-key-typed
 $UI tap Save
 $UI shot 06-key-saved
 adb shell am start -n $PKG/com.spacejump.app.ui.MainActivity
@@ -44,8 +45,10 @@ sleep 3
 $UI tap type_field
 adb shell input text "open%sthe%scalculator"
 $UI tap type_send
-sleep 20
+sleep 25
 $UI shot 07-after-typed
+# What the app writes to its session log, as a user would see it in Settings > Session log.
+adb logcat -d -s SpaceJump:I | tail -40
 adb shell am start -n $PKG/com.spacejump.app.ui.MainActivity
 sleep 3
 $UI shot 08-main-live
