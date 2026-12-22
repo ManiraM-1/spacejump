@@ -2,6 +2,7 @@
 # The emulator check: installs the combined test app on a CI emulator and walks through the
 # first run as a user would. Screenshots and the session log are kept as an artifact.
 set -u
+pip install --quiet pillow >/dev/null 2>&1 || true
 PKG=com.spacejump.app.combinedtest
 UI="python3 tools/emulator-check/ui.py"
 mkdir -p shots
@@ -48,6 +49,8 @@ adb shell am start -n $PKG/com.spacejump.app.ui.MainActivity
 sleep 3
 $UI shot 08-main-live
 adb logcat -d -s SpaceJump:I > shots/session-log.txt
-adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime" -A 20 > shots/crashes.txt || true
+PID=$(adb shell pidof $PKG || true)
+echo "---- app log (pid $PID)"; [ -n "$PID" ] && adb logcat -d --pid "$PID" | grep -v "^--" | tail -150
+adb logcat -d | grep -E "FATAL EXCEPTION" -A 25 > shots/crashes.txt || true
 echo "---- session log"; cat shots/session-log.txt
 echo "---- crashes"; cat shots/crashes.txt

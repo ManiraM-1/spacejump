@@ -18,8 +18,12 @@ def adb(*args, binary=False):
 
 
 def nodes():
-    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+    adb("shell", "rm", "-f", "/sdcard/ui.xml")
+    said = adb("shell", "uiautomator", "dump", "/sdcard/ui.xml").strip()
     xml = adb("shell", "cat", "/sdcard/ui.xml")
+    if "<hierarchy" not in xml:
+        print(f"  (no screen dump: {said[:160]})")
+        return []
     try:
         root = ET.fromstring(xml[xml.index("<?xml"):] if "<?xml" in xml else xml)
     except Exception:
@@ -60,8 +64,23 @@ def main():
     cmd, arg = sys.argv[1], sys.argv[2]
     wait = float(sys.argv[sys.argv.index("--wait") + 1]) if "--wait" in sys.argv else 10
     if cmd == "shot":
-        with open(f"shots/{arg}.png", "wb") as f:
+        path = f"shots/{arg}.png"
+        with open(path, "wb") as f:
             f.write(adb("exec-out", "screencap", "-p", binary=True))
+        texts = [n.get("text") for n in nodes() if n.get("text")]
+        print(f"== {arg}: {' | '.join(texts)[:600]}")
+        print("   " + adb("shell", "dumpsys activity activities | grep -m1 ResumedActivity").strip())
+        try:
+            # A small copy of the screen in the log, because artifacts aren't always reachable.
+            from PIL import Image
+            import base64, io
+            img = Image.open(path).convert("RGB")
+            img.thumbnail((420, 940))
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=60)
+            print(f"SHOT {arg} " + base64.b64encode(buf.getvalue()).decode())
+        except Exception as e:
+            print(f"   (no small copy: {e})")
         return
     node = wait_for(arg, wait)
     if node is None:
