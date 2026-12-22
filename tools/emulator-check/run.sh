@@ -19,15 +19,11 @@ sleep 6
 $UI shot 01-main
 $UI tap settings
 $UI shot 02-settings
-# On-device speech: offer, then download.
+# On-device speech: the offer shows (the download itself was checked in earlier runs).
 $UI tap "On-device speech"
 $UI shot 03-speech-offer
-$UI tap Download
-for i in $(seq 1 60); do
-  sleep 10
-  if $UI has "On-device speech" --wait 2 >/dev/null && adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb shell cat /sdcard/ui.xml | grep -q 'text="On"'; then break; fi
-done
-$UI shot 04-speech-done
+adb shell input keyevent KEYCODE_BACK
+sleep 1
 # Free Google brain dialog.
 $UI tap "Free Google AI brain"
 $UI shot 05-free-brain
@@ -39,14 +35,35 @@ adb shell input text "sk-or-v1-emulatorcheck0000"
 $UI shot 06a-key-typed
 $UI tap Save
 $UI shot 06-key-saved
-$UI tap back
+main_screen() {
+  for i in 1 2 3; do
+    if $UI has type_field --wait 3 >/dev/null; then return 0; fi
+    adb shell input keyevent KEYCODE_BACK
+    sleep 2
+  done
+  adb shell am start -n $PKG/com.spacejump.app.ui.MainActivity
+  sleep 3
+}
+typed() {
+  main_screen
+  $UI tap type_field --wait 10
+  sleep 1
+  adb shell input text "$1"
+  sleep 1
+  adb shell input keyevent KEYCODE_ENTER
+}
+# 1. Search inside an app with no search link, without the AI: Settings has a search bar.
+typed "search%sfor%swifi%sin%ssettings"
+sleep 15
+$UI shot 07-in-app-search
+# 2. A longer request ending with an app: the app opens first, then the AI is asked (made-up key: 401).
+adb shell input keyevent KEYCODE_HOME
 sleep 2
-# Type a command on the main screen: it starts a session.
-$UI tap type_field
-adb shell input text "open%sthe%scalculator"
-adb shell input keyevent KEYCODE_ENTER
-sleep 25
-$UI shot 07-after-typed
+adb shell am start -n $PKG/com.spacejump.app.ui.MainActivity
+sleep 3
+typed "I%swant%sto%scheck%sthe%sbattery%sin%ssettings"
+sleep 20
+$UI shot 07b-opened-first
 # What the app writes to its session log, as a user would see it in Settings > Session log.
 adb logcat -d -s SpaceJump:I | tail -40
 adb shell am start -n $PKG/com.spacejump.app.ui.MainActivity

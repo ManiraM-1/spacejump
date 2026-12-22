@@ -76,8 +76,8 @@ class Pilot(
         /** After a "no", the next sentence still counts as a fix to the same task for this long. */
         const val FIX_WINDOW_MS = 30_000L
         /** Finished tasks stay in the model's view for this long, so "close it" or "I asked you to" make sense. */
-        const val EARLIER_KEEP_MS = 10 * 60_000L
-        const val EARLIER_MAX = 4
+        const val EARLIER_KEEP_MS = 30 * 60_000L
+        const val EARLIER_MAX = 8
         /** Coming back to the exact same screen this many times means it's going round in circles. */
         const val MAX_VISITS = 3
         /** At most this many recent app cards are swiped away by "close everything". */
@@ -131,6 +131,8 @@ class Pilot(
         var askOnly = false
         /** A plain "open X" or "search for Y on X" that runs without the model. */
         var fast: FastPath.Ask? = null
+        /** The app a longer request ends with, opened before the model is asked. */
+        var leadApp: String? = null
         /** The user said "no": the next sentence fixes this task, even a little later. */
         var waitingFix = false
         /** Finish was refused once because the screen hadn't changed yet. */
@@ -526,7 +528,12 @@ class Pilot(
         // A task waiting for the user's part takes what they say next as part of it.
         val recentlyEnded = current?.endedAt?.let { now() - it < window } == true || (current != null && resumable() === current)
         val idle = running == null
-        val target = if (current != null && !current.cancelled && (running != null || recentlyEnded)) {
+        val question = final && (StatusQuestion.aboutTheAssistant(heard) || StatusQuestion.aboutMyRequests(heard))
+        // A question about earlier work starts afresh, so the finished task shows in its EARLIER list
+        // instead of the question being read as a change to that task.
+        val asksAfresh = question && idle && current?.askOnly != true
+        val amending = current != null && !current.cancelled && (running != null || recentlyEnded) && !asksAfresh
+        val target = if (amending && current != null) {
             current.earlier.add(current.hearing)
             current.hearing = heard
             current.final = final
@@ -549,8 +556,15 @@ class Pilot(
             }
         }
         target.alsoHeard = if (final) nextAlso else emptyList()
-        target.askOnly = final && idle && StatusQuestion.aboutTheAssistant(heard)
+        // "Earlier," or "after that" right after such a question goes with the question.
+        val followsQuestion = amending && current?.askOnly == true && Words.of(heard).size <= 4
+        target.askOnly = final && idle && (question || followsQuestion)
         target.fast = if (final && idle && !target.askOnly) FastPath.parse(heard) else null
+        target.leadApp = if (final && idle && !target.askOnly && target.fast == null && target.history.isEmpty()) {
+            FastPath.leadApp(heard)
+        } else {
+            null
+        }
         if (!final) live = target
         start(target)
         return target
@@ -765,22 +779,27 @@ class Pilot(
 
     /** One line about a task for the model's EARLIER list. */
     private fun summary(m: Mission): String {
-        val said = (m.earlier + m.hearing).filter { it.isNotBlank() }.joinToString(" / ") { it.trim() }.take(160)
+        val said = (m.earlier + m.hearing).filter { it.isNotBlank() }.joinToString(" / ") { it.trim() }.take(200)
         val did = m.steps.takeLast(6).joinToString(", ").ifEmpty { "nothing on screen" }
         val result = (m.answer ?: m.note).takeIf { it.isNotBlank() }?.let { "; result: ${it.take(100)}" }.orEmpty()
         val problem = m.problem?.let { "; problem: ${it.take(80)}" }.orEmpty()
-        return "\u201C$said\u201D: $did$result$problem"
+        return "the user said \u201C$said\u201D; you did: $did$result$problem"
     }
 
     private fun remembered(m: Mission) {
         past.removeAll { it.mission === m }
+        // A question about earlier work is not itself a request to list later.
+        if (m.askOnly) return
         past.addLast(Past(m, summary(m), now()))
         while (past.size > EARLIER_MAX) past.removeFirst()
     }
 
     private fun earlierTasks(): List<String> {
         val t = now()
-        return past.filter { t - it.at <= EARLIER_KEEP_MS }.takeLast(EARLIER_MAX).map { it.text }
+        return past.filter { t - it.at <= EARLIER_KEEP_MS }.takeLast(EARLIER_MAX).mapIndexed { i, p ->
+            val mins = (t - p.at) / 60_000
+            "${i + 1}. (${if (mins < 1) "just now" else "$mins min ago"}) ${p.text}"
+        }
     }
 
     private suspend fun run(m: Mission, token: Int) {
@@ -903,6 +922,10 @@ class Pilot(
             m.fast = null
             if (quickPath(m, ask, budget)) return
         }
+        m.leadApp?.let { app ->
+            m.leadApp = null
+            openFirst(m, app, budget)
+        }
         var rounds = 0
         var totalRounds = 0
         var earlyRounds = 0
@@ -979,6 +1002,24 @@ class Pilot(
                 }
             }
         }
+    }
+
+    /**
+     * "Order me something on Swiggy": Swiggy opens straight away, without waiting for the model to
+     * say so. Only an app that is surely installed, and only when it isn't already in front.
+     */
+    private suspend fun openFirst(m: Mission, name: String, budget: Budget) {
+        val apps = appList ?: phone.installedApps().also { appList = it }
+        val found = AppMatch.find(name, apps) as? AppMatch.Result.Found ?: return
+        val screen = try {
+            phone.capture(includeImage = false)
+        } catch (e: PhoneException) {
+            return
+        }
+        if (screen.pkgs.contains(found.app.pkg)) return
+        val move = Move.Launch(found.app.label)
+        log("Quick: opening ${found.app.label} first")
+        carryOut(move, m, screen, budget)
     }
 
     /** "Open X" or "search for Y on X" without the model. False when it didn't work, so the model takes over. */
@@ -1168,6 +1209,8 @@ class Pilot(
                                     base = fresh
                                 }
                             }
+                            // Typing right after a tap waits for the page the tap opened to settle.
+                            if (touched && act is Move.Type) phone.waitQuiet()
                             val ok = carryOut(act, m, base, budget)
                             touched = true
                             lastAct = act

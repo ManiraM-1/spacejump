@@ -271,8 +271,11 @@ class AccessibilityPhone(
     // ---- text ----
 
     private suspend fun type(text: String, submit: Boolean, screen: Screen) {
-        val field = service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: focusOnlyField(screen)
-            ?: throw PhoneException("No text field is selected: tap one first")
+        val field = awaitField(screen) ?: throw PhoneException("No text field is selected: tap one first")
+        fill(field, text, submit)
+    }
+
+    private suspend fun fill(field: AccessibilityNodeInfo, text: String, submit: Boolean) {
         if (field.isPassword) throw PhoneException("SpaceJump never types passwords. Please type it yourself")
         // The field's old text is replaced, not added to: typing the same name again into a search
         // box that already holds it used to make "NameName" and nothing matched.
@@ -288,6 +291,62 @@ class AccessibilityPhone(
         if (submit && !field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) {
             throw PhoneException("Typed, but this keyboard has no action key to press")
         }
+    }
+
+    /**
+     * The field to type into. A tap that opens a search page is followed straight away by the
+     * typing, while the new page is still sliding in, so this waits a moment for its field: the
+     * one with focus, or the only (search) field on the live screen, which it then selects.
+     */
+    private suspend fun awaitField(screen: Screen?): AccessibilityNodeInfo? {
+        val until = SystemClock.elapsedRealtime() + FIELD_WAIT_MS
+        var first = true
+        while (true) {
+            service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let { return it }
+            if (first && screen != null) focusOnlyField(screen)?.let { return it }
+            first = false
+            val (nodes, views) = liveViews()
+            val i = SearchEntry.field(views)
+            if (i >= 0) return select(nodes[i])
+            if (SystemClock.elapsedRealtime() >= until) return null
+            delay(150)
+        }
+    }
+
+    private suspend fun select(node: AccessibilityNodeInfo): AccessibilityNodeInfo {
+        checkNode(node)
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        delay(200)
+        return service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: node
+    }
+
+    /** The views of the app in front as they are now, not as the last reading saw them. */
+    private fun liveViews(): Pair<List<AccessibilityNodeInfo>, List<SearchEntry.View>> {
+        val root = service.rootInActiveWindow ?: return emptyList<AccessibilityNodeInfo>() to emptyList()
+        if (root.packageName?.toString() == service.packageName) return emptyList<AccessibilityNodeInfo>() to emptyList()
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        while (queue.isNotEmpty() && nodes.size < LIVE_MAX_NODES) {
+            val n = queue.removeFirst()
+            if (n.isVisibleToUser) nodes.add(n)
+            for (i in 0 until n.childCount) n.getChild(i)?.let(queue::add)
+        }
+        val r = Rect()
+        val views = nodes.map { n ->
+            n.getBoundsInScreen(r)
+            SearchEntry.View(
+                text = n.text?.toString().orEmpty(),
+                desc = n.contentDescription?.toString().orEmpty(),
+                hint = n.hintText?.toString().orEmpty(),
+                id = n.viewIdResourceName.orEmpty(),
+                editable = n.isEditable,
+                top = r.top,
+                width = r.width(),
+                height = r.height(),
+            )
+        }
+        return nodes to views
     }
 
     private suspend fun focusOnlyField(screen: Screen): AccessibilityNodeInfo? {
@@ -350,7 +409,10 @@ class AccessibilityPhone(
             "com.google.android.apps.maps" -> "geo:0,0?q=$q"
             "com.android.chrome" -> "https://www.google.com/search?q=$q"
             "com.spotify.music" -> "spotify:search:$q"
-            else -> throw PhoneException("This app can't open search results directly: open it and use its search box")
+            else -> {
+                searchInside(pkg, name, query)
+                return
+            }
         }
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         checkWindows()
@@ -360,6 +422,36 @@ class AccessibilityPhone(
             throw PhoneException("This app didn't open its search: open it and use its search box")
         }
         if (waitFor(4000) { SplitState.shows(windowsNow(), pkg) }) delay(600)
+    }
+
+    /**
+     * Apps without a search link: open the app, find its search bar, open it, type and press
+     * search, checking each step on the live screen. When a step can't be done the app is left
+     * open, so the model carries on from what's on screen.
+     */
+    private suspend fun searchInside(pkg: String, name: String, query: String) {
+        startApp(pkg, name, beside = false)
+        if (!waitFor(5000) { frontPackage() == pkg }) throw PhoneException("\"$name\" didn't open")
+        // Apps often show a splash screen first: wait for a search bar to appear on the real one.
+        var entry: AccessibilityNodeInfo? = null
+        val until = SystemClock.elapsedRealtime() + ENTRY_WAIT_MS
+        while (entry == null && SystemClock.elapsedRealtime() < until) {
+            delay(250)
+            if (frontPackage() != pkg) continue
+            val (nodes, views) = liveViews()
+            val i = SearchEntry.pick(views, bounds().height())
+            if (i >= 0) entry = nodes[i]
+        }
+        val found = entry ?: throw PhoneException("Opened $name, but no search bar showed on its first screen. Find the search on the screen")
+        checkNode(found)
+        if (!found.isEditable && !clickNode(found)) {
+            val r = Rect()
+            found.getBoundsInScreen(r)
+            tap(r.exactCenterX(), r.exactCenterY())
+        }
+        val field = awaitField(null) ?: throw PhoneException("Opened $name's search, but its text box didn't show. Look at the screen")
+        fill(field, query, submit = true)
+        delay(400)
     }
 
     override suspend fun closeFrontApp(selfPkg: String) {
@@ -552,6 +644,11 @@ class AccessibilityPhone(
         const val SHOT_GAP_MS = 350L
         /** The screen counts as settled after this long with no accessibility events... */
         const val QUIET_GAP_MS = 200L
+        /** How long typing waits for a field that a tap has just opened. */
+        const val FIELD_WAIT_MS = 2500L
+        /** How long a search waits for an app's first screen to show its search bar. */
+        const val ENTRY_WAIT_MS = 6000L
+        const val LIVE_MAX_NODES = 500
         /** ...or after this long at most, because video and animations never stop sending events. */
         const val QUIET_MAX_MS = 700L
         const val ROOT_TRIES = 15

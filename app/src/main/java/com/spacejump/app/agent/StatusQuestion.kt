@@ -69,6 +69,16 @@ object StatusQuestion {
         return words.take(4).contains("you") && words.none { it in notAboutStatus }
     }
 
+    private val askVerbs = setOf("ask", "asked", "say", "said", "tell", "told", "want", "wanted", "request", "requested")
+    private val pastWords = setOf("you", "earlier", "before", "first", "last", "today")
+
+    /** "What did I ask you earlier?": a question about the user's own earlier requests. */
+    fun aboutMyRequests(utterance: String): Boolean {
+        val words = withoutPoliteness(Words.of(utterance))
+        if (words.size < 3 || words.size > 12 || words.first() !in Utterance.questionStarts) return false
+        return "i" in words && words.any { it in askVerbs } && words.any { it in pastWords }
+    }
+
     fun answer(report: MissionReport?, question: String = ""): String {
         if (report == null) return "I haven't done anything yet. Tell me what you'd like."
         val asked = Words.of(question)

@@ -119,4 +119,25 @@ object FastPath {
         if (from >= words.size) return null
         return Ask.Search(app.joinToString(" "), said(from, words.size))
     }
+
+    /** Words that point at what's on screen now: opening another app first would lose it. */
+    private val here = setOf("this", "that", "it", "these", "those", "here", "screen", "above", "current", "share", "forward")
+    private val leadMarks = setOf("on", "in", "using", "via")
+
+    /**
+     * The app a longer request ends with ("order me something on Swiggy"), so it can be opened
+     * while the model is still to be asked: one round of the model saved. Null when the request
+     * names no app at its end, or points at what's on screen now.
+     */
+    fun leadApp(text: String): String? {
+        val original = text.split(splitter).filter { it.isNotEmpty() }
+        val words = original.map { it.lowercase() }
+        if (words.size < 3 || words.size > 30) return null
+        if (words.any { it in here }) return null
+        val trimmed = words.dropLastWhile { it in fillers || it == "please" }
+        val at = (trimmed.size - 2 downTo maxOf(1, trimmed.size - 4)).firstOrNull { trimmed[it] in leadMarks } ?: return null
+        val name = original.subList(at + 1, trimmed.size).filter { it.lowercase() !in fillers }
+        if (name.isEmpty() || name.size > 3 || name.all { it.lowercase() in notAnApp }) return null
+        return name.joinToString(" ")
+    }
 }

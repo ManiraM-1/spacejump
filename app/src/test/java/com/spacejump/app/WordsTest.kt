@@ -129,12 +129,12 @@ class WordsTest {
         val text = Brief.user(
             PlanRequest(
                 goal = "open the temple app\nnot YouTube", speaking = false, history = emptyList(), screen = screen,
-                apps = listOf("Vaikunta Darshan"), earlier = listOf("\u201Copen YouTube\u201D: Opened YouTube"),
+                apps = listOf("Vaikunta Darshan"), earlier = listOf("1. (2 min ago) the user said \u201Copen YouTube\u201D; you did: Opened YouTube"),
             )
         )
         assertTrue(text.contains("LATEST (corrects anything above): not YouTube"))
         assertTrue(text.contains("APPS: Vaikunta Darshan"))
-        assertTrue(text.contains("EARLIER (oldest first):\n- \u201Copen YouTube\u201D: Opened YouTube"))
+        assertTrue(text.contains("EARLIER (the user's earlier requests this session, oldest first):\n1. (2 min ago) the user said \u201Copen YouTube\u201D"))
         val one = Brief.user(PlanRequest("open YouTube", false, emptyList(), screen))
         assertFalse(one.contains("LATEST"))
         assertFalse(one.contains("APPS"))

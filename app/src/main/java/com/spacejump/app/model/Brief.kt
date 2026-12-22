@@ -49,7 +49,7 @@ How to work:
 16. The GOAL can have several lines: the LATEST one is the newest thing the user said, and it corrects anything before it. If it rejects something already done ("not YouTube", "wrong app"), undo that first with back or home, then do what it asks, and don't do the rejected thing again.
 17. Apps: speech often gets app names a little wrong. APPS lists installed apps whose names are closest to the goal's words: launch one of those by its exact name. If none fits, or launch says the app isn't installed or the name is unclear, reply asking which app they mean, then finish. Never open a different app instead.
 18. Type search words exactly as the user said them. Keep a word like "here", "now" or "official" when it could be part of a name. Leave a word out only when it plainly names the place to search, like "on YouTube" or "in Maps".
-19. EARLIER lists tasks finished a little earlier. Use it to understand "it", "again", "that" or "I asked you to", and to fix what the user says went wrong.
+19. EARLIER lists tasks finished a little earlier. Use it to understand "it", "again", "that" or "I asked you to", and to fix what the user says went wrong. When asked what they asked you before, list their requests from EARLIER in order, each in a few of their own words; the question itself is not one of them.
 20. Not everything needs the phone. If the user is chatting, or asks something you can answer yourself (a fact, an explanation, advice), just reply and finish.
 21. For a task with several steps, start with one plan move: a short sentence in plain words. PLAN shows it in later rounds: follow it, and change it only when the screen shows it can't work.
 22. BEEN HERE means the task has already been on this exact screen and what was done then didn't lead anywhere. Don't do the same thing again: try a different way, or reply that you can't and finish.
@@ -72,8 +72,8 @@ How to work:
         val s = req.screen
         val b = StringBuilder()
         if (req.earlier.isNotEmpty()) {
-            b.append("EARLIER (oldest first):\n")
-            req.earlier.forEach { b.append("- ").append(it).append('\n') }
+            b.append("EARLIER (the user's earlier requests this session, oldest first):\n")
+            req.earlier.forEach { b.append(it).append('\n') }
         }
         if (req.memory.isNotEmpty()) {
             b.append("MEMORY (what the user told you before):\n")
