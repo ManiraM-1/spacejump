@@ -86,15 +86,6 @@ object KeepOnDialog {
         openAppInfo(activity)
     }
 
-    /** Shown once, the first time the switch is on, on phones known to close apps fully. */
-    fun offerOnce(activity: Activity) {
-        val family = KeepOn.family(Build.MANUFACTURER.ifBlank { Build.BRAND })
-        if (family == KeepOn.Family.OTHER) return
-        val prefs = activity.getSharedPreferences("keep_on", Activity.MODE_PRIVATE)
-        if (prefs.getBoolean("offered", false)) return
-        prefs.edit().putBoolean("offered", true).apply()
-        showSteps(activity)
-    }
 
     private fun openAccessibility(activity: Activity) {
         try {

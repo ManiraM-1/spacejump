@@ -11,7 +11,7 @@ object OffReason {
 
     enum class SelfOffWhy { PAYMENT_APP, PAYMENT_SCREEN, EXCLUDED_APP, BEFORE_PAYING }
 
-    data class SelfOff(val at: Long, val why: SelfOffWhy, val app: String)
+    data class SelfOff(val at: Long, val why: SelfOffWhy, val app: String, val seen: String = "")
 
     /** One of Android's records of how SpaceJump's process ended. */
     data class Exit(val at: Long, val reason: Int, val description: String?)
@@ -57,8 +57,10 @@ object OffReason {
             phoneClosedIt = false, kind = "payment app opened: $app",
         )
         SelfOffWhy.PAYMENT_SCREEN -> Explanation(
-            "SpaceJump turned its own access off because a payment, wallet or UPI PIN screen opened in $app. Turn SpaceJump back on after you finish there.",
-            phoneClosedIt = false, kind = "payment screen opened: $app",
+            "SpaceJump turned its own access off because a payment, wallet or UPI PIN screen opened in $app" +
+                (if (s.seen.isNotBlank()) " (it showed \u201C${s.seen}\u201D)" else "") +
+                ". Turn SpaceJump back on after you finish there.",
+            phoneClosedIt = false, kind = "payment screen opened: $app" + (if (s.seen.isNotBlank()) " (${s.seen})" else ""),
         )
         SelfOffWhy.EXCLUDED_APP -> Explanation(
             "SpaceJump turned its own access off because $app opened. You chose $app in Excluded apps. Turn SpaceJump back on after you close $app.",

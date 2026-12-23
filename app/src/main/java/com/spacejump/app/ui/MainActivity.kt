@@ -249,7 +249,6 @@ class MainActivity : AppCompatActivity() {
         talk.setBackgroundResource(if (running) R.drawable.bg_talk_stop else R.drawable.bg_talk)
         talk.setTextColor(ContextCompat.getColor(this, if (running) R.color.stop_text else R.color.bg))
 
-        if (Setup.accessibilityOn() && !running) KeepOnDialog.offerOnce(this)
         if (missing.isEmpty() || running) {
             offReason = null
             setupCard.visibility = View.GONE

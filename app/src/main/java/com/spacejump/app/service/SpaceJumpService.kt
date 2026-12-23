@@ -153,7 +153,7 @@ class SpaceJumpService : AccessibilityService() {
      * when known; [byUser] is the "Turn off before paying" button. Only the note about why is new:
      * when and whether this runs is the payment rule, unchanged.
      */
-    fun turnOffAccess(trigger: String? = null, byUser: Boolean = false, screen: String? = null) {
+    fun turnOffAccess(trigger: String? = null, byUser: Boolean = false, screen: com.spacejump.app.phone.PayScreen.Hit? = null) {
         if (disabling) return
         disabling = true
         handler.removeCallbacksAndMessages(null)
@@ -173,15 +173,15 @@ class SpaceJumpService : AccessibilityService() {
     }
 
     /** Saves why SpaceJump is turning itself off. Returns the sentence for the notice. */
-    private fun noteSelfOff(trigger: String?, byUser: Boolean, screen: String?): String {
+    private fun noteSelfOff(trigger: String?, byUser: Boolean, screen: com.spacejump.app.phone.PayScreen.Hit?): String {
         if (byUser) {
             AccessRecord.selfOff(this, OffReason.SelfOffWhy.BEFORE_PAYING, "")
             return "turned off before paying"
         }
         if (screen != null) {
             val app = trigger?.let { appLabel(it) } ?: "an app"
-            AccessRecord.selfOff(this, OffReason.SelfOffWhy.PAYMENT_SCREEN, app)
-            return "a $screen opened in $app"
+            AccessRecord.selfOff(this, OffReason.SelfOffWhy.PAYMENT_SCREEN, app, screen.evidence)
+            return "a ${screen.kind} opened in $app (\u201C${screen.evidence}\u201D)"
         }
         val pkg = trigger?.takeIf { payments.protects(it) } ?: runCatching { protectedPackage() }.getOrNull()
         val app = pkg?.let { appLabel(it) } ?: "a payment app"
@@ -232,9 +232,9 @@ class SpaceJumpService : AccessibilityService() {
         // Payment screens inside apps that aren't payment apps (WhatsApp Pay, Amazon Pay inside
         // Amazon, a UPI PIN pad in any app), and money apps the lists above don't know yet.
         if (pkg != null && pkg != packageName && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val screen = com.spacejump.app.phone.PayScreen.byClass(event.className?.toString())
-            if (screen != null) {
-                turnOffAccess(trigger = pkg, screen = screen)
+            val hit = com.spacejump.app.phone.PayScreen.byClass(event.className?.toString())
+            if (hit != null) {
+                turnOffAccess(trigger = pkg, screen = hit)
                 return
             }
             if (namesChecked.add(pkg) && PaymentApps.namedForMoney(this, pkg)) {
@@ -274,29 +274,43 @@ class SpaceJumpService : AccessibilityService() {
                 turnOffAccess(trigger = pkg)
                 return
             }
-            val texts = ArrayList<String>()
-            window.title?.toString()?.let(texts::add)
-            collectTexts(root, texts)
-            val screen = com.spacejump.app.phone.PayScreen.byText(texts)
-            if (screen != null) {
-                turnOffAccess(trigger = pkg, screen = screen)
+            val items = ArrayList<com.spacejump.app.phone.PayScreen.Item>()
+            val panes = ArrayList<String>()
+            collectItems(root, items, panes)
+            val hit = com.spacejump.app.phone.PayScreen.byScreen(window.title?.toString(), panes, items)
+            if (hit != null) {
+                turnOffAccess(trigger = pkg, screen = hit)
                 return
             }
         }
     }
 
-    private fun collectTexts(root: android.view.accessibility.AccessibilityNodeInfo, out: MutableList<String>) {
-        val queue = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
-        queue.add(root)
+    /** The texts the user can see in one app window, with where they sit and whether they're buttons. */
+    private fun collectItems(
+        root: android.view.accessibility.AccessibilityNodeInfo,
+        items: MutableList<com.spacejump.app.phone.PayScreen.Item>,
+        panes: MutableList<String>,
+    ) {
+        val height = getSystemService(android.view.WindowManager::class.java).currentWindowMetrics.bounds.height()
+            .coerceAtLeast(1).toFloat()
+        val rect = android.graphics.Rect()
+        // Each node with whether it or the row holding it can be tapped.
+        val queue = ArrayDeque<Pair<android.view.accessibility.AccessibilityNodeInfo, Boolean>>()
+        queue.add(root to false)
         var seen = 0
         while (queue.isNotEmpty() && seen < SCAN_NODES) {
-            val node = queue.removeFirst()
+            val (node, inTappable) = queue.removeFirst()
             seen++
-            node.text?.toString()?.let(out::add)
-            node.contentDescription?.toString()?.let(out::add)
-            node.hintText?.toString()?.let(out::add)
-            node.paneTitle?.toString()?.let(out::add)
-            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+            node.paneTitle?.toString()?.let(panes::add)
+            val tappable = inTappable || node.isClickable || node.isLongClickable
+            if (node.isVisibleToUser) {
+                node.getBoundsInScreen(rect)
+                val top = rect.top / height
+                for (text in listOfNotNull(node.text?.toString(), node.contentDescription?.toString())) {
+                    if (text.isNotBlank()) items.add(com.spacejump.app.phone.PayScreen.Item(text, top, tappable, node.isEditable))
+                }
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it to tappable) }
         }
     }
 

@@ -8,23 +8,27 @@ Code pushes build and test an APK. Releases are published by hand from `main` on
 ### Stays out of payment screens inside any app
 
 - SpaceJump now turns its own access off on a payment, wallet, bank or UPI PIN screen inside
-  any app, not only when a UPI app opens. That covers WhatsApp Pay, Amazon Pay inside the
-  Amazon app, and the UPI PIN pad that most UPI apps share. It checks the screen's name and
-  its short labels (like "Enter UPI PIN", "Send payment", "Amazon Pay balance"), on the phone
-  only, a moment after the screen changes.
-- Money apps that don't answer UPI links are protected too: crypto exchanges and wallets
-  (Binance and others), brokers, banks, and any installed app whose name says Pay, Bank,
-  Wallet, Crypto, Trading and the like.
+  any app, not only when a UPI app opens: WhatsApp Pay, Amazon Pay inside the Amazon app, and
+  the UPI PIN pad that most UPI apps share.
+- WhatsApp, Amazon and similar apps keep working normally for chats and shopping. A button
+  that only leads to payments (the rupee button in a chat, the pay tiles on Amazon's home
+  page) doesn't turn SpaceJump off. A screen does when it asks for a UPI PIN, CVV or wallet
+  secret, when its title says it's a payment screen ("Payments", "Amazon Pay", "UPI Lite"),
+  or when several payment labels fill a good part of it. The check runs on the phone only.
+- The notice names the app and what SpaceJump saw, like "Payments", so a wrong switch-off
+  can be reported exactly.
+- Money apps that don't answer UPI links are protected when they open: crypto exchanges and
+  wallets (Binance and others), brokers, banks, and any installed app whose name says Pay,
+  Bank, Wallet, Crypto, Trading and the like.
 - This only adds reasons to turn off. Every app that turned SpaceJump off before still does.
 - Cart screens ("Proceed to pay", "Checkout") still stop the voice session and hand back,
   as before, without turning access off.
 
 ### Keeps running on phones that close apps
 
-- On Xiaomi, Redmi, POCO, vivo, iQOO, OPPO, realme, OnePlus and Samsung phones, SpaceJump
-  shows the Keep SpaceJump on steps once, after Accessibility is first turned on.
-- **Open settings** there asks Android to leave SpaceJump out of battery saving, opens the
-  phone's Autostart screen where it can, or opens app info.
+- **Settings → Help → Keep SpaceJump on → Open settings** asks Android to leave SpaceJump
+  out of battery saving, opens the phone's Autostart screen where it can (Xiaomi, Redmi,
+  POCO, vivo, iQOO, OPPO, realme, OnePlus), or opens app info.
 
 ### Says why Accessibility turned off
 

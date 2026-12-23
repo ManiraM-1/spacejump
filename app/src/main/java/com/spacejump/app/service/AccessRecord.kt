@@ -18,6 +18,7 @@ object AccessRecord {
     private const val SELF_OFF_AT = "self_off_at"
     private const val SELF_OFF_WHY = "self_off_why"
     private const val SELF_OFF_APP = "self_off_app"
+    private const val SELF_OFF_SEEN = "self_off_seen"
     private const val LAST_KIND = "last_kind"
     private const val LAST_AT = "last_at"
 
@@ -35,11 +36,12 @@ object AccessRecord {
     }
 
     /** SpaceJump is about to turn its own access off. Written at once, before the switch-off. */
-    fun selfOff(context: Context, why: OffReason.SelfOffWhy, app: String) {
+    fun selfOff(context: Context, why: OffReason.SelfOffWhy, app: String, seen: String = "") {
         prefs(context).edit()
             .putLong(SELF_OFF_AT, System.currentTimeMillis())
             .putString(SELF_OFF_WHY, why.name)
             .putString(SELF_OFF_APP, app)
+            .putString(SELF_OFF_SEEN, seen)
             .commit()
     }
 
@@ -73,7 +75,7 @@ object AccessRecord {
         val p = prefs(context)
         val selfOff = p.getString(SELF_OFF_WHY, null)
             ?.let { runCatching { OffReason.SelfOffWhy.valueOf(it) }.getOrNull() }
-            ?.let { OffReason.SelfOff(p.getLong(SELF_OFF_AT, 0L), it, p.getString(SELF_OFF_APP, null) ?: "a payment app") }
+            ?.let { OffReason.SelfOff(p.getLong(SELF_OFF_AT, 0L), it, p.getString(SELF_OFF_APP, null) ?: "a payment app", p.getString(SELF_OFF_SEEN, null).orEmpty()) }
         return OffReason.explain(p.getLong(CONNECTED_AT, 0L), selfOff, p.getLong(UNBOUND_AT, 0L), exits(context))
     }
 
