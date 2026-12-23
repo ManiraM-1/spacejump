@@ -58,6 +58,8 @@ class SpaceJumpService : AccessibilityService() {
         private const val RESULTS = "results"
         private const val NOTIFICATION_ID = 1
         private const val RESULT_ID = 2
+        private const val ACCESS_CHANNEL = "access"
+        private const val ACCESS_ID = 3
         /** A typed command waits this long, so the type bar is gone before the screen is read. */
         private const val TYPE_SETTLE_MS = 250L
         private const val ACTION_STOP = "com.spacejump.app.STOP_SESSION"
@@ -89,10 +91,21 @@ class SpaceJumpService : AccessibilityService() {
         if (com.spacejump.app.BuildConfig.DEBUG) SessionBus.echo = { android.util.Log.i("SpaceJump", it) }
         disabling = false
         payments = PaymentApps.policy(this)
+        runCatching { AccessRecord.connected(this) }
         instance = this
         SessionBus.serviceConnected.value = true
         registerReceiver(stopReceiver, IntentFilter(ACTION_STOP), Context.RECEIVER_NOT_EXPORTED)
         if (protectedAppVisible()) turnOffAccess()
+    }
+
+    /** The protected app on screen, for telling the user which app turned SpaceJump off. */
+    private fun protectedPackage(): String? {
+        val front = rootInActiveWindow?.packageName?.toString()
+        if (payments.protects(front)) return front
+        return windows.asSequence()
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .mapNotNull { it.root?.packageName?.toString() }
+            .firstOrNull { payments.protects(it) }
     }
 
     // Only inspect package identities while idle. Never start a voice session for detection.
@@ -124,32 +137,90 @@ class SpaceJumpService : AccessibilityService() {
         if (protectedAppVisible()) turnOffAccess()
     }
 
-    fun turnOffAccess() {
+    /**
+     * Turns SpaceJump's own Accessibility access off. [trigger] is the protected app that caused it,
+     * when known; [byUser] is the "Turn off before paying" button. Only the note about why is new:
+     * when and whether this runs is the payment rule, unchanged.
+     */
+    fun turnOffAccess(trigger: String? = null, byUser: Boolean = false) {
         if (disabling) return
         disabling = true
         phone?.invalidate()
+        // Saving why can never stop the switch-off: any problem here is ignored.
+        val note = runCatching { noteSelfOff(trigger, byUser) }.getOrNull()
         try {
             disableSelf()
         } finally {
             stopSession()
             instance = null
             SessionBus.serviceConnected.value = false
-            SessionBus.add("SpaceJump accessibility switch-off requested")
+            SessionBus.add("SpaceJump accessibility switch-off requested" + (note?.let { ": $it" } ?: ""))
+            if (note != null && !byUser) runCatching { notifyAccessOff(note) }
         }
+    }
+
+    /** Saves why SpaceJump is turning itself off. Returns the sentence for the notice. */
+    private fun noteSelfOff(trigger: String?, byUser: Boolean): String {
+        if (byUser) {
+            AccessRecord.selfOff(this, OffReason.SelfOffWhy.BEFORE_PAYING, "")
+            return "turned off before paying"
+        }
+        val pkg = trigger?.takeIf { payments.protects(it) } ?: runCatching { protectedPackage() }.getOrNull()
+        val app = pkg?.let { appLabel(it) } ?: "a payment app"
+        val excluded = pkg != null && pkg in PaymentApps.extra(this)
+        val why = if (excluded) OffReason.SelfOffWhy.EXCLUDED_APP else OffReason.SelfOffWhy.PAYMENT_APP
+        AccessRecord.selfOff(this, why, app)
+        return if (excluded) "$app opened (an excluded app)" else "$app opened (it can take UPI payments)"
+    }
+
+    private fun appLabel(pkg: String): String? = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString().takeIf { it.isNotBlank() }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** A quiet notice, so a switch that's off doesn't look like a bug. Tapping it opens Accessibility. */
+    private fun notifyAccessOff(why: String) {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(ACCESS_CHANNEL, getString(R.string.access_channel), NotificationManager.IMPORTANCE_LOW)
+        )
+        val open = PendingIntent.getActivity(
+            this, 3,
+            Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val text = "SpaceJump turned its access off because $why. Turn it back on after you close that app."
+        val notification = Notification.Builder(this, ACCESS_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_spacejump)
+            .setContentTitle("SpaceJump access is off")
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(ACCESS_ID, notification)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (disabling || !::payments.isInitialized || event == null) return
         val changed = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
-        if (payments.protects(event.packageName?.toString()) || (changed && protectedAppVisible())) {
-            turnOffAccess()
+        val pkg = event.packageName?.toString()
+        if (payments.protects(pkg) || (changed && protectedAppVisible())) {
+            turnOffAccess(trigger = pkg)
             return
         }
         phone?.noteEvent()
     }
 
     override fun onInterrupt() = Unit
+
+    /** Android let go of the service while the app kept running, e.g. the switch was turned off in Settings. */
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (!disabling) runCatching { AccessRecord.unbound(this) }
+        return super.onUnbind(intent)
+    }
 
     override fun onDestroy() {
         stopSession()
@@ -172,7 +243,7 @@ class SpaceJumpService : AccessibilityService() {
             turnOffAccess()
             return "Close excluded apps before starting SpaceJump"
         }
-        val hands = AccessibilityPhone(this, payments, ::stopSession, ::turnOffAccess)
+        val hands = AccessibilityPhone(this, payments, ::stopSession) { turnOffAccess() }
         val secrets = SecretStore(this)
         val settings = AppSettings(this)
         // A Google AI Studio key pasted where the OpenRouter key goes: use it as the free brain's key.

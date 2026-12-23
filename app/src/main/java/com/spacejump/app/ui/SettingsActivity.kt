@@ -141,6 +141,7 @@ class SettingsActivity : AppCompatActivity() {
 
         helpRows.removeAllViews()
         helpRows.addView(row("Session log", "For bug reports") { showLog() })
+        helpRows.addView(row("Keep SpaceJump on", "If your phone turns it off") { KeepOnDialog.showSteps(this) })
         helpRows.addView(row("Save screen dump", "Any app, in 6 s") { saveScreenDump() })
         helpRows.addView(row("Speech test", "Compare how each model hears you") {
             startActivity(Intent(this, com.spacejump.app.stt.SttTestActivity::class.java))

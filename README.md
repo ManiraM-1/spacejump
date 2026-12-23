@@ -321,7 +321,7 @@ what was heard, what the AI replied, and any error.
 | Problem | Fix |
 |---|---|
 | Accessibility switch is greyed out | See [Is the switch greyed out?](#is-the-switch-greyed-out-or-does-it-say-restricted-setting) |
-| "Turn on SpaceJump in Accessibility settings first" | Accessibility was switched off. Phones sometimes do this after an update or a battery-saver clean-up. Turn it back on. |
+| "Turn on SpaceJump in Accessibility settings first" | Accessibility was switched off. Tap the card on the home screen to see why, then turn it back on. If your phone keeps closing SpaceJump, follow **Settings → Help → Keep SpaceJump on**. |
 | "Add your OpenRouter API key first" | Paste the key and tap **Save key**. |
 | **Model Error** with "HTTP 402" | Your OpenRouter credit has run out. Add credit. |
 | **Model Error** with "HTTP 401" | The key is wrong or was deleted. Create a new one and save it. |
@@ -335,7 +335,8 @@ what was heard, what the AI replied, and any error.
 | It answers a video or its own voice | Lower the speaker volume or try headphones. In **Settings → Help → Session log**, look for “Native AEC enabled” followed by “recognizer reading processed audio”, or “Standard microphone” and the fallback reason. Echo reduction varies by phone. |
 | The screen still goes dark while I talk | Check that the pill is visible and shows your words. If it happens again, note the phone model, Android version and display timeout. |
 | Google Pay says "Payments blocked for safety" | Close the payment app. Check that SpaceJump is off in Android Accessibility settings before reopening it. If the warning stays, follow [Google Pay’s recovery steps](https://support.google.com/pay/india/answer/17165523). |
-| SpaceJump turned off when I opened another app | Some multipurpose apps register for UPI. Close the app and turn SpaceJump back on manually in Android Accessibility settings. |
+| SpaceJump turned off when I opened another app | That app can take UPI payments (some chat and shopping apps can), so SpaceJump turned its own access off, and the notification names the app. Close the app and turn SpaceJump back on in Android Accessibility settings. |
+| SpaceJump turns off by itself | Your phone is fully closing it (Force stop, a cleaner, a battery saver, or clearing recent apps), and Android then turns its Accessibility off. Follow **Settings → Help → Keep SpaceJump on**, and tap **Copy report** there to send what happened. |
 | "App not installed" when updating | The new APK was signed with a different key. Uninstall SpaceJump, then install the new APK. |
 
 ---

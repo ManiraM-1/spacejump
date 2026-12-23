@@ -52,6 +52,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var haloInner: View
     private lateinit var modelsLine: TextView
     private lateinit var typeField: EditText
+    /** Why Accessibility is off, when SpaceJump knows. Shown from the setup card. */
+    private var offReason: com.spacejump.app.service.OffReason.Explanation? = null
     /** A typed command that waits for the notification permission answer. */
     private var pendingTyped: String? = null
 
@@ -84,7 +86,10 @@ class MainActivity : AppCompatActivity() {
         modelsLine = findViewById(R.id.models_line)
 
         findViewById<ImageButton>(R.id.settings).setOnClickListener { openSettings() }
-        setupCard.setOnClickListener { openSettings() }
+        setupCard.setOnClickListener {
+            val reason = offReason
+            if (reason != null) KeepOnDialog.showOff(this, reason) else openSettings()
+        }
         talk.setOnClickListener { onTalk() }
         typeField = findViewById(R.id.type_field)
         findViewById<View>(R.id.type_send).setOnClickListener { onType() }
@@ -99,7 +104,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<View>(R.id.payment_off).setOnClickListener {
-            SpaceJumpService.instance?.turnOffAccess()
+            SpaceJumpService.instance?.turnOffAccess(byUser = true)
         }
 
         lifecycleScope.launch {
@@ -245,11 +250,17 @@ class MainActivity : AppCompatActivity() {
         talk.setTextColor(ContextCompat.getColor(this, if (running) R.color.stop_text else R.color.bg))
 
         if (missing.isEmpty() || running) {
+            offReason = null
             setupCard.visibility = View.GONE
         } else {
             setupCard.visibility = View.VISIBLE
             setupTitle.text = "Finish setup · ${Setup.TOTAL - missing.size} of ${Setup.TOTAL} done"
-            setupDetail.text = "Next: ${missing.first()}"
+            offReason = if (!Setup.accessibilityOn()) {
+                runCatching { com.spacejump.app.service.AccessRecord.explain(this) }.getOrNull()
+            } else {
+                null
+            }
+            setupDetail.text = "Next: ${missing.first()}" + if (offReason != null) ". Tap to see why it went off" else ""
         }
 
         val backup = settings.fallbackModel

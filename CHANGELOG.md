@@ -3,6 +3,25 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Next build (test, not yet published)
+
+### Says why Accessibility turned off
+
+- When SpaceJump turns its own access off because a payment app, a UPI app or an excluded
+  app opened, a quiet notification names the app and says why. Tapping it opens
+  Accessibility settings. When and for which apps SpaceJump turns itself off hasn't changed.
+- When the switch is off, the home screen says so. Tapping it shows the reason: a payment
+  or excluded app, the "Turn off before paying" button, the switch turned off in Android's
+  settings, or the phone closing SpaceJump fully. Android's own record of how the app last
+  closed gives the last one.
+- **Settings → Help → Keep SpaceJump on** has steps for Xiaomi, Redmi and POCO, vivo and
+  iQOO, OPPO, realme and OnePlus, Samsung and other phones, opens SpaceJump's app info, shows
+  whether battery saving is on for it, and copies a short report (app version, phone model,
+  Android version, the last reason) to paste into a message or an issue.
+- Why: after build 66, several people found the switch off and thought it was a bug. When a
+  phone fully closes an app (Force stop, a cleaner, a battery saver, or clearing recent apps),
+  Android turns that app's Accessibility off.
+
 ## Build 66 · 22 December 2026 (draft, not yet published)
 
 Why each change was made is in [docs/DECISIONS.md](docs/DECISIONS.md).
