@@ -159,3 +159,33 @@ installing SpaceJump showed two apps. It now opens from **Settings > Help > Spee
 - A newer on-device English model and a smaller Telugu model.
 - Replaying a finished task without asking the AI again.
 - Hosting a model of my own, once the app works the way I want.
+
+## Changes in build 74
+
+After build 66, people who saw my reel told me SpaceJump's Accessibility switch kept turning
+off by itself. It didn't happen on my phone, so I looked for the cause in the code and in
+Android's own rules before changing anything.
+
+- **Two causes, and they look the same to a user.** SpaceJump turns its own access off when
+  a payment app opens. That's on purpose and it stays. Separately, when a phone fully closes
+  an app (Force stop, a cleaner, battery saver, or clearing recent apps), Android turns that
+  app's Accessibility off. Everyone who answered my poll so far uses a Xiaomi or vivo phone,
+  and both makers close apps this way.
+- **Say why, every time.** When SpaceJump turns itself off, it now saves which app or screen
+  caused it and shows a quiet notification. When the switch is off, the home screen card
+  explains why, including when the phone closed SpaceJump. Copy report gives a short text
+  with the phone model, Android version and the last reason, and nothing personal.
+- **Payment screens inside any app.** In my test, WhatsApp Pay, Amazon Pay inside Amazon
+  and Binance didn't switch SpaceJump off, even at the UPI PIN, because those apps don't
+  register as UPI apps on my phone. That's a risk, so SpaceJump now also turns off on UPI
+  PIN, payment and wallet screens inside any app, and in crypto, broker, bank and wallet
+  apps. It only adds reasons to turn off.
+- **Chatting and shopping keep working.** My first try turned SpaceJump off the moment
+  WhatsApp opened, because one button that leads to payments was enough. Now a screen counts
+  only when it asks for a PIN or secret, when its title says payments, or when payment
+  labels fill a good part of it.
+- **Help stays simple.** The phone steps live under Settings → Help, not in a popup.
+  Autostart is optional, and only phones that have it see it. The screen dump and speech
+  test are for testing, so they're only in test builds.
+- **The settings button is a gear.** The old drawing looked like a light/dark switch.
+

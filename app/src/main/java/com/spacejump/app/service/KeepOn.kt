@@ -23,16 +23,16 @@ object KeepOn {
         val battery = if (batteryDone) emptyList() else listOf(BATTERY)
         val own = when (family(maker)) {
             Family.XIAOMI -> listOf(
-                "Tap Open settings, then Autostart, and turn it on for SpaceJump.",
+                "Optional: tap Open settings, then Autostart, and turn it on for SpaceJump.",
                 "In recent apps, press and hold SpaceJump and tap the lock, so clearing recent apps skips it.",
                 "Ultra battery saver closes SpaceJump fully. Turn it back on after using it.",
             )
             Family.VIVO -> listOf(
-                "Allow Autostart for SpaceJump.",
+                "Optional: tap Open settings, then Autostart, and allow SpaceJump.",
                 "In recent apps, pull SpaceJump's card down to lock it, so clearing recent apps skips it.",
             )
             Family.OPPO -> listOf(
-                "Tap Open settings, then Autostart, and allow Auto launch for SpaceJump.",
+                "Optional: tap Open settings, then Autostart, and allow Auto launch for SpaceJump.",
                 "In recent apps, tap the menu on SpaceJump's card and choose Lock, so clearing recent apps skips it.",
             )
             Family.SAMSUNG -> listOf(

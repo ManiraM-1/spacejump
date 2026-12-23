@@ -3,7 +3,10 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
-## Next build (test, not yet published)
+## Build 74 · 23 December 2026 (draft, not yet published)
+
+Why each change was made is in [docs/DECISIONS.md](docs/DECISIONS.md), under "Changes in
+build 74".
 
 ### Stays out of payment screens inside any app
 
@@ -36,6 +39,14 @@ Code pushes build and test an APK. Releases are published by hand from `main` on
   light/dark theme switch.
 - **Keep SpaceJump on** and the screen that explains why access is off now have bold
   headings, numbered steps and space between sections.
+
+### Help shows only what users need
+
+- **Save screen dump** and **Speech test** are testing tools, so they're gone from
+  Settings → Help in this release. Test builds still have them.
+- On Xiaomi, Redmi, POCO, vivo, iQOO, OPPO, realme and OnePlus phones, the Autostart step
+  under Keep SpaceJump on is marked optional. Other phones don't have that setting, so they
+  don't see it.
 
 ### Says why Accessibility turned off
 

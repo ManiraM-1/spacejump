@@ -23,6 +23,8 @@ android {
         versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         manifestPlaceholders["appLabel"] = "@string/app_name"
+        // Tools for testing (screen dump, speech test) show only in test and debug builds.
+        buildConfigField("boolean", "DEV_TOOLS", (testBuild != null).toString())
         // The speech engine is native code; phones from the last several years are 64-bit ARM.
         ndk {
             abiFilters += "arm64-v8a"
@@ -51,6 +53,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "DEV_TOOLS", "true")
+        }
         release {
             // Shrunk (unused code and resources removed) to keep the APK small. Test builds were
             // shrunk the same way, so the release is built the way it was tested.

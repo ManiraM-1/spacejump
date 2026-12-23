@@ -328,7 +328,7 @@ what was heard, what the AI replied, and any error.
 | **Model Error** with "HTTP 404" or "no endpoints" | That model ID isn't available. Pick another, or reset to the defaults. |
 | It doesn't hear me | Check the microphone permission. If on-device speech isn't downloaded, SpaceJump uses the phone's recognizer, and some phones need the **Google** app installed and up to date for it. |
 | It mishears me | Add a free Google AI Studio key so Gemini hears your commands. See [Hear you better](#hear-you-better-optional). In **Settings → Help → Session log**, each command shows "Gemini heard: …", or why Gemini couldn't hear it. |
-| An app ignores SpaceJump's taps | In **Settings → Help**, tap **Save screen dump**, open the app within 6 seconds, and attach the saved file from Downloads to an issue. |
+| An app ignores SpaceJump's taps | [Open an issue](https://github.com/ManiraM-1/spacejump/issues/new/choose) with the app's name and what you asked SpaceJump to do. |
 | It beeps each time it starts listening | That's Android's speech recognizer. Some phones let you turn the sound off in the Google app's voice settings. |
 | It doesn't hear me without internet | Offline listening needs a supported phone and a downloaded speech pack. Open **Settings**, search for **offline speech recognition** (on some phones it is under **Google → Voice**), and download your language. |
 | It stops listening after a while | A session ends after 5 idle minutes. Tap **Talk** to start another. If it stops earlier, check your phone's battery settings. |
