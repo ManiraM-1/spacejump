@@ -18,9 +18,13 @@ object KeepOnDialog {
 
     /** Why the switch is off, with a button to turn it back on. Adds the phone steps when they help. */
     fun showOff(activity: Activity, reason: OffReason.Explanation) {
+        val message = RichHelp(activity)
+            .heading("What happened").para(reason.happened)
+            .heading("What to do").steps(reason.todo)
+            .build()
         val builder = MaterialAlertDialogBuilder(activity)
             .setTitle("SpaceJump's access is off")
-            .setMessage(reason.text)
+            .setMessage(message)
             .setPositiveButton("Turn it on") { _, _ -> openAccessibility(activity) }
             .setNegativeButton("Close", null)
         if (reason.phoneClosedIt) builder.setNeutralButton("Keep it on") { _, _ -> showSteps(activity) }
@@ -29,15 +33,14 @@ object KeepOnDialog {
 
     /** The steps for this phone's maker, the battery state, and a report the user can copy. */
     fun showSteps(activity: Activity) {
-        val steps = KeepOn.steps(Build.MANUFACTURER.ifBlank { Build.BRAND })
-        val battery = if (AccessRecord.batteryUnrestricted(activity)) {
-            "Battery: unrestricted, good."
-        } else {
-            "Battery: optimized. Your phone may close SpaceJump to save battery. Tap Open settings to change it."
-        }
-        val message = KeepOn.WHY + "\n\n" +
-            steps.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n") +
-            "\n\n" + battery
+        val maker = Build.MANUFACTURER.ifBlank { Build.BRAND }
+        val unrestricted = AccessRecord.batteryUnrestricted(activity)
+        val message = RichHelp(activity)
+            .heading("Why it turns off").para(KeepOn.WHY)
+            .heading(KeepOn.phoneHeading(maker)).steps(KeepOn.steps(maker, batteryDone = unrestricted))
+            .heading("Battery").para(KeepOn.batteryLine(unrestricted))
+            .space().para(KeepOn.NOTE)
+            .build()
         MaterialAlertDialogBuilder(activity)
             .setTitle("Keep SpaceJump on")
             .setMessage(message)

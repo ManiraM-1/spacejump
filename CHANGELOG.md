@@ -30,6 +30,13 @@ Code pushes build and test an APK. Releases are published by hand from `main` on
   out of battery saving, opens the phone's Autostart screen where it can (Xiaomi, Redmi,
   POCO, vivo, iQOO, OPPO, realme, OnePlus), or opens app info.
 
+### Clearer settings button and help
+
+- The settings button on the home screen is now a gear. The old drawing looked like a
+  light/dark theme switch.
+- **Keep SpaceJump on** and the screen that explains why access is off now have bold
+  headings, numbered steps and space between sections.
+
 ### Says why Accessibility turned off
 
 - When SpaceJump turns its own access off because a payment app, a UPI app or an excluded

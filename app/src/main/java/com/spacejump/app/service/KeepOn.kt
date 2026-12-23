@@ -8,34 +8,53 @@ package com.spacejump.app.service
 object KeepOn {
 
     const val WHY =
-        "When a phone fully closes an app (Force stop, a cleaner, a battery saver, or clearing recent apps), Android turns that app's Accessibility off. That's Android's rule, not a SpaceJump setting. These steps stop your phone doing it. Menu names can differ a little between phones."
+        "When a phone fully closes an app (Force stop, a cleaner, battery saver, or clearing recent apps), Android turns off that app's Accessibility. That's Android's rule, not a SpaceJump setting."
 
-    /** Steps for the phone's maker, from Build.MANUFACTURER (or BRAND). */
-    fun steps(maker: String): List<String> = when (family(maker)) {
-        Family.XIAOMI -> listOf(
-            "Open SpaceJump's app info (Open settings below) and turn on Autostart.",
-            "In Battery saver there, choose No restrictions.",
-            "In recent apps, press and hold SpaceJump and tap the lock, so clearing recent apps skips it.",
-            "Ultra battery saver closes SpaceJump fully. Turn SpaceJump back on after using it.",
-        )
-        Family.VIVO -> listOf(
-            "Open SpaceJump's app info (Open settings below). In Battery, allow high background power use (or choose Don't restrict).",
-            "Allow Autostart for SpaceJump (in i Manager > App manager, or in app info).",
-            "In recent apps, pull SpaceJump's card down to lock it, so clearing recent apps skips it.",
-        )
-        Family.OPPO -> listOf(
-            "Open SpaceJump's app info (Open settings below). In Battery usage, allow background activity and Auto launch.",
-            "In recent apps, tap the menu on SpaceJump's card and choose Lock, so clearing recent apps skips it.",
-        )
-        Family.SAMSUNG -> listOf(
-            "Open SpaceJump's app info (Open settings below). In Battery, choose Unrestricted.",
-            "In Settings > Battery > Background usage limits, take SpaceJump out of Sleeping apps and Deep sleeping apps.",
-        )
-        Family.OTHER -> listOf(
-            "Open SpaceJump's app info (Open settings below). In Battery, choose Unrestricted (or Don't optimize).",
-            "If your phone has a cleaner or phone manager app, add SpaceJump to its allowed or locked apps.",
-        )
-    }.plus("Don't use Force stop on SpaceJump. Stop a session with the Stop button instead.")
+    const val NOTE = "Menu names can differ a little between phones."
+
+    private const val BATTERY = "Tap Open settings, then Allow in the background (battery)."
+    private const val NO_FORCE_STOP = "Don't use Force stop on SpaceJump. Stop a session with the Stop button."
+
+    /**
+     * Steps for the phone's maker, from Build.MANUFACTURER (or BRAND). The battery step is left
+     * out when battery saving is already off for SpaceJump.
+     */
+    fun steps(maker: String, batteryDone: Boolean = false): List<String> {
+        val battery = if (batteryDone) emptyList() else listOf(BATTERY)
+        val own = when (family(maker)) {
+            Family.XIAOMI -> listOf(
+                "Tap Open settings, then Autostart, and turn it on for SpaceJump.",
+                "In recent apps, press and hold SpaceJump and tap the lock, so clearing recent apps skips it.",
+                "Ultra battery saver closes SpaceJump fully. Turn it back on after using it.",
+            )
+            Family.VIVO -> listOf(
+                "Allow Autostart for SpaceJump.",
+                "In recent apps, pull SpaceJump's card down to lock it, so clearing recent apps skips it.",
+            )
+            Family.OPPO -> listOf(
+                "Tap Open settings, then Autostart, and allow Auto launch for SpaceJump.",
+                "In recent apps, tap the menu on SpaceJump's card and choose Lock, so clearing recent apps skips it.",
+            )
+            Family.SAMSUNG -> listOf(
+                "In Settings > Battery > Background usage limits, take SpaceJump out of Sleeping apps and Deep sleeping apps.",
+            )
+            Family.OTHER -> listOf(
+                "If your phone has a cleaner or phone manager app, add SpaceJump to its allowed or locked apps.",
+            )
+        }
+        return battery + own + NO_FORCE_STOP
+    }
+
+    /** The heading over the steps, like "On your vivo phone". */
+    fun phoneHeading(maker: String): String {
+        val name = maker.trim()
+        return if (family(maker) == Family.OTHER || name.isEmpty()) "On your phone" else "On your $name phone"
+    }
+
+    /** The battery line, as the help shows it. */
+    fun batteryLine(unrestricted: Boolean): String =
+        if (unrestricted) "Unrestricted. Your phone won't close SpaceJump to save battery."
+        else "Optimized. Your phone may close SpaceJump to save battery."
 
     enum class Family { XIAOMI, VIVO, OPPO, SAMSUNG, OTHER }
 

@@ -29,7 +29,7 @@ class AccessOffTest {
 
     @Test fun unknownPaymentAppStillReadsWell() {
         val r = OffReason.explain(on, SelfOff(on + 5, SelfOffWhy.PAYMENT_APP, ""), 0L, emptyList())!!
-        assertTrue(r.text.contains("because a payment app opened. A payment app handles"))
+        assertTrue(r.text.contains("A payment app opened. A payment app handles"))
     }
 
     @Test fun excludedAppSaysTheUserChoseIt() {
@@ -95,6 +95,10 @@ class AccessOffTest {
             assertTrue(steps.last().contains("Force stop"))
         }
         assertTrue(KeepOn.steps("vivo").any { it.contains("lock") })
+        assertTrue(KeepOn.steps("vivo", batteryDone = false).first().contains("battery"))
+        assertFalse(KeepOn.steps("vivo", batteryDone = true).any { it.contains("(battery)") })
+        assertEquals("On your vivo phone", KeepOn.phoneHeading("vivo"))
+        assertEquals("On your phone", KeepOn.phoneHeading("Google"))
         assertTrue(KeepOn.steps("Xiaomi").any { it.contains("Autostart") })
     }
 
