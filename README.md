@@ -335,7 +335,7 @@ what was heard, what the AI replied, and any error.
 | It answers a video or its own voice | Lower the speaker volume or try headphones. In **Settings → Help → Session log**, look for “Native AEC enabled” followed by “recognizer reading processed audio”, or “Standard microphone” and the fallback reason. Echo reduction varies by phone. |
 | The screen still goes dark while I talk | Check that the pill is visible and shows your words. If it happens again, note the phone model, Android version and display timeout. |
 | Google Pay says "Payments blocked for safety" | Close the payment app. Check that SpaceJump is off in Android Accessibility settings before reopening it. If the warning stays, follow [Google Pay’s recovery steps](https://support.google.com/pay/india/answer/17165523). |
-| SpaceJump turned off when I opened another app | That app can take UPI payments (some chat and shopping apps can), so SpaceJump turned its own access off, and the notification names the app. Close the app and turn SpaceJump back on in Android Accessibility settings. |
+| SpaceJump turned off when I opened another app | That app handles payments or money, or it showed a payment, wallet or UPI PIN screen (WhatsApp Pay, Amazon Pay and the like), so SpaceJump turned its own access off. The notification names the app. Turn SpaceJump back on when you're done there. |
 | SpaceJump turns off by itself | Your phone is fully closing it (Force stop, a cleaner, a battery saver, or clearing recent apps), and Android then turns its Accessibility off. Follow **Settings → Help → Keep SpaceJump on**, and tap **Copy report** there to send what happened. |
 | "App not installed" when updating | The new APK was signed with a different key. Uninstall SpaceJump, then install the new APK. |
 

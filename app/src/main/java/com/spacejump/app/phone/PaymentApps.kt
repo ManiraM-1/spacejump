@@ -14,10 +14,33 @@ object PaymentApps {
         prefs(context).edit().putStringSet("extra", packages.toSet()).apply()
     }
 
-    fun automatic(context: Context): Set<String> =
-        context.packageManager.queryIntentActivities(
+    /**
+     * Apps that turn SpaceJump off when they open: every app that answers UPI payment links, plus
+     * installed apps whose name says they handle money (wallets, banks, brokers, crypto).
+     */
+    fun automatic(context: Context): Set<String> {
+        val pm = context.packageManager
+        val found = pm.queryIntentActivities(
             Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay")), PackageManager.MATCH_ALL
         ).mapTo(mutableSetOf()) { it.activityInfo.packageName }
+        try {
+            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .filter { it.activityInfo.packageName != context.packageName }
+                .filter { FinanceApps.looksFinancial(it.loadLabel(pm)?.toString()) }
+                .mapTo(found) { it.activityInfo.packageName }
+        } catch (e: Exception) {
+            // The UPI list and the known list still apply.
+        }
+        return found
+    }
+
+    /** True when an app's name, as the phone shows it, says it handles money. */
+    fun namedForMoney(context: Context, pkg: String): Boolean = try {
+        val pm = context.packageManager
+        pkg != context.packageName && FinanceApps.looksFinancial(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString())
+    } catch (e: Exception) {
+        false
+    }
 
     fun policy(context: Context) = PaymentPolicy(automatic(context), extra(context))
 }

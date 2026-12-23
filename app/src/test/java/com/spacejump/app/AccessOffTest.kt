@@ -23,13 +23,13 @@ class AccessOffTest {
     @Test fun paymentAppSwitchOffNamesTheApp() {
         val r = OffReason.explain(on, SelfOff(on + 5, SelfOffWhy.PAYMENT_APP, "WhatsApp"), 0L, emptyList())!!
         assertTrue(r.text.contains("WhatsApp opened"))
-        assertTrue(r.text.contains("UPI"))
+        assertTrue(r.text.contains("payments or money"))
         assertFalse(r.phoneClosedIt)
     }
 
     @Test fun unknownPaymentAppStillReadsWell() {
         val r = OffReason.explain(on, SelfOff(on + 5, SelfOffWhy.PAYMENT_APP, ""), 0L, emptyList())!!
-        assertTrue(r.text.contains("because a payment app opened. A payment app can take"))
+        assertTrue(r.text.contains("because a payment app opened. A payment app handles"))
     }
 
     @Test fun excludedAppSaysTheUserChoseIt() {

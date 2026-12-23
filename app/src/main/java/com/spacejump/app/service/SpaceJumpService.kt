@@ -60,6 +60,12 @@ class SpaceJumpService : AccessibilityService() {
         private const val RESULT_ID = 2
         private const val ACCESS_CHANNEL = "access"
         private const val ACCESS_ID = 3
+        /** A new screen is checked for payment labels this long after it appears, once it has settled. */
+        private const val SCAN_AFTER_CHANGE_MS = 250L
+        /** Screens that only update (a timer, a video) are checked at most this often. */
+        private const val SCAN_EVERY_MS = 1_000L
+        /** Nodes read per screen check, so a huge list stays cheap. */
+        private const val SCAN_NODES = 600
         /** A typed command waits this long, so the type bar is gone before the screen is read. */
         private const val TYPE_SETTLE_MS = 250L
         private const val ACTION_STOP = "com.spacejump.app.STOP_SESSION"
@@ -79,6 +85,11 @@ class SpaceJumpService : AccessibilityService() {
     private var overlay: StatusOverlay? = null
     private var typeBar: TypeBar? = null
     private var activity: SessionActivity? = null
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var scanPending = false
+    private var lastScanAt = 0L
+    /** Apps whose name was already checked for money words while SpaceJump ran. */
+    private val namesChecked = HashSet<String>()
 
     private val stopReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -142,12 +153,14 @@ class SpaceJumpService : AccessibilityService() {
      * when known; [byUser] is the "Turn off before paying" button. Only the note about why is new:
      * when and whether this runs is the payment rule, unchanged.
      */
-    fun turnOffAccess(trigger: String? = null, byUser: Boolean = false) {
+    fun turnOffAccess(trigger: String? = null, byUser: Boolean = false, screen: String? = null) {
         if (disabling) return
         disabling = true
+        handler.removeCallbacksAndMessages(null)
+        scanPending = false
         phone?.invalidate()
         // Saving why can never stop the switch-off: any problem here is ignored.
-        val note = runCatching { noteSelfOff(trigger, byUser) }.getOrNull()
+        val note = runCatching { noteSelfOff(trigger, byUser, screen) }.getOrNull()
         try {
             disableSelf()
         } finally {
@@ -160,17 +173,22 @@ class SpaceJumpService : AccessibilityService() {
     }
 
     /** Saves why SpaceJump is turning itself off. Returns the sentence for the notice. */
-    private fun noteSelfOff(trigger: String?, byUser: Boolean): String {
+    private fun noteSelfOff(trigger: String?, byUser: Boolean, screen: String?): String {
         if (byUser) {
             AccessRecord.selfOff(this, OffReason.SelfOffWhy.BEFORE_PAYING, "")
             return "turned off before paying"
+        }
+        if (screen != null) {
+            val app = trigger?.let { appLabel(it) } ?: "an app"
+            AccessRecord.selfOff(this, OffReason.SelfOffWhy.PAYMENT_SCREEN, app)
+            return "a $screen opened in $app"
         }
         val pkg = trigger?.takeIf { payments.protects(it) } ?: runCatching { protectedPackage() }.getOrNull()
         val app = pkg?.let { appLabel(it) } ?: "a payment app"
         val excluded = pkg != null && pkg in PaymentApps.extra(this)
         val why = if (excluded) OffReason.SelfOffWhy.EXCLUDED_APP else OffReason.SelfOffWhy.PAYMENT_APP
         AccessRecord.selfOff(this, why, app)
-        return if (excluded) "$app opened (an excluded app)" else "$app opened (it can take UPI payments)"
+        return if (excluded) "$app opened (an excluded app)" else "$app opened (it handles payments or money)"
     }
 
     private fun appLabel(pkg: String): String? = try {
@@ -211,7 +229,75 @@ class SpaceJumpService : AccessibilityService() {
             turnOffAccess(trigger = pkg)
             return
         }
+        // Payment screens inside apps that aren't payment apps (WhatsApp Pay, Amazon Pay inside
+        // Amazon, a UPI PIN pad in any app), and money apps the lists above don't know yet.
+        if (pkg != null && pkg != packageName && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val screen = com.spacejump.app.phone.PayScreen.byClass(event.className?.toString())
+            if (screen != null) {
+                turnOffAccess(trigger = pkg, screen = screen)
+                return
+            }
+            if (namesChecked.add(pkg) && PaymentApps.namedForMoney(this, pkg)) {
+                payments = payments.with(pkg)
+                turnOffAccess(trigger = pkg)
+                return
+            }
+        }
+        scheduleScan(urgent = changed)
         phone?.noteEvent()
+    }
+
+    /**
+     * Checks the apps on screen for payment, wallet and UPI PIN labels a moment after the screen
+     * changes. Runs on the phone only; nothing is kept or sent.
+     */
+    private fun scheduleScan(urgent: Boolean) {
+        if (scanPending || disabling) return
+        val now = SystemClock.elapsedRealtime()
+        val wait = if (urgent) SCAN_AFTER_CHANGE_MS else maxOf(SCAN_AFTER_CHANGE_MS, lastScanAt + SCAN_EVERY_MS - now)
+        scanPending = true
+        handler.postDelayed({
+            scanPending = false
+            lastScanAt = SystemClock.elapsedRealtime()
+            runCatching { scanForPayScreen() }
+        }, wait)
+    }
+
+    private fun scanForPayScreen() {
+        if (disabling || !::payments.isInitialized) return
+        for (window in windows) {
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            val root = window.root ?: continue
+            val pkg = root.packageName?.toString() ?: continue
+            if (pkg == packageName) continue
+            if (payments.protects(pkg)) {
+                turnOffAccess(trigger = pkg)
+                return
+            }
+            val texts = ArrayList<String>()
+            window.title?.toString()?.let(texts::add)
+            collectTexts(root, texts)
+            val screen = com.spacejump.app.phone.PayScreen.byText(texts)
+            if (screen != null) {
+                turnOffAccess(trigger = pkg, screen = screen)
+                return
+            }
+        }
+    }
+
+    private fun collectTexts(root: android.view.accessibility.AccessibilityNodeInfo, out: MutableList<String>) {
+        val queue = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+        queue.add(root)
+        var seen = 0
+        while (queue.isNotEmpty() && seen < SCAN_NODES) {
+            val node = queue.removeFirst()
+            seen++
+            node.text?.toString()?.let(out::add)
+            node.contentDescription?.toString()?.let(out::add)
+            node.hintText?.toString()?.let(out::add)
+            node.paneTitle?.toString()?.let(out::add)
+            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+        }
     }
 
     override fun onInterrupt() = Unit
@@ -223,6 +309,7 @@ class SpaceJumpService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
         stopSession()
         try {
             unregisterReceiver(stopReceiver)
