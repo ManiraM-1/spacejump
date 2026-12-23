@@ -41,6 +41,12 @@ class ModelListener(
     @Volatile var apps: List<String> = emptyList()
     override var bias: List<String> = emptyList()
 
+    /**
+     * Muted: the mic stays open (closing and reopening it can fail while another app is in front),
+     * but its sound is thrown away at once: nothing is kept, written down or sent anywhere.
+     */
+    @Volatile override var muted: Boolean = false
+
     private companion object {
         /** How often words are written down while you are still talking. */
         const val PARTIAL_EVERY_MS = 600L
@@ -130,13 +136,20 @@ class ModelListener(
     // Mic thread.
     private fun frame(audio: FloatArray) {
         if (!running) return
+        if (muted) {
+            if (soFar.isNotEmpty() || endpointer.speaking) {
+                endpointer.reset()
+                soFar.clear()
+            }
+            return
+        }
         val event = endpointer.feed(audio)
         if (endpointer.speaking) soFar.add(audio)
         when (event) {
             Endpointer.Event.VoiceStarted -> {
                 lastPartialAt = SystemClock.elapsedRealtime()
                 partialText = ""
-                main.post { if (running && speaking == null) onVoice() }
+                main.post { if (running && !muted && speaking == null) onVoice() }
             }
             Endpointer.Event.Dropped -> {
                 soFar.clear()
@@ -170,7 +183,7 @@ class ModelListener(
                 val text = Repeats.collapse(SttEngine.get(context, entry).transcribe(audio))
                 if (text.isNotEmpty() && text != partialText) {
                     partialText = text
-                    main.post { if (running && endpointer.speaking && speaking == null) onPartial(text) }
+                    main.post { if (running && !muted && endpointer.speaking && speaking == null) onPartial(text) }
                 }
             } catch (_: Throwable) {
             } finally {
@@ -263,6 +276,10 @@ class ModelListener(
     }
 
     private fun deliver(text: String, others: List<String>) {
+        if (muted) {
+            onNote("Ignored: the mic was muted")
+            return
+        }
         val t = Repeats.collapse(text)
         if (t.isEmpty()) {
             onFinal("", emptyList())

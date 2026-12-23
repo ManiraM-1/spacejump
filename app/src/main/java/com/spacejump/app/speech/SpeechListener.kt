@@ -39,6 +39,30 @@ class SpeechListener(
     /** App names and command words the recognizer is asked to expect (Android 13 and newer). */
     override var bias: List<String> = emptyList()
 
+    /** Muted: the recognizer is stopped, so the phone's mic is free; it starts fresh on unmute. */
+    override var muted: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) {
+                generation++
+                handler.removeCallbacksAndMessages(null)
+                restartTask = null
+                try {
+                    recognizer?.cancel()
+                } catch (_: Exception) {
+                }
+                finishInput()
+                lastPartial = ""
+                sentence.clear()
+                firstWordsAt = 0L
+                if (heardInSentence) onSpeechEnd()
+                heardInSentence = false
+            } else {
+                restart(RESTART_MS, recreate = true)
+            }
+        }
+
     private companion object {
         const val VOICE_EVERY_MS = 700L
         const val RESTART_MS = 50L
@@ -291,7 +315,7 @@ class SpeechListener(
     }
 
     private fun listen() {
-        if (!running) return
+        if (!running || muted) return
         if (ListenMode.retryOnline(mode, offlineSince, android.os.SystemClock.elapsedRealtime())) {
             switchTo(ListenMode.Mode.ONLINE)
             create()

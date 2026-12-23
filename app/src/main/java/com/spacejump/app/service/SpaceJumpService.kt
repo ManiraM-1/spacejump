@@ -86,6 +86,8 @@ class SpaceJumpService : AccessibilityService() {
     private var overlay: StatusOverlay? = null
     private var typeBar: TypeBar? = null
     private var activity: SessionActivity? = null
+    /** The mute button: while on, nothing said is heard. Off at the start of every session. */
+    private var muted = false
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     /** Payment-screen checks run here, never on the main thread, so they can't hold up the session. */
     private val scannerThread = android.os.HandlerThread("pay-check").also { it.start() }
@@ -408,6 +410,8 @@ class SpaceJumpService : AccessibilityService() {
         scope = sessionScope
         val bar = TypeBar(this) { text -> submitTyped(text) }
         typeBar = bar
+        muted = false
+        val barStyle = com.spacejump.app.ui.BarStyle.of(settings.barStyle)
         val statusOverlay = StatusOverlay(
             this,
             onStop = { pilot?.stop() },
@@ -415,6 +419,8 @@ class SpaceJumpService : AccessibilityService() {
             onApprove = { pilot?.approve() },
             onResume = { pilot?.resume() },
             onKeyboard = { bar.toggle() },
+            onMute = { setMuted(!muted) },
+            style = barStyle,
         )
         overlay = statusOverlay
         statusOverlay.show()
@@ -564,6 +570,7 @@ class SpaceJumpService : AccessibilityService() {
                     val phone = phoneListener()
                     speech = phone
                     phone.bias = Hearing.biasing(knownApps)
+                    phone.muted = muted
                     phone.start()
                 }
             },
@@ -578,6 +585,12 @@ class SpaceJumpService : AccessibilityService() {
 
         SessionBus.timeline.value = emptyList()
         sessionScope.launch { planner.warm() }
+        if (barStyle == com.spacejump.app.ui.BarStyle.ISLAND) {
+            sessionScope.launch { watchPhoneIsland(statusOverlay) }
+            SessionBus.add("Top bar: island around the camera")
+        } else if (barStyle == com.spacejump.app.ui.BarStyle.PILL) {
+            SessionBus.add("Top bar: pill")
+        }
         sessionScope.launch {
             var warned = false
             while (true) {
@@ -636,6 +649,43 @@ class SpaceJumpService : AccessibilityService() {
             agent.onTyped(command)
         }
         return null
+    }
+
+    /** The mute button, pressed on the bar: stops or starts hearing, and says so on the bar. */
+    private fun setMuted(on: Boolean) {
+        if (pilot == null || muted == on) return
+        muted = on
+        speech?.muted = on
+        pilot?.muted = on
+        overlay?.setMuted(on)
+        if (!on) activity?.speech(SystemClock.elapsedRealtime())
+    }
+
+    /**
+     * Island style: once a second, whether the phone's own island is probably showing a song or a
+     * call, so SpaceJump's island moves below it instead of covering it.
+     */
+    private suspend fun watchPhoneIsland(bar: StatusOverlay) {
+        val audio = getSystemService(AudioManager::class.java) ?: return
+        val island = com.spacejump.app.ui.PhoneIsland()
+        while (true) {
+            delay(1000)
+            val media = try {
+                audio.activePlaybackConfigurations.any {
+                    val a = it.audioAttributes
+                    (a.usage == android.media.AudioAttributes.USAGE_MEDIA || a.usage == android.media.AudioAttributes.USAGE_GAME) &&
+                        a.contentType != android.media.AudioAttributes.CONTENT_TYPE_SPEECH
+                }
+            } catch (e: Exception) {
+                false
+            }
+            val call = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION ||
+                audio.mode == AudioManager.MODE_RINGTONE
+            if (island.check(media, call, weSpeak = speech?.speaking != null)) {
+                bar.setPhoneIsland(island.busy)
+                SessionBus.add(if (island.busy) "The phone's island is showing something, so SpaceJump's island moved below it" else "SpaceJump's island is back around the camera")
+            }
+        }
     }
 
     /** Tells the user how a goal with several steps ended, even when they're in another app. */

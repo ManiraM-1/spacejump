@@ -3,6 +3,29 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Top bar test build · 23 December 2026 (not released)
+
+### Mute button
+- The top bar has a mic button next to the keyboard. Tap it to mute: SpaceJump hears nothing until
+  it's tapped again, and the bar says "Muted". A sentence being spoken when you mute ends there.
+- With the phone's recognizer the recognizer stops while muted. With the on-device models the mic
+  stays open, but its sound is thrown away at once and never written down or sent.
+- Stop stays on the bar. While muted, a 3-second countdown can't hear "stop", so it becomes the
+  question card instead, where no answer means no. Tapping Send on the card still works.
+
+### Pill and island (Settings > Top bar)
+- Full bar is the default and looks the same as before, apart from the mute button.
+- Pill: a small bar with the status circle, mute and stop. Drag it anywhere; tap the circle to open
+  the full bar, and tap outside it to fold it back.
+- Island: SpaceJump draws its own black island around the selfie camera. It shows moving bars while
+  listening, "Muted", or what it's doing. Tap it to open the full bar. A camera in the corner gets
+  the island at the top centre, and a phone with no camera hole gets a smaller island there.
+  While another app plays music or video, or a call is on, the phone's own island may be showing
+  it, so SpaceJump's island moves just below. The phone's island showing anything else, like a
+  timer, can't be seen by apps.
+- In both, the full bar comes back by itself for a countdown, a question or a "your turn" card.
+- A new choice applies from the next session.
+
 ## Test build after 74 · 23 December 2026 (not released)
 
 ### Fast again

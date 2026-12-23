@@ -123,6 +123,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("free_brain", false)
         set(value) = prefs.edit().putBoolean("free_brain", value).apply()
 
+    /** How the bar at the top looks during a session: "full" (default), "pill" or "island". */
+    var barStyle: String
+        get() = prefs.getString("bar_style", "full") ?: "full"
+        set(value) = prefs.edit().putString("bar_style", value).apply()
+
     var freeBrainModel: String
         get() = prefs.getString("free_brain_model", Models.FREE_GEMINI) ?: Models.FREE_GEMINI
         set(value) = prefs.edit().putString("free_brain_model", value.trim().ifEmpty { Models.FREE_GEMINI }).apply()

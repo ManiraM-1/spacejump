@@ -6,6 +6,11 @@ interface Listening {
     var speaking: String?
     /** App names and command words to expect, where the listener can use them. */
     var bias: List<String>
+    /**
+     * The mute button: while true, nothing said is heard or acted on. A sentence being spoken when
+     * it turns on is dropped; listening carries on as before when it turns off.
+     */
+    var muted: Boolean
     fun start()
     fun stop()
 }

@@ -135,6 +135,7 @@ class SettingsActivity : AppCompatActivity() {
         assistantRows.addView(row("Before sending or calling", if (settings.askFirst) "Ask me" else "3-second countdown") {
             pickConfirmStyle()
         })
+        assistantRows.addView(row("Top bar", BarStyle.of(settings.barStyle).label) { pickBarStyle() })
         assistantRows.addView(row("What I remember", "${MemoryStore.of(this).all.size} things") {
             startActivity(Intent(this, MemoryActivity::class.java))
         })
@@ -333,6 +334,24 @@ class SettingsActivity : AppCompatActivity() {
             .setNeutralButton("Remove") { _, _ ->
                 secrets.openRouterKey = ""
                 render()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun pickBarStyle() {
+        val styles = BarStyle.entries
+        val labels = styles.map { "${it.label}: ${it.about}" }
+        val current = styles.indexOf(BarStyle.of(settings.barStyle))
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Top bar")
+            .setSingleChoiceItems(labels.toTypedArray(), current) { dialog, which ->
+                dialog.dismiss()
+                settings.barStyle = styles[which].id
+                render()
+                if (SessionBus.running.value) {
+                    android.widget.Toast.makeText(this, "The new top bar shows the next time SpaceJump starts", android.widget.Toast.LENGTH_LONG).show()
+                }
             }
             .setNegativeButton("Cancel", null)
             .show()

@@ -210,6 +210,29 @@ class Pilot(
     /** True while a task is being carried out. */
     val busy: Boolean get() = running != null
 
+    /**
+     * The mute button. No words come while it's on, so a sentence being spoken ends with the words
+     * already heard, and a countdown becomes a question on the card (a "stop" can't be heard).
+     */
+    var muted = false
+        set(value) {
+            if (field == value) return
+            field = value
+            log(if (value) "Mic muted" else "Mic on again")
+            if (value) endSentence()
+        }
+
+    /** Nothing more is coming for the sentence being spoken: go on with what was already heard. */
+    private fun endSentence() {
+        linger?.cancel()
+        linger = null
+        val bound = live?.takeIf { it === mission && !it.cancelled }
+        live = null
+        if (bound != null && !bound.final) settle(bound)
+        release()
+        tick()
+    }
+
     /** A task handed a part over to the user and waits for "carry on". */
     val waitingOnUser: Boolean get() = resumable() != null
 
@@ -1438,10 +1461,12 @@ class Pilot(
 
     /** A step that sends, calls, pays or deletes runs only after the user's yes (or the countdown, if they chose it). */
     private suspend fun confirm(approval: Approval) {
-        if (!askFirst) {
+        if (!askFirst && !muted) {
             countdown(approval.summary)
             return
         }
+        // Muted, "stop" can't be heard over a countdown: ask on the card instead, where no answer is a no.
+        if (!askFirst) log("The mic is muted, so I'm asking instead of counting down")
         when (ask(approval, askTimeoutMs)) {
             true -> log("You said yes: ${approval.summary}")
             false -> throw Declined(approval, timedOut = false)

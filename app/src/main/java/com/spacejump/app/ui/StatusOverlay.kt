@@ -7,7 +7,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
+import android.graphics.PorterDuff
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
@@ -25,6 +27,10 @@ import com.spacejump.app.agent.StepProgress
  * - a card that asks before a step that sends, calls, pays or deletes, with No and Send;
  * - a card that hands a part of the task over ("Your turn"), with Stop and Carry on;
  * - the older amber countdown pill, for people who turned asking off.
+ *
+ * With the Pill or Island style from Settings, a small [CompactBar] stands in for the first look
+ * while nothing needs an answer. The full bar comes back by itself for a countdown, a question or a
+ * "your turn" card, and when the user taps the small bar to open it.
  */
 class StatusOverlay(
     private val context: Context,
@@ -34,6 +40,9 @@ class StatusOverlay(
     private val onResume: () -> Unit = {},
     /** Opens the type bar. Null hides the keyboard button. */
     private val onKeyboard: (() -> Unit)? = null,
+    /** The mute button. Null hides it. */
+    private val onMute: (() -> Unit)? = null,
+    private val style: BarStyle = BarStyle.FULL,
 ) {
     private enum class Look { PILL, COUNTDOWN, ASK, YOUR_TURN }
 
@@ -45,6 +54,7 @@ class StatusOverlay(
     private lateinit var detail: TextView
     private lateinit var heard: TextView
     private lateinit var keyboard: TextView
+    private lateinit var mute: ImageView
     private lateinit var button: TextView
     private lateinit var steps: LinearLayout
     private lateinit var card: LinearLayout
@@ -56,6 +66,11 @@ class StatusOverlay(
     private lateinit var yes: TextView
     private lateinit var hint: TextView
     private var look = Look.PILL
+    private var last: AgentStatus = AgentStatus.listening
+    private var muted = false
+    private var compact: CompactBar? = null
+    /** The user tapped the small bar to see the full one. */
+    private var opened = false
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), context.resources.displayMetrics).toInt()
     private fun color(hex: String) = Color.parseColor(hex)
@@ -83,6 +98,13 @@ class StatusOverlay(
             addView(detail)
             addView(heard)
         }
+        mute = ImageView(context).apply {
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            contentDescription = "Mute"
+            visibility = if (onMute == null) View.GONE else View.VISIBLE
+            setOnClickListener { onMute?.invoke() }
+        }
+        styleMute()
         keyboard = TextView(context).apply {
             text = "\u2328"
             gravity = Gravity.CENTER
@@ -104,6 +126,7 @@ class StatusOverlay(
                 marginStart = dp(12)
                 marginEnd = dp(8)
             })
+            addView(mute, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(8) })
             addView(keyboard, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(8) })
             addView(button, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
@@ -130,11 +153,21 @@ class StatusOverlay(
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                // A tap outside the opened bar folds it back into the pill or island.
+                (if (style == BarStyle.FULL) 0 else WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH),
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = dp(34)
+        }
+        if (style != BarStyle.FULL) {
+            box.setOnTouchListener { _, e ->
+                if (e.actionMasked == MotionEvent.ACTION_OUTSIDE && opened) fold()
+                false
+            }
+            icon.setOnClickListener { if (opened) fold() }
+            compact = CompactBar(context, style, onOpen = { open() }, onMute = onMute, onStop = onStop)
         }
         wm.addView(box, params)
         root = box
@@ -178,18 +211,65 @@ class StatusOverlay(
 
     fun keepScreenOn(enabled: Boolean) {
         root?.keepScreenOn = enabled
+        compact?.keepScreenOn(enabled)
     }
 
     /** Out of the way while SpaceJump touches the screen, so the app under it takes the touch. */
-    fun stepAside(away: Boolean) = StepAside.set(wm, root, away)
+    fun stepAside(away: Boolean) {
+        StepAside.set(wm, root, away)
+        compact?.stepAside(away)
+    }
 
     fun hide() {
         keepScreenOn(false)
+        compact?.hide()
+        compact = null
         root?.let { wm.removeView(it) }
         root = null
     }
 
+    /** The mute button was pressed: shows the crossed mic and "Muted" until it's pressed again. */
+    fun setMuted(on: Boolean) {
+        if (muted == on) return
+        muted = on
+        if (root == null) return
+        styleMute()
+        update(last)
+    }
+
+    /** The phone's own island shows a song or a call: SpaceJump's island moves below it. */
+    fun setPhoneIsland(on: Boolean) {
+        compact?.setPhoneIsland(on)
+    }
+
+    private fun open() {
+        opened = true
+        update(last)
+    }
+
+    private fun fold() {
+        opened = false
+        update(last)
+    }
+
+    private fun styleMute() {
+        mute.setImageResource(if (muted) R.drawable.ic_mic_off else R.drawable.ic_mic)
+        mute.setColorFilter(color(if (muted) BG else SECONDARY), PorterDuff.Mode.SRC_IN)
+        mute.background = shape(if (muted) TEXT else LINE, null, 0, oval = true)
+        mute.contentDescription = if (muted) "Unmute" else "Mute"
+    }
+
+    /** With the Pill or Island style: the full bar only when something needs it or the user opened it. */
+    private fun place(box: LinearLayout) {
+        val small = compact ?: return
+        val full = look != Look.PILL || opened
+        box.visibility = if (full) View.VISIBLE else View.GONE
+        small.update(last, muted)
+        small.setShown(!full)
+    }
+
     fun update(status: AgentStatus) {
+        last = status
         val box = root ?: return
         val approval = status.approval
         look = when {
@@ -206,6 +286,7 @@ class StatusOverlay(
         }
         showSteps(if (look == Look.PILL) status.progress else null)
         heard.visibility = if (look != Look.PILL || heard.text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        place(box)
     }
 
     private fun showPill(box: LinearLayout, status: AgentStatus) {
@@ -214,7 +295,18 @@ class StatusOverlay(
         row.visibility = View.VISIBLE
         card.visibility = View.GONE
         icon.visibility = View.VISIBLE
-        label.text = progress?.label ?: status.label
+        if (muted) {
+            icon.setImageResource(R.drawable.ic_mic_off)
+            icon.setColorFilter(color(SECONDARY), PorterDuff.Mode.SRC_IN)
+            icon.background = shape(MUTED_FILL, null, 0, oval = true)
+        } else {
+            icon.setImageResource(R.drawable.ic_voice)
+            icon.clearColorFilter()
+            icon.background = shape(LIME, null, 0, oval = true)
+        }
+        // Waiting for words while muted: say so, and how to turn the mic back on.
+        val mutedIdle = muted && progress == null && status.phase == Phase.LISTENING
+        label.text = if (mutedIdle) "Muted" else progress?.label ?: status.label
         label.setTextColor(
             color(
                 when (status.phase) {
@@ -227,11 +319,14 @@ class StatusOverlay(
         detail.setTextColor(color(MUTED))
         detail.text = if (progress != null) {
             listOf(progress.current, status.label).filter { it.isNotEmpty() }.joinToString("  \u00B7  ")
+        } else if (mutedIdle) {
+            "Tap the mic to listen again"
         } else {
             status.detail
         }
         detail.visibility = if (detail.text.isNullOrEmpty()) View.GONE else View.VISIBLE
         keyboard.visibility = if (onKeyboard == null) View.GONE else View.VISIBLE
+        mute.visibility = if (onMute == null) View.GONE else View.VISIBLE
         button.text = "Stop"
         button.setTextColor(color(ERROR))
         button.background = shape(STOP_BG, null, 18)
@@ -243,6 +338,7 @@ class StatusOverlay(
         card.visibility = View.GONE
         icon.visibility = View.GONE
         keyboard.visibility = View.GONE
+        mute.visibility = View.GONE
         label.text = (if (status.detail.startsWith("Send")) "Sending in " else "Going ahead in ") + "${status.countdown ?: 3}…"
         label.setTextColor(color(AMBER))
         detail.setTextColor(color("#D9CFA6"))
@@ -269,7 +365,7 @@ class StatusOverlay(
         cardList.visibility = View.GONE
         styleButton(no, "No", fill = "#2E2715", ink = "#E9E2C2", stroke = AMBER_LINE)
         styleButton(yes, a.yesLabel, fill = AMBER, ink = "#1E1A10", stroke = null)
-        hint.text = "Say \u201Cyes\u201D or \u201Cno\u201D"
+        hint.text = if (muted) "The mic is muted: tap No or ${a.yesLabel}" else "Say \u201Cyes\u201D or \u201Cno\u201D"
     }
 
     private fun showYourTurn(box: LinearLayout, status: AgentStatus) {
@@ -287,7 +383,7 @@ class StatusOverlay(
         cardList.visibility = if (status.checklist.isEmpty()) View.GONE else View.VISIBLE
         styleButton(no, "Stop", fill = STOP_BG, ink = ERROR, stroke = null)
         styleButton(yes, "Carry on", fill = LIME, ink = BG, stroke = null)
-        hint.text = "Or say \u201Ccarry on\u201D when you're done"
+        hint.text = if (muted) "Tap Carry on when you're done" else "Or say \u201Ccarry on\u201D when you're done"
     }
 
     private fun showSteps(progress: StepProgress?) {
@@ -314,6 +410,7 @@ class StatusOverlay(
 
     fun updateHeard(text: String) {
         if (root == null) return
+        if (text.isNotEmpty()) compact?.heard()
         heard.text = if (text.isEmpty()) "" else "\u201C$text\u201D"
         heard.visibility = if (text.isEmpty() || look != Look.PILL) View.GONE else View.VISIBLE
     }
@@ -358,5 +455,6 @@ class StatusOverlay(
         const val AMBER = "#FFD54F"
         const val AMBER_BG = "#F21E1A10"
         const val AMBER_LINE = "#4A3D12"
+        const val MUTED_FILL = "#33375E"
     }
 }

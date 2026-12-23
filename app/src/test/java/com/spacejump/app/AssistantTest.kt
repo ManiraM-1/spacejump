@@ -386,4 +386,49 @@ class AssistantTest {
             scope.cancel()
         }
     }
+
+    @Test fun mutedCountdownAsksOnTheCardAndNoAnswerSendsNothing() = runBlocking {
+        val phone = ChatPhone()
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        val statuses = mutableListOf<AgentStatus>()
+        val pilot = Pilot(
+            phone = phone, planner = sendScript("hey"), scope = scope, onStatus = { statuses.add(it) }, log = {},
+            selfPkg = "com.spacejump.app", clock = { System.nanoTime() / 1_000_000 }, askFirst = false, askTimeoutMs = 200,
+        )
+        try {
+            pilot.onHeard("tell test contact hey", final = true)
+            pilot.muted = true
+            waitUntil { statuses.any { it.approval != null } }
+            // With the mic muted a "stop" can't be heard, so no countdown: the card asks instead.
+            assertNotNull(statuses.first { it.phase == Phase.CONFIRMING }.approval)
+            assertTrue(statuses.none { it.countdown != null })
+            waitUntil { statuses.lastOrNull()?.label == "No answer" }
+            repeat(30) { delay(10) }
+            assertTrue(phone.sent.isEmpty())
+        } finally {
+            pilot.shutdown()
+            scope.cancel()
+        }
+    }
+
+    @Test fun mutedStillSendsWhenTheCardIsTapped() = runBlocking {
+        val phone = ChatPhone()
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        val statuses = mutableListOf<AgentStatus>()
+        val pilot = Pilot(
+            phone = phone, planner = sendScript("hey"), scope = scope, onStatus = { statuses.add(it) }, log = {},
+            selfPkg = "com.spacejump.app", clock = { System.nanoTime() / 1_000_000 }, askFirst = false,
+        )
+        try {
+            pilot.muted = true
+            pilot.onHeard("tell test contact hey", final = true)
+            waitUntil { statuses.lastOrNull()?.approval != null }
+            pilot.approve()
+            repeat(600) { if (phone.sent.isEmpty()) delay(10) }
+            assertEquals(listOf("hey"), phone.sent)
+        } finally {
+            pilot.shutdown()
+            scope.cancel()
+        }
+    }
 }
