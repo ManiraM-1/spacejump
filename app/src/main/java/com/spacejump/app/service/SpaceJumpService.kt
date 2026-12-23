@@ -97,6 +97,23 @@ class SpaceJumpService : AccessibilityService() {
         }
     }
 
+    /**
+     * An app was installed or updated while SpaceJump's access is on: if it now takes UPI payments
+     * or is named for money, it's protected from this moment, not only after the switch is turned
+     * on again. Only adds protection; never removes any.
+     */
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val pkg = intent?.data?.schemeSpecificPart ?: return
+            if (disabling || !::payments.isInitialized || pkg == packageName) return
+            namesChecked.remove(pkg)
+            if (PaymentApps.handlesUpi(this@SpaceJumpService, pkg) || PaymentApps.namedForMoney(this@SpaceJumpService, pkg)) {
+                payments = payments.with(pkg)
+                if (protectedAppVisible()) turnOffAccess(trigger = pkg)
+            }
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         if (com.spacejump.app.BuildConfig.DEBUG) SessionBus.echo = { android.util.Log.i("SpaceJump", it) }
@@ -106,6 +123,19 @@ class SpaceJumpService : AccessibilityService() {
         instance = this
         SessionBus.serviceConnected.value = true
         registerReceiver(stopReceiver, IntentFilter(ACTION_STOP), Context.RECEIVER_NOT_EXPORTED)
+        // Package broadcasts come from the system, which reaches a not-exported receiver.
+        runCatching {
+            registerReceiver(
+                packageReceiver,
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_PACKAGE_ADDED)
+                    addAction(Intent.ACTION_PACKAGE_REPLACED)
+                    addAction(Intent.ACTION_PACKAGE_CHANGED)
+                    addDataScheme("package")
+                },
+                Context.RECEIVER_NOT_EXPORTED,
+            )
+        }
         if (protectedAppVisible()) turnOffAccess()
     }
 
@@ -237,7 +267,7 @@ class SpaceJumpService : AccessibilityService() {
                 turnOffAccess(trigger = pkg, screen = hit)
                 return
             }
-            if (namesChecked.add(pkg) && PaymentApps.namedForMoney(this, pkg)) {
+            if (namesChecked.add(pkg) && (PaymentApps.handlesUpi(this, pkg) || PaymentApps.namedForMoney(this, pkg))) {
                 payments = payments.with(pkg)
                 turnOffAccess(trigger = pkg)
                 return
@@ -330,6 +360,7 @@ class SpaceJumpService : AccessibilityService() {
         } catch (e: IllegalArgumentException) {
             // It was never registered.
         }
+        runCatching { unregisterReceiver(packageReceiver) }
         instance = null
         SessionBus.serviceConnected.value = false
         super.onDestroy()

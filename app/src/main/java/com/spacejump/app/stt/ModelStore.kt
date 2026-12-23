@@ -68,9 +68,11 @@ class ModelStore(context: Context) {
                             }
                         }
                     }
-                    entry.sha256[entry.local(name)]?.let { want ->
-                        if (sha256(part) != want) throw IOException("${entry.local(name)} didn't match its checksum; try again")
-                    }
+                    // Every file must match the checksum written in the app: a file without one is
+                    // never used, so a changed or swapped file on the server can't run on the phone.
+                    val want = entry.sha256[entry.local(name)]
+                        ?: throw IOException("${entry.local(name)} has no checksum, so it wasn't kept")
+                    if (sha256(part) != want) throw IOException("${entry.local(name)} didn't match its checksum; try again")
                     check(part.renameTo(File(d, entry.local(name)))) { "Couldn't save $name" }
                 }
             }

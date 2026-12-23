@@ -3,6 +3,20 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Security review · 23 December 2026 (test branch, not released)
+
+Why each change was made is in [docs/DECISIONS.md](docs/DECISIONS.md), under "Security
+review, December 2026".
+
+- The access-off notice, the saved reason and the Copy report keep only a fixed phrase for
+  what was seen ("upi pin", "send money"), never the text on screen. Build 74 could keep up to
+  60 characters of it, such as a chat message or a payee's name. Old saved text is deleted.
+- An app installed or updated while SpaceJump's access is on is protected at once if it takes
+  UPI payments, not only after access is turned on again.
+- A speech model file without a checksum in the app is never used (every file has one today).
+- Builds run with read-only GitHub access; only the publish step can make a release, and it
+  runs none of the project's code.
+
 ## Build 74 · 23 December 2026 (draft, not yet published)
 
 Why each change was made is in [docs/DECISIONS.md](docs/DECISIONS.md), under "Changes in

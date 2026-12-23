@@ -18,12 +18,22 @@ object AccessRecord {
     private const val SELF_OFF_AT = "self_off_at"
     private const val SELF_OFF_WHY = "self_off_why"
     private const val SELF_OFF_APP = "self_off_app"
-    private const val SELF_OFF_SEEN = "self_off_seen"
-    private const val LAST_KIND = "last_kind"
+    /** Only a fixed phrase or a screen's class name (see PayScreen.Hit), never text from the screen. */
+    private const val SELF_OFF_SEEN = "self_off_label"
+    private const val LAST_KIND = "last_kind_v2"
     private const val LAST_AT = "last_at"
 
+    /** Keys from build 74, which could hold up to 60 characters of text read off a payment screen. */
+    private val OLD_KEYS = listOf("self_off_seen", "last_kind")
+
     private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences("access_record", Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences("access_record", Context.MODE_PRIVATE).also { p ->
+            if (OLD_KEYS.any { p.contains(it) }) {
+                val edit = p.edit()
+                OLD_KEYS.forEach { edit.remove(it) }
+                edit.commit()
+            }
+        }
 
     /** The service was connected: the switch is on. */
     fun connected(context: Context) {

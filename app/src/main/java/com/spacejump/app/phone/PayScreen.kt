@@ -11,7 +11,11 @@ import com.spacejump.app.agent.Words
  */
 object PayScreen {
 
-    /** Why a screen counts as a payment screen: the kind, and the exact thing that showed it. */
+    /**
+     * Why a screen counts as a payment screen: the kind, and what showed it. [evidence] is only ever
+     * one of the fixed phrases below or a screen's class name, never text read off the screen, so a
+     * chat message, a payee's name or an amount is never saved, shown in a notice or put in a report.
+     */
     data class Hit(val kind: String, val evidence: String)
 
     /** One piece of text on screen, as the user can see it. */
@@ -90,12 +94,13 @@ object PayScreen {
         // A UPI PIN or another payment secret is asked for: always.
         for (item in items) {
             val words = Words.of(item.text)
-            if (secretPhrases.any { Words.containsPhrase(words, it) }) return Hit("UPI PIN or payment secret screen", short(item.text))
+            val secret = secretPhrases.firstOrNull { Words.containsPhrase(words, it) }
+            if (secret != null) return Hit("UPI PIN or payment secret screen", secret.joinToString(" "))
         }
         // The screen is called a payment screen.
         val titles = listOfNotNull(windowTitle) + paneTitles + listOfNotNull(titleBar(items))
         for (title in titles) {
-            if (isPayTitle(title)) return Hit("payment screen", short(title))
+            payTitle(title)?.let { return Hit("payment screen", it) }
         }
         // Many payment labels make up a good part of the screen.
         val texts = items.map { it.text.trim() }.filter { it.isNotEmpty() && it.length <= LABEL_MAX }
@@ -120,11 +125,15 @@ object PayScreen {
         .minByOrNull { it.top }
         ?.text?.trim()
 
-    private fun isPayTitle(title: String): Boolean {
+    /** The payment title [title] starts with, as its fixed phrase, or null when it isn't one. */
+    private fun payTitle(title: String): String? {
         val t = title.trim()
-        if (t.isEmpty() || t.length > TITLE_MAX) return false
+        if (t.isEmpty() || t.length > TITLE_MAX) return null
         val words = Words.of(t)
-        return payTitles.any { phrase -> words.size >= phrase.size && words.subList(0, phrase.size) == phrase }
+        return payTitles
+            .filter { phrase -> words.size >= phrase.size && words.subList(0, phrase.size) == phrase }
+            .maxByOrNull { it.size }
+            ?.joinToString(" ")
     }
 
     private fun short(text: String): String = text.trim().let { if (it.length > 60) it.take(57) + "…" else it }

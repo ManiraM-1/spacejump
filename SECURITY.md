@@ -21,17 +21,23 @@ Please update before reporting.
 
 ## What SpaceJump sends, and where
 
-- **Microphone.** During a voice session, SpaceJump sends speech to the Android speech
-  recognizer. Depending on the recognizer, speech may be processed online. On compatible
-  Android 13+ devices, Android filters speaker echo locally first. SpaceJump does not save
-  microphone recordings to disk or send raw audio to OpenRouter.
+- **Microphone.** During a voice session, SpaceJump hears you with its on-device speech
+  models, the phone's own recognizer, or both. On-device models run on the phone; the phone's
+  recognizer may process speech online. If you saved a Google AI Studio key, the short
+  recording of each command is also sent to Google's Gemini, with your key, to write down
+  what you said. SpaceJump does not save recordings to disk or send audio to OpenRouter.
 - **AI requests.** SpaceJump can send transcripts, alternate guesses, on-screen items and
   screenshots to OpenRouter and the selected model provider. Keep private information
   out of bug reports, including transcripts and screenshots.
 - **Between sessions**, the enabled Accessibility service checks app identities locally
   to detect excluded apps. It does not start microphone capture for these checks.
-- **Your OpenRouter key** is encrypted with the Android Keystore on your phone and is only
-  sent to OpenRouter.
+- **Your keys** (OpenRouter and Google AI Studio) are encrypted with the Android Keystore on
+  your phone, left out of backups, never shown or logged, and each is sent only to its own
+  service over HTTPS.
+- **Speech models** are downloaded over HTTPS from fixed versions, and every file must match
+  the SHA-256 checksum written in the app before it's used.
+- **The access-off notice and report** name the app and a fixed phrase, like "upi pin" or
+  "payments". They never contain text read off your screen.
 - SpaceJump has **no servers, accounts, analytics or tracking** of its own.
 
 ## Safety features

@@ -189,3 +189,26 @@ Android's own rules before changing anything.
   test are for testing, so they're only in test builds.
 - **The settings button is a gear.** The old drawing looked like a light/dark switch.
 
+
+## Security review, December 2026
+
+After build 74 I went through the whole app looking for security problems: keys, what the
+Accessibility service reads and sends, the payment switch-off, Android components, network,
+speech model downloads, logs, the build workflows and the repository's history. Most of it
+held up. These are the things I changed, and none of them loosens the payment switch-off.
+
+- **Saved reasons never keep screen text.** Build 74 saved up to 60 characters of what it saw
+  on a payment screen, and showed them in the notice, the home screen card and the Copy report
+  that people paste into issues. A chat message that mentions a UPI PIN, or a title like "Send
+  money to" and a name, could end up there. Now only the fixed phrase that matched is kept,
+  like "upi pin" or "send money", and the old saved text is deleted on update.
+- **New UPI apps are protected at once.** The list of apps that take UPI payments was made
+  when access was switched on. An app installed or updated after that, with a name that
+  doesn't say Pay or Bank, wasn't protected until access was turned on again. Now SpaceJump
+  checks each app the first time it opens, and again when it's installed or updated.
+- **Model files must match a checksum.** Every speech model file already had one. A file
+  without one used to be kept anyway; now it's refused, so a future model can't skip the check.
+- **Builds can't write to the repository.** The build workflow had write access for every
+  push, while it ran the project's code. Now builds are read-only, the checkout doesn't keep
+  the token, the signing key file is deleted after the build, and a separate publish job that
+  runs no project code is the only part that can make a release.

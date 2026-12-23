@@ -14,14 +14,20 @@ on:
         type: boolean
         default: false
 
+# The build runs with read-only access. Only the publish job below, which runs no project code,
+# can write to the repository (to make the release).
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-java@v4
         with:
@@ -31,12 +37,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Decode signing key
+        id: signing
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
             echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "Signing with the release key."
           else
             echo "::warning::No signing secrets set, so this build is only checked, not published."
@@ -61,13 +69,28 @@ jobs:
           name: SpaceJump-${{ github.run_number }}
           path: SpaceJump-${{ github.run_number }}.apk
 
-      # Every push is tested and built. A release is published only when someone runs this
-      # workflow by hand on main with "publish" ticked.
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+  # Every push is tested and built. A release is published only when someone runs this
+  # workflow by hand on main with "publish" ticked.
+  publish:
+    needs: build
+    if: needs.build.outputs.signed == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SpaceJump-${{ github.run_number }}
+
       - name: Publish release
-        if: env.SIGNING_KEYSTORE_PATH != '' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           name: SpaceJump build ${{ github.run_number }}
           body: "Open this page on your phone, tap the APK below to download it, then install it."
           files: SpaceJump-${{ github.run_number }}.apk

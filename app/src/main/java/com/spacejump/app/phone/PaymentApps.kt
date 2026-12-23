@@ -34,6 +34,18 @@ object PaymentApps {
         return found
     }
 
+    /**
+     * True when [pkg] answers UPI payment links. [automatic] finds these when SpaceJump's access is
+     * switched on; this also catches an app installed, or updated to take UPI payments, after that.
+     */
+    fun handlesUpi(context: Context, pkg: String): Boolean = try {
+        pkg != context.packageName && context.packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay")).setPackage(pkg), PackageManager.MATCH_ALL
+        ).isNotEmpty()
+    } catch (e: Exception) {
+        false
+    }
+
     /** True when an app's name, as the phone shows it, says it handles money. */
     fun namedForMoney(context: Context, pkg: String): Boolean = try {
         val pm = context.packageManager
