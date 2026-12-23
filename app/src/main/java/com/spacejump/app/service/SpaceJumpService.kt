@@ -77,6 +77,7 @@ class SpaceJumpService : AccessibilityService() {
     private var scope: CoroutineScope? = null
     private var pilot: Pilot? = null
     private lateinit var payments: PaymentPolicy
+    @Volatile
     private var disabling = false
     private var phone: AccessibilityPhone? = null
     private var speech: Listening? = null
@@ -86,8 +87,14 @@ class SpaceJumpService : AccessibilityService() {
     private var typeBar: TypeBar? = null
     private var activity: SessionActivity? = null
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    /** Payment-screen checks run here, never on the main thread, so they can't hold up the session. */
+    private val scannerThread = android.os.HandlerThread("pay-check").also { it.start() }
+    private val scanner = android.os.Handler(scannerThread.looper)
     private var scanPending = false
+    private var scanAll = false
+    private val scanWindows = HashSet<Int>()
     private var lastScanAt = 0L
+    private val scanStats = ScanStats()
     /** Apps whose name was already checked for money words while SpaceJump ran. */
     private val namesChecked = HashSet<String>()
 
@@ -157,6 +164,7 @@ class SpaceJumpService : AccessibilityService() {
         if (disabling) return
         disabling = true
         handler.removeCallbacksAndMessages(null)
+        scanner.removeCallbacksAndMessages(null)
         scanPending = false
         phone?.invalidate()
         // Saving why can never stop the switch-off: any problem here is ignored.
@@ -243,56 +251,82 @@ class SpaceJumpService : AccessibilityService() {
                 return
             }
         }
-        scheduleScan(urgent = changed)
+        scheduleScan(urgent = changed, windowId = if (changed) -1 else event.windowId)
         phone?.noteEvent()
     }
 
     /**
      * Checks the apps on screen for payment, wallet and UPI PIN labels a moment after the screen
-     * changes. Runs on the phone only; nothing is kept or sent.
+     * changes. Runs on the phone only; nothing is kept or sent. The check walks every view of the
+     * app in front, so it runs on its own thread: on the main thread it held up the voice session,
+     * the screen reading and app launches while it ran (build 74 was slow because of this).
+     * [windowId] is the window that changed; -1 means windows came or went, so all are checked.
      */
-    private fun scheduleScan(urgent: Boolean) {
-        if (scanPending || disabling) return
+    private fun scheduleScan(urgent: Boolean, windowId: Int) {
+        if (disabling) return
+        // A screen change asks for every window; content changes only for the window that changed.
+        if (urgent || windowId < 0) scanAll = true else scanWindows.add(windowId)
+        if (scanPending) return
         val now = SystemClock.elapsedRealtime()
         val wait = if (urgent) SCAN_AFTER_CHANGE_MS else maxOf(SCAN_AFTER_CHANGE_MS, lastScanAt + SCAN_EVERY_MS - now)
         scanPending = true
+        val height = getSystemService(android.view.WindowManager::class.java).currentWindowMetrics.bounds.height()
+            .coerceAtLeast(1).toFloat()
         handler.postDelayed({
             scanPending = false
-            lastScanAt = SystemClock.elapsedRealtime()
-            runCatching { scanForPayScreen() }
+            if (disabling) return@postDelayed
+            val all = scanAll
+            val only = if (all) emptySet() else scanWindows.toSet()
+            scanAll = false
+            scanWindows.clear()
+            val policy = payments
+            scanner.post {
+                val started = SystemClock.elapsedRealtime()
+                val found = runCatching { scanForPayScreen(policy, height, all, only) }.getOrNull()
+                val took = SystemClock.elapsedRealtime() - started
+                handler.post {
+                    lastScanAt = SystemClock.elapsedRealtime()
+                    scanStats.add(took, found?.nodes ?: 0)
+                    val turnOff = found?.turnOff
+                    if (turnOff != null && !disabling) turnOffAccess(trigger = turnOff.first, screen = turnOff.second)
+                }
+            }
         }, wait)
     }
 
-    private fun scanForPayScreen() {
-        if (disabling || !::payments.isInitialized) return
+    /** What one check found: the app and screen to turn off for (none when null), and views read. */
+    private class ScanResult(val turnOff: Pair<String, com.spacejump.app.phone.PayScreen.Hit?>?, val nodes: Int)
+
+    /** Runs on the [scanner] thread. Reads views only; turning off happens back on the main thread. */
+    private fun scanForPayScreen(policy: PaymentPolicy, height: Float, all: Boolean, only: Set<Int>): ScanResult {
+        var nodes = 0
         for (window in windows) {
+            if (disabling) break
             if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            if (!all && window.id !in only) continue
             val root = window.root ?: continue
             val pkg = root.packageName?.toString() ?: continue
             if (pkg == packageName) continue
-            if (payments.protects(pkg)) {
-                turnOffAccess(trigger = pkg)
-                return
-            }
+            if (policy.protects(pkg)) return ScanResult(pkg to null, nodes)
             val items = ArrayList<com.spacejump.app.phone.PayScreen.Item>()
             val panes = ArrayList<String>()
-            collectItems(root, items, panes)
+            nodes += collectItems(root, height, items, panes)
             val hit = com.spacejump.app.phone.PayScreen.byScreen(window.title?.toString(), panes, items)
-            if (hit != null) {
-                turnOffAccess(trigger = pkg, screen = hit)
-                return
-            }
+            if (hit != null) return ScanResult(pkg to hit, nodes)
         }
+        return ScanResult(null, nodes)
     }
 
-    /** The texts the user can see in one app window, with where they sit and whether they're buttons. */
+    /**
+     * The texts the user can see in one app window, with where they sit and whether they're
+     * buttons. Returns how many views were read.
+     */
     private fun collectItems(
         root: android.view.accessibility.AccessibilityNodeInfo,
+        height: Float,
         items: MutableList<com.spacejump.app.phone.PayScreen.Item>,
         panes: MutableList<String>,
-    ) {
-        val height = getSystemService(android.view.WindowManager::class.java).currentWindowMetrics.bounds.height()
-            .coerceAtLeast(1).toFloat()
+    ): Int {
         val rect = android.graphics.Rect()
         // Each node with whether it or the row holding it can be tapped.
         val queue = ArrayDeque<Pair<android.view.accessibility.AccessibilityNodeInfo, Boolean>>()
@@ -312,6 +346,7 @@ class SpaceJumpService : AccessibilityService() {
             }
             for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it to tappable) }
         }
+        return seen
     }
 
     override fun onInterrupt() = Unit
@@ -324,6 +359,8 @@ class SpaceJumpService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        scanner.removeCallbacksAndMessages(null)
+        scannerThread.quitSafely()
         stopSession()
         try {
             unregisterReceiver(stopReceiver)
@@ -339,7 +376,9 @@ class SpaceJumpService : AccessibilityService() {
     fun startSession(): String? {
         if (pilot != null) return null
         if (disabling) return "Turn on accessibility after leaving the excluded app"
+        val listStarted = SystemClock.elapsedRealtime()
         payments = PaymentApps.policy(this)
+        val listMs = SystemClock.elapsedRealtime() - listStarted
         if (protectedAppVisible()) {
             turnOffAccess()
             return "Close excluded apps before starting SpaceJump"
@@ -569,7 +608,9 @@ class SpaceJumpService : AccessibilityService() {
 
         voice.say("I'm listening.")
         SessionBus.running.value = true
+        scanStats.summary() // Counts this session's checks only.
         SessionBus.add("Session started with ${main.name}" + (backup?.let { ", backup ${it.name}" } ?: ""))
+        SessionBus.add("Payment app list ready in $listMs ms")
         SessionBus.add(
             "Keys: OpenRouter ${ApiKeys.describe(key, ApiKeys.Kind.OPENROUTER)}" +
                 (if (settings.freeBrain) ", Google AI Studio ${ApiKeys.describe(secrets.geminiKey, ApiKeys.Kind.GOOGLE)}" else ", free Google brain off")
@@ -640,6 +681,7 @@ class SpaceJumpService : AccessibilityService() {
         SessionBus.running.value = false
         SessionBus.status.value = AgentStatus.idle
         SessionBus.heard.value = ""
+        scanStats.summary()?.let(SessionBus::add)
         SessionBus.add("Session stopped")
     }
 

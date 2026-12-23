@@ -3,6 +3,25 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Test build after 74 · 23 December 2026 (not released)
+
+### Fast again
+- Build 74 checked every screen for payment labels on the app's main thread, the same thread
+  that runs the voice session, reads the screen and opens apps. While a check walked a big app
+  like Swiggy, everything else waited, so SpaceJump felt slow and laggy. The check now runs on
+  its own thread, and a screen that only updates is checked only in the window that changed.
+  Nothing it catches has changed.
+- The log now shows how long the checks took in each session, and how long the payment app
+  list took to build, so speed can be measured on a real phone.
+
+### WhatsApp stays on for chatting
+- On some phones WhatsApp answers UPI payment links, so build 74 treated it as a payment app
+  and turned SpaceJump off the moment WhatsApp opened. WhatsApp (and WhatsApp Business) now
+  stay on for chats and messages, and still turn SpaceJump off on WhatsApp Pay screens and the
+  UPI PIN pad. Adding WhatsApp to Excluded apps makes the whole app turn SpaceJump off again.
+- Google Pay, PhonePe, Paytm, banks and every other app that answers UPI links still turn
+  SpaceJump off the moment they open.
+
 ## Build 74 · 23 December 2026 (draft, not yet published)
 
 Why each change was made is in [docs/DECISIONS.md](docs/DECISIONS.md), under "Changes in

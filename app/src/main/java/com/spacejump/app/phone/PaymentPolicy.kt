@@ -1,8 +1,15 @@
 package com.spacejump.app.phone
 
-/** Include multi-purpose apps if they register to handle UPI payments. */
+/**
+ * Which apps turn SpaceJump off as soon as they open. Every app that answers UPI payment links
+ * counts ([handlers]), plus the known payment, bank and money apps, plus the user's Excluded apps
+ * ([extra]). The one exception is [chatFirst]: WhatsApp answers UPI links on some phones, but its
+ * main job is chatting, so it turns SpaceJump off only on its payment screens (WhatsApp Pay, the
+ * UPI PIN pad), which the service checks on every screen change.
+ */
 class PaymentPolicy(private val handlers: Set<String>, private val extra: Set<String> = emptySet()) {
-    fun protects(pkg: String?): Boolean = pkg in handlers || pkg in known || pkg in extra || pkg in FinanceApps.known
+    fun protects(pkg: String?): Boolean =
+        (pkg in handlers && pkg !in chatFirst) || pkg in known || pkg in extra || pkg in FinanceApps.known
 
     /** The same policy with one more protected app, found while SpaceJump runs. */
     fun with(pkg: String) = PaymentPolicy(handlers + pkg, extra)
@@ -11,8 +18,15 @@ class PaymentPolicy(private val handlers: Set<String>, private val extra: Set<St
         !active.isNullOrBlank() && !protects(active) && windows.isNotEmpty() &&
             windows.all { !it.isNullOrBlank() && !protects(it) }
 
-    private companion object {
-        val known = setOf(
+    companion object {
+        /**
+         * Chat apps that answer UPI links but aren't payment apps. They stay usable for chatting;
+         * their payment screens still turn SpaceJump off. Adding one to Excluded apps makes the
+         * whole app turn SpaceJump off again.
+         */
+        val chatFirst = setOf("com.whatsapp", "com.whatsapp.w4b")
+
+        private val known = setOf(
             "com.google.android.apps.nbu.paisa.user", "com.phonepe.app", "net.one97.paytm",
             "in.org.npci.upiapp", "com.dreamplug.androidapp", "com.mobikwik_new",
             "com.freecharge.android", "com.csam.icici.bank.imobile",
