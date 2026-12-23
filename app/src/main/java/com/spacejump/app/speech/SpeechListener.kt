@@ -42,9 +42,12 @@ class SpeechListener(
     private companion object {
         const val VOICE_EVERY_MS = 700L
         const val RESTART_MS = 50L
-        /** How long the words may stay the same before the sentence is taken as finished. */
-        const val SENTENCE_GAP_MS = 1500L
     }
+
+    /** When a sentence ends and which words it keeps; see [PhoneSentence]. */
+    private val sentence = PhoneSentence()
+    /** When this sentence's first words arrived, for the timing note in the log. */
+    private var firstWordsAt = 0L
 
     private var recentSpeech: String? = null
     private var recentUntil = 0L
@@ -134,7 +137,7 @@ class SpeechListener(
         recognizer?.cancel()
         onSpeechEnd()
         lastPartial = ""
-        if (heardInSentence) onFinal("", emptyList())
+        if (heardInSentence) deliver("", emptyList(), "the microphone changed")
         heardInSentence = false
         restart(250, recreate = true)
     }
@@ -196,10 +199,49 @@ class SpeechListener(
         if (running && lastPartial.isNotEmpty()) {
             try {
                 recognizer?.stopListening()
+                handler.postDelayed(noAnswer, PhoneSentence.ANSWER_WAIT_MS)
             } catch (e: Exception) {
                 restart(RESTART_MS, recreate = true)
             }
         }
+    }
+
+    /**
+     * The recognizer was asked to finish and never answered: the sentence is over, so it goes
+     * on with the words already heard, and the recognizer starts fresh for the next one.
+     */
+    private val noAnswer = Runnable {
+        if (!running || !heardInSentence) return@Runnable
+        generation++
+        recognizer?.cancel()
+        finishInput()
+        onSpeechEnd()
+        lastPartial = ""
+        if (speaking == null) deliver("", emptyList(), "the recognizer didn't answer")
+        heardInSentence = false
+        restart(RESTART_MS, recreate = true)
+    }
+
+    /**
+     * Hands a finished sentence on: the recognizer's own words, or the words it already showed
+     * when it gave fewer or none. [how] says why the sentence ended, for the log.
+     */
+    private fun deliver(result: String, others: List<String>, how: String) {
+        handler.removeCallbacks(noAnswer)
+        val text = sentence.finalText(result)
+        val started = firstWordsAt
+        sentence.clear()
+        firstWordsAt = 0L
+        if (text.isEmpty()) {
+            onFinal("", emptyList())
+            return
+        }
+        if (text != result.trim()) onNote("Phone recognizer: kept the words it showed, \u201C$text\u201D ($how)")
+        if (started > 0) {
+            val ms = android.os.SystemClock.elapsedRealtime() - started
+            onNote("Phone recognizer: sentence took ${"%.1f".format(ms / 1000.0)}s from first words ($how)")
+        }
+        onFinal(text, others)
     }
 
     private fun offlineAvailable(): Boolean =
@@ -268,6 +310,8 @@ class SpeechListener(
         }
         heardInSentence = false
         lastPartial = ""
+        sentence.clear()
+        firstWordsAt = 0L
         prepareInput(intent)
         try {
             recognizer?.startListening(intent)
@@ -281,6 +325,7 @@ class SpeechListener(
         if (!running) return
         finishInput()
         handler.removeCallbacks(endSentence)
+        handler.removeCallbacks(noAnswer)
         restartTask?.let { handler.removeCallbacks(it) }
         val task = Runnable {
             if (!running) return@Runnable
@@ -318,12 +363,14 @@ class SpeechListener(
             renewWatchdog()
             val text = firstResult(partialResults)
             if (text.isNotBlank() && !ownVoice(text)) {
+                if (!heardInSentence) firstWordsAt = android.os.SystemClock.elapsedRealtime()
                 heardInSentence = true
                 onPartial(text)
                 if (text != lastPartial) {
                     lastPartial = text
+                    val gap = sentence.partial(text)
                     handler.removeCallbacks(endSentence)
-                    handler.postDelayed(endSentence, SENTENCE_GAP_MS)
+                    handler.postDelayed(endSentence, gap)
                 }
             }
         }
@@ -332,6 +379,7 @@ class SpeechListener(
             if (!current() || unreadInput()) return
             finishInput()
             handler.removeCallbacks(endSentence)
+            handler.removeCallbacks(noAnswer)
             lastPartial = ""
             val guesses = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
             val text = if (guesses.size > 1) choose(guesses) else firstResult(results)
@@ -340,8 +388,9 @@ class SpeechListener(
             if (echo) {
                 if (text.isNotBlank()) onNote("Ignored while speaking: $text")
             } else if (text.isNotBlank() || heardInSentence) {
-                onFinal(text, guesses.map { it.trim() }.filter { it.isNotEmpty() && it != text }.take(3))
-                followLanguage(text)
+                val kept = sentence.finalText(text)
+                deliver(text, guesses.map { it.trim() }.filter { it.isNotEmpty() && it != kept }.take(3), "the recognizer finished")
+                followLanguage(kept)
             }
             onSpeechEnd()
             heardInSentence = false
@@ -360,8 +409,9 @@ class SpeechListener(
             finishInput()
             onSpeechEnd()
             handler.removeCallbacks(endSentence)
+            handler.removeCallbacks(noAnswer)
             lastPartial = ""
-            if (heardInSentence && speaking == null) onFinal("", emptyList())
+            if (heardInSentence && speaking == null) deliver("", emptyList(), "the recognizer ended with error $error")
             heardInSentence = false
             if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                 onNote("Speech recognizer error $error, listening again")

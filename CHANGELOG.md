@@ -14,6 +14,17 @@ Code pushes build and test an APK. Releases are published by hand from `main` on
 - The log now shows how long the checks took in each session, and how long the payment app
   list took to build, so speed can be measured on a real phone.
 
+### No words lost with the phone's recognizer
+- Without the on-device speech download, SpaceJump listens with the phone's own recognizer.
+  When that recognizer ended a sentence with no final words, or with fewer words than it had
+  already shown, the command was lost ("open Swiggy" came out as "Open what?"). SpaceJump now
+  keeps the words it already heard, waits longer when a sentence stops on a word like "open"
+  that needs more after it, and stops waiting when the recognizer doesn't answer.
+- The log says how long each sentence took with the phone's recognizer.
+- In Settings, the on-device speech row now says "Download for faster responses". The
+  download size is in the prompt that opens.
+- The on-device speech models work exactly as before.
+
 ### WhatsApp stays on for chatting
 - On some phones WhatsApp answers UPI payment links, so build 74 treated it as a payment app
   and turned SpaceJump off the moment WhatsApp opened. WhatsApp (and WhatsApp Business) now

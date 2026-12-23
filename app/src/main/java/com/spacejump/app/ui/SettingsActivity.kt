@@ -213,7 +213,8 @@ class SettingsActivity : AppCompatActivity() {
         val value = when {
             state is SpeechModels.State.Downloading -> "Downloading ${state.percent}%"
             missing > 0 && state is SpeechModels.State.Failed -> "Try again · ${state.reason.take(30)}"
-            missing > 0 -> "Download · $missing MB"
+            // The size is in the download prompt; here the row says why to download.
+            missing > 0 -> "Download for faster responses"
             SpeechModels.inUse(this) -> "On"
             else -> "Off · phone recognizer"
         }
