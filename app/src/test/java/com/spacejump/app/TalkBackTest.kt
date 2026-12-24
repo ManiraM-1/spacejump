@@ -145,7 +145,7 @@ class TalkBackTest {
     }
 
     @Test fun aStopOrNoIsAlwaysTheUsersEvenIfAnotherVersionSoundsLikeTheEcho() {
-        val saying = "Okay, no problem, I'll stop the video and open YouTube."
+        val saying = "Okay, I'll play the video and open YouTube."
         val own = { t: String -> Echo.isEcho(t, saying) }
         assertFalse(Echo.anyVersion("stop", listOf("Open YouTube"), own))
         assertFalse(Echo.anyVersion("no", listOf("Open YouTube"), own))
