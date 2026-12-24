@@ -52,7 +52,8 @@ class Pilot(
     private val askTimeoutMs: Long = ASK_TIMEOUT_MS,
 ) {
     companion object {
-        const val MAX_ROUNDS = 20
+        /** Rounds for one task (or one step of a longer goal) with no finish: then it stops and says what got done. */
+        const val MAX_ROUNDS = 12
         /** Rounds in a row where the screen didn't change at all before the mission gives up. */
         const val MAX_STUCK_ROUNDS = 4
         /** After this many rounds that changed nothing, the stronger (backup) model is asked first. */
@@ -102,6 +103,7 @@ class Pilot(
         const val PAUSE_KEEP_MS = 10 * 60_000L
         /** A goal with several steps gets [MAX_ROUNDS] and [MAX_MOVES] per step, and these in all. */
         const val MAX_GOAL_ROUNDS = 60
+        private const val SYSTEM_UI = "com.android.systemui"
         const val MAX_GOAL_MOVES = 90
         /** At most this many things learned in one task are offered to remember. */
         const val MAX_PROPOSALS = 2
@@ -1023,7 +1025,15 @@ class Pilot(
         var lastHiddenNote: String? = null
         var hidden = 0
         while (true) {
-            if (rounds >= MAX_ROUNDS) throw Halt("Gave up", "No result after $MAX_ROUNDS tries")
+            if (rounds >= MAX_ROUNDS) {
+                val done = m.steps.takeLast(3)
+                log("No finish after $MAX_ROUNDS rounds, so I stopped")
+                throw HandBack(
+                    "I tried $MAX_ROUNDS times without finishing, so I stopped." +
+                        (if (done.isEmpty()) "" else " So far: ${done.joinToString(", ")}.") +
+                        " Tell me what to try next."
+                )
+            }
             if (totalRounds >= MAX_GOAL_ROUNDS) throw Halt("Gave up", "No result after $MAX_GOAL_ROUNDS tries in all")
             if (!m.final && earlyRounds >= MAX_EARLY_ROUNDS) {
                 while (!m.final) awaitSpeech()
@@ -1059,6 +1069,11 @@ class Pilot(
                 log("Screen shows little to accessibility: $it" + (screen.jpeg?.let { j -> "; screenshot ${j.size / 1024} KB" } ?: ""))
             }
             val last = lastScreen
+            // The user went home or closed the app themselves: pause and ask, don't open it again.
+            if (last != null && !speaking && userLeft(m, last, screen, lastHistory)) {
+                log("You left ${last.appLabel} yourself, so I paused")
+                throw HandBack("You closed the app, so I've paused. Should I stop? Tell me to carry on if you want me to keep going.")
+            }
             if (last != null && !speaking) {
                 if (screen.samePlace(last)) {
                     markNothingChanged(m, lastHistory)
@@ -1466,9 +1481,17 @@ class Pilot(
             return false
         }
         val lastAct = m.history.lastOrNull { acts(it.first) }
-        if (move is Move.Launch && lastAct?.first == move && lastAct.second.startsWith("ok")) {
+        // The same search, or the same app opened again: the task is going in circles, so stop and ask.
+        val openedJustNow = move is Move.Launch && lastAct?.first == move && lastAct.second.startsWith("ok")
+        if (!openedJustNow) repeatOf(move, m)?.let { what ->
+            remember(m, move, "refused: $what was already done in this task")
+            log("Going in circles: $what again, so I stopped")
+            onStep("Refused", "$what again")
+            throw HandBack("I was going in circles, $what again, so I stopped. Tell me if it's done, or what to try next.")
+        }
+        if (openedJustNow) {
             remember(m, move, "skipped: it was opened just now. Look at the screen it shows")
-            log("Skipped: ${move.app} was opened just now")
+            log("Skipped: ${(move as Move.Launch).app} was opened just now")
             return true
         }
         if (m.history.count { it.first == move && it.second.contains(NOTHING_CHANGED) } >= 2) {
@@ -1515,6 +1538,47 @@ class Pilot(
             log("Failed: ${e.message}")
             false
         }
+    }
+
+    /**
+     * What [move] repeats, when this task already did it: the same search (searched or typed and
+     * sent) that worked before, or the app it opened last opened again. Null when it's new. Reads the
+     * task's own history only, so it costs nothing in time.
+     */
+    private fun repeatOf(move: Move, m: Mission): String? {
+        val query = searched(move)
+        if (query != null) {
+            val again = m.history.any { (before, outcome) -> outcome.startsWith("ok") && searched(before) == query }
+            return if (again) "searching for \u201C${query}\u201D" else null
+        }
+        if (move is Move.Launch) {
+            for ((before, outcome) in m.history.asReversed()) {
+                if (!outcome.startsWith("ok")) continue
+                val app = opensApp(before) ?: continue
+                return if (app.equals(move.app, ignoreCase = true)) "opening ${move.app}" else null
+            }
+        }
+        return null
+    }
+
+    /** The words of a search, the same however they're written: a search move, or text typed and sent. */
+    private fun searched(move: Move): String? = when (move) {
+        is Move.Search -> move.query
+        is Move.Type -> if (move.submit) move.text else null
+        else -> null
+    }?.let { Words.of(it).joinToString(" ") }?.takeIf { it.isNotEmpty() }
+
+    /**
+     * True when the screen went to the home screen (or recent apps) from an app, and none of this
+     * task's last moves could have done it: the user left the app themselves.
+     */
+    private suspend fun userLeft(m: Mission, before: Screen, now: Screen, since: Int): Boolean {
+        if (now.pkg == before.pkg) return false
+        val home = phone.homePackage()
+        if (home.isEmpty()) return false
+        val away = now.pkg == home || (now.pkg == SYSTEM_UI && RecentsScreen.clearAll(now) != null)
+        if (!away || before.pkg == home || before.pkg == selfPkg || before.pkg == SYSTEM_UI) return false
+        return m.history.drop(since).none { (move, _) -> move is Move.Home || move is Move.Back || opensApp(move) != null }
     }
 
     private fun opensApp(move: Move): String? = when (move) {

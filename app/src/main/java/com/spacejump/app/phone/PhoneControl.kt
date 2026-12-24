@@ -22,6 +22,9 @@ interface PhoneControl {
     /** True when [name] is a payment or money app, which SpaceJump never opens. */
     suspend fun isPaymentApp(name: String): Boolean = FinanceApps.paymentAppName(name)
 
+    /** The home screen's app (the launcher), so a task can tell when the user went home themselves. */
+    suspend fun homePackage(): String = ""
+
     /** The names of the apps that can be opened. */
     suspend fun appNames(): List<String> = emptyList()
 

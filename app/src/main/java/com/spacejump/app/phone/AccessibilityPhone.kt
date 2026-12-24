@@ -591,7 +591,7 @@ class AccessibilityPhone(
 
     override suspend fun closeFrontApp(selfPkg: String) {
         val front = frontPackage()
-        val launcher = homePackage()
+        val launcher = resolveHome()
         if (front.isNotEmpty() && front != selfPkg && front != launcher) {
             global(AccessibilityService.GLOBAL_ACTION_RECENTS, "Recent apps")
             delay(600)
@@ -636,7 +636,12 @@ class AccessibilityPhone(
         return closed
     }
 
-    private fun homePackage(): String = try {
+    /** Looked up once a session: the launcher doesn't change while SpaceJump runs. */
+    private var home: String? = null
+
+    override suspend fun homePackage(): String = home ?: resolveHome().also { if (it.isNotEmpty()) home = it }
+
+    private fun resolveHome(): String = try {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         service.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName.orEmpty()
     } catch (e: Exception) {
