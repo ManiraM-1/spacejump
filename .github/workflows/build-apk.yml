@@ -51,6 +51,14 @@ jobs:
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleRelease --stacktrace
 
+      # Pictures of the AI brain screens from the screenshot test, to compare with the mockups.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Screens-${{ github.run_number }}
+          path: app/build/screens/
+          if-no-files-found: ignore
+
       - name: Name the APK
         if: env.SIGNING_KEYSTORE_PATH != ''
         run: cp app/build/outputs/apk/release/app-release.apk "SpaceJump-${{ github.run_number }}.apk"

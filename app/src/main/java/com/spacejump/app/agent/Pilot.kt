@@ -924,6 +924,14 @@ class Pilot(
                 }
             )
             fail(m, "Model problem", e.message ?: "")
+            if (why.contains("today's free")) {
+                // No paid brain to carry on: the card says when Google resets, with Open Settings to add a key.
+                show(AgentStatus(
+                    Phase.ERROR, "Today's free limit is used",
+                    "Google resets it at ${why.substringAfter("resets it at ").trim()}. Add a paid key to keep going now.",
+                    opensSettings = true,
+                ))
+            }
         } catch (e: PhoneException) {
             say("The phone didn't let me do that.")
             fail(m, "Phone problem", e.message ?: "")

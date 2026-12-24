@@ -464,6 +464,9 @@ class SpaceJumpService : AccessibilityService() {
             onCancel = { pilot?.cancelCountdown() },
             onApprove = { pilot?.approve() },
             onResume = { pilot?.resume() },
+            onOpenSettings = {
+                startActivity(Intent(this, com.spacejump.app.ui.SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
             onKeyboard = { bar.toggle() },
             onMute = { setMuted(!muted) },
             style = barStyle,
@@ -714,9 +717,14 @@ class SpaceJumpService : AccessibilityService() {
      * which brain carries on and why.
      */
     private fun switchedBrain(brains: com.spacejump.app.model.Brains.Pick, error: Exception) {
-        val text = com.spacejump.app.model.BrainSwitch.message(brains, error.message.orEmpty()) ?: return
+        val why = error.message.orEmpty()
+        val text = com.spacejump.app.model.BrainSwitch.message(brains, why) ?: return
+        val notice = com.spacejump.app.model.BrainSwitch.notice(brains, why)
         SessionBus.add(text)
-        android.os.Handler(android.os.Looper.getMainLooper()).post { speaker?.say(text) }
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (notice != null) overlay?.notice(notice.title, notice.detail)
+            speaker?.say(text)
+        }
     }
 
     private fun setMuted(on: Boolean) {

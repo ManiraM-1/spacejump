@@ -82,6 +82,11 @@ android {
     buildFeatures {
         buildConfig = true
     }
+
+    // The screenshot test draws Settings with the app's own layouts and theme.
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 kotlin {
@@ -101,4 +106,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // Tests only, not in the app: draws screens off the phone for the screenshot test.
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }

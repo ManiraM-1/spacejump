@@ -38,6 +38,7 @@ class StatusOverlay(
     private val onCancel: () -> Unit,
     private val onApprove: () -> Unit = {},
     private val onResume: () -> Unit = {},
+    private val onOpenSettings: () -> Unit = {},
     /** Opens the type bar. Null hides the keyboard button. */
     private val onKeyboard: (() -> Unit)? = null,
     /** The mute button. Null hides it. */
@@ -66,6 +67,12 @@ class StatusOverlay(
     private lateinit var yes: TextView
     private lateinit var hint: TextView
     private var look = Look.PILL
+    /** A short notice over the bar, like "Free brain is busy", shown until [noticeUntil]. */
+    private var noticeTitle = ""
+    private var noticeDetail = ""
+    private var noticeUntil = 0L
+    /** The "add a key" card stays up until then, or until a button on it is tapped. */
+    private var settingsUntil = 0L
     private var last: AgentStatus = AgentStatus.listening
     private var muted = false
     private var compact: CompactBar? = null
@@ -198,8 +205,28 @@ class StatusOverlay(
         }
         no = cardButton()
         yes = cardButton()
-        no.setOnClickListener { if (look == Look.ASK) onCancel() else onStop() }
-        yes.setOnClickListener { if (look == Look.ASK) onApprove() else onResume() }
+        no.setOnClickListener {
+            when {
+                look == Look.ASK -> onCancel()
+                last.opensSettings -> {
+                    settingsUntil = 0L
+                    onStop()
+                    update(AgentStatus.listening)
+                }
+                else -> onStop()
+            }
+        }
+        yes.setOnClickListener {
+            when {
+                look == Look.ASK -> onApprove()
+                last.opensSettings -> {
+                    settingsUntil = 0L
+                    update(AgentStatus.listening)
+                    onOpenSettings()
+                }
+                else -> onResume()
+            }
+        }
         ScreenReader.button(no)
         ScreenReader.button(yes)
         val buttons = LinearLayout(context).apply {
@@ -293,19 +320,43 @@ class StatusOverlay(
     /** With the Pill or Island style: the full bar only when something needs it or the user opened it. */
     private fun place(box: LinearLayout) {
         val small = compact ?: return
-        val full = look != Look.PILL || opened
+        val full = look != Look.PILL || opened || noticeShowing()
         box.visibility = if (full) View.VISIBLE else View.GONE
         small.update(last, muted)
         small.setShown(!full)
     }
 
+    /**
+     * Shows [title] and [detail] on the bar for a few seconds, over whatever it shows, then goes back.
+     * For the one time a brain switches: "Free brain is busy · Using your paid DeepSeek…".
+     */
+    fun notice(title: String, detail: String) {
+        noticeTitle = title
+        noticeDetail = detail
+        noticeUntil = android.os.SystemClock.uptimeMillis() + NOTICE_MS
+        update(last)
+        root?.postDelayed({ update(last) }, NOTICE_MS + 50)
+    }
+
+    private fun noticeShowing() = android.os.SystemClock.uptimeMillis() < noticeUntil
+
     fun update(status: AgentStatus) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (status.opensSettings) {
+            settingsUntil = now + SETTINGS_HOLD_MS
+            root?.postDelayed({ if (last.opensSettings && android.os.SystemClock.uptimeMillis() >= settingsUntil) update(AgentStatus.listening) }, SETTINGS_HOLD_MS + 50)
+        } else if (now < settingsUntil && last.opensSettings && status.phase == Phase.LISTENING && status.progress == null && status.approval == null) {
+            // Back to listening right after the task ended: keep the "add a key" card up a while.
+            return
+        } else if (!status.opensSettings) {
+            settingsUntil = 0L
+        }
         last = status
         val box = root ?: return
         val approval = status.approval
         look = when {
             approval != null -> Look.ASK
-            status.canResume -> Look.YOUR_TURN
+            status.canResume || status.opensSettings -> Look.YOUR_TURN
             status.phase == Phase.CONFIRMING -> Look.COUNTDOWN
             else -> Look.PILL
         }
@@ -321,6 +372,10 @@ class StatusOverlay(
     }
 
     private fun showPill(box: LinearLayout, status: AgentStatus) {
+        if (noticeShowing()) {
+            showNotice(box)
+            return
+        }
         val progress = status.progress
         box.background = shape(SURFACE, LINE, if (progress != null) 26 else 30)
         row.visibility = View.VISIBLE
@@ -363,6 +418,27 @@ class StatusOverlay(
         button.background = shape(STOP_BG, null, 18)
     }
 
+    /** A brain switch: amber switch mark, what happened, and which brain carries on. */
+    private fun showNotice(box: LinearLayout) {
+        box.background = shape(SURFACE, AMBER_LINE, 30)
+        row.visibility = View.VISIBLE
+        card.visibility = View.GONE
+        icon.visibility = View.VISIBLE
+        icon.setImageResource(R.drawable.ic_switch)
+        icon.clearColorFilter()
+        icon.background = shape("#33291A", null, 0, oval = true)
+        label.text = noticeTitle
+        label.setTextColor(color(TEXT))
+        detail.text = noticeDetail
+        detail.setTextColor(color(MUTED))
+        detail.visibility = if (noticeDetail.isEmpty()) View.GONE else View.VISIBLE
+        keyboard.visibility = View.GONE
+        mute.visibility = View.GONE
+        button.text = "Stop"
+        button.setTextColor(color(ERROR))
+        button.background = shape(STOP_BG, null, 18)
+    }
+
     private fun showCountdown(box: LinearLayout, status: AgentStatus) {
         box.background = shape(AMBER_BG, AMBER_LINE, 22)
         row.visibility = View.VISIBLE
@@ -384,6 +460,8 @@ class StatusOverlay(
         box.background = shape(AMBER_BG, AMBER_LINE, 24)
         row.visibility = View.GONE
         card.visibility = View.VISIBLE
+        cardTitle.setTextColor(color(AMBER))
+        hint.visibility = View.VISIBLE
         cardTitle.text = a.title
         cardWhere.text = a.where?.let { "TO  $it" }.orEmpty()
         cardWhere.visibility = if (a.where == null) View.GONE else View.VISIBLE
@@ -412,6 +490,16 @@ class StatusOverlay(
         cardBody.visibility = if (status.detail.isEmpty()) View.GONE else View.VISIBLE
         cardList.text = status.checklist.joinToString("\n") { (step, done) -> (if (done) "\u2713  " else "\u25CB  ") + step }
         cardList.visibility = if (status.checklist.isEmpty()) View.GONE else View.VISIBLE
+        if (status.opensSettings) {
+            cardTitle.setTextColor(color(TEXT))
+            styleButton(no, "Stop", fill = MUTED_FILL, ink = TEXT, stroke = null)
+            styleButton(yes, "Open Settings", fill = LIME, ink = BG, stroke = null)
+            hint.text = ""
+            hint.visibility = View.GONE
+            return
+        }
+        cardTitle.setTextColor(color(AMBER))
+        hint.visibility = View.VISIBLE
         styleButton(no, "Stop", fill = STOP_BG, ink = ERROR, stroke = null)
         styleButton(yes, "Carry on", fill = LIME, ink = BG, stroke = null)
         hint.text = if (muted) "Tap Carry on when you're done" else "Or say \u201Ccarry on\u201D when you're done"
@@ -475,6 +563,8 @@ class StatusOverlay(
 
     private companion object {
         const val BG = "#0B0C1A"
+        const val NOTICE_MS = 6_000L
+        const val SETTINGS_HOLD_MS = 20_000L
         const val SURFACE = "#F214162B"
         const val LINE = "#25284A"
         const val TEXT = "#F2F3FA"

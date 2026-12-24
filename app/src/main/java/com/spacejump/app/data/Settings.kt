@@ -125,6 +125,16 @@ class AppSettings(context: Context) {
         set(value) = prefs.edit().putBoolean("learn_from_tasks", value).apply()
 
     /** Experiment: plan with the free Google AI Studio tier first (OpenRouter stays the backup). */
+    /** The last check of the Google key with Google: "ok:" or "no:" and the key's hash, so Settings can say it works. */
+    var googleKeyCheck: String
+        get() = prefs.getString("google_key_check", "") ?: ""
+        set(value) = prefs.edit().putString("google_key_check", value).apply()
+
+    /** The AI brain row shows "New" until the brain picker has been opened once. */
+    var brainSeen: Boolean
+        get() = prefs.getBoolean("brain_seen", false)
+        set(value) = prefs.edit().putBoolean("brain_seen", value).apply()
+
     var freeBrain: Boolean
         get() = prefs.getBoolean("free_brain", false)
         set(value) = prefs.edit().putBoolean("free_brain", value).apply()

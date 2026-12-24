@@ -3,6 +3,7 @@ package com.spacejump.app.ui
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.app.Dialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -54,6 +55,11 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var modelRows: LinearLayout
     private lateinit var assistantRows: LinearLayout
     private lateinit var helpRows: LinearLayout
+    private lateinit var modelLabel: TextView
+    private lateinit var ui: BrainUi
+    private lateinit var screens: BrainScreens
+    /** Set when Google accepted the key just now, so the "Free brain is ready" card shows. */
+    private var justChecked = false
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { render() }
 
@@ -66,6 +72,9 @@ class SettingsActivity : AppCompatActivity() {
         modelRows = findViewById(R.id.model_rows)
         assistantRows = findViewById(R.id.assistant_rows)
         helpRows = findViewById(R.id.help_rows)
+        modelLabel = findViewById(R.id.model_label)
+        ui = BrainUi(this)
+        screens = BrainScreens(ui)
         findViewById<ImageButton>(R.id.back).setOnClickListener { finish() }
         findViewById<TextView>(R.id.version).text = "SpaceJump ${BuildConfig.VERSION_NAME}"
         // The speech download keeps going in the background; its row follows it here.
@@ -121,41 +130,88 @@ class SettingsActivity : AppCompatActivity() {
         val viaDeepSeek = settings.paidSource == Brains.Source.DEEPSEEK
         val paidKey = if (viaDeepSeek) secrets.deepseekKey else key
         val brainReady = if (free) google.isNotBlank() else paidKey.isNotBlank()
-        setupRows.addView(row("AI brain", when {
-            free && google.isBlank() -> "Free · add a Google key"
-            free -> "Free · Google"
-            paidKey.isBlank() -> "Paid · add a key"
-            viaDeepSeek -> "Paid · DeepSeek"
-            else -> "Paid · OpenRouter"
-        }, done = brainReady) { pickBrain() })
+        val checked = keyCheck(google)
+        val brainSub = when {
+            free && checked == true -> "Key checked \u00B7 works"
+            free && checked == false -> "Google didn't accept the key"
+            else -> null
+        }
+        setupRows.addView(ui.row(
+            "AI brain",
+            when {
+                free && google.isBlank() -> "Free \u00B7 add a Google key"
+                free -> "Free \u00B7 Google"
+                paidKey.isBlank() -> "Paid \u00B7 add a key"
+                viaDeepSeek -> "Paid \u00B7 DeepSeek"
+                else -> "Paid \u00B7 OpenRouter"
+            },
+            valueHex = if (brainReady && checked != false) BrainUi.LIME else BrainUi.AMBER,
+            sub = brainSub,
+            badge = if (brainSub == null && !settings.brainSeen) "New" else null,
+            highlight = true,
+        ) { pickBrain() })
         setupRows.addView(speechRow())
+        if (free && justChecked && checked == true) setupRows.addView(screens.readyCard())
 
         modelRows.removeAllViews()
         if (free) {
-            modelRows.addView(row("Google key", if (google.isBlank()) "Add" else "Saved") { editFreeBrain() })
+            modelLabel.text = "MODELS"
+            modelRows.addView(ui.row(
+                "Google key", if (google.isBlank()) "Add" else "Saved",
+                valueHex = if (google.isBlank()) BrainUi.AMBER else BrainUi.LIME,
+            ) { editFreeBrain() })
             modelRows.addView(row("When the free brain is busy", when {
                 secrets.deepseekKey.isNotBlank() && viaDeepSeek -> "Your paid DeepSeek"
                 key.isNotBlank() -> "Your paid ${Names.model(settings.primaryModel)}"
                 secrets.deepseekKey.isNotBlank() -> "Your paid DeepSeek"
-                else -> "Wait · no paid key"
+                else -> "Wait \u00B7 no paid key"
             }) { pickPaidSource() })
         } else {
-            modelRows.addView(row("Paid key", when {
-                paidKey.isBlank() -> if (viaDeepSeek) "DeepSeek · add" else "OpenRouter · add"
-                viaDeepSeek && ApiKeys.wrongService(paidKey, ApiKeys.Kind.DEEPSEEK) -> "Check: not a DeepSeek key"
-                !viaDeepSeek && ApiKeys.wrongService(paidKey, ApiKeys.Kind.OPENROUTER) -> "Check: not an OpenRouter key"
-                viaDeepSeek -> "DeepSeek · saved"
-                else -> "OpenRouter · saved"
-            }) { pickPaidSource() })
-            modelRows.addView(row("Main", if (viaDeepSeek) Names.model(Models.DEEPSEEK_DIRECT) else Names.model(settings.primaryModel)) {
+            modelLabel.text = "KEY FROM"
+            screens.keyFrom(key.isNotBlank(), secrets.deepseekKey.isNotBlank(), settings.paidSource) { source ->
+                val same = source == settings.paidSource
+                settings.paidSource = source
+                val missing = (if (source == Brains.Source.DEEPSEEK) secrets.deepseekKey else secrets.openRouterKey).isBlank()
+                if (same || missing) {
+                    if (source == Brains.Source.DEEPSEEK) editDeepSeekKey() else editKey()
+                }
+                if (!same && SessionBus.running.value) toast("Applies from the next session")
+                render()
+            }.forEach { modelRows.addView(it) }
+            if (paidKey.isNotBlank()) {
+                val wrong = if (viaDeepSeek) ApiKeys.wrongService(paidKey, ApiKeys.Kind.DEEPSEEK) else ApiKeys.wrongService(paidKey, ApiKeys.Kind.OPENROUTER)
+                if (wrong) modelRows.addView(ui.text(
+                    if (viaDeepSeek) "The saved key doesn't look like a DeepSeek key. Tap DeepSeek to check it."
+                    else "The saved key doesn't look like an OpenRouter key. Tap OpenRouter to check it.",
+                    13f, BrainUi.AMBER,
+                ).apply { setPadding(ui.dp(8), 0, ui.dp(8), ui.dp(10)) })
+            }
+            modelRows.addView(ui.label("Models"))
+            modelRows.addView(ui.row(
+                "Main", if (viaDeepSeek) Names.model(Models.DEEPSEEK_DIRECT) else Names.model(settings.primaryModel),
+                valueHex = if (Names.costly(settings.primaryModel) && !viaDeepSeek) BrainUi.AMBER else BrainUi.LIME,
+            ) {
                 if (viaDeepSeek) toast("With a DeepSeek key, the main model is DeepSeek V4.1 Flash") else pickModel(main = true)
             })
-            val backupValue = when (settings.fallbackModel) {
-                Models.BACKUP_FREE -> if (google.isBlank()) "None · no Google key" else "Free Google brain"
+            val freeBackup = settings.fallbackModel == Models.BACKUP_FREE
+            val backupValue = when {
+                freeBackup -> if (google.isBlank()) "None \u00B7 no Google key" else "Free Google brain"
                 else -> Names.model(settings.fallbackModel)
             }
-            modelRows.addView(row("Backup", backupValue) { pickModel(main = false) })
-            modelRows.addView(row("Google key", if (google.isBlank()) "Add · free backup" else "Saved") { editFreeBrain() })
+            modelRows.addView(ui.row(
+                "Backup", backupValue,
+                valueHex = when {
+                    freeBackup && google.isBlank() -> BrainUi.AMBER
+                    Names.costly(settings.fallbackModel) -> BrainUi.AMBER
+                    settings.fallbackModel == Models.BACKUP_NONE -> BrainUi.MUTED
+                    else -> BrainUi.LIME
+                },
+                highlight = freeBackup && google.isNotBlank(),
+            ) { pickModel(main = false) })
+            modelRows.addView(ui.row(
+                "Google key", if (google.isBlank()) "Add \u00B7 free backup" else "Saved",
+                valueHex = if (google.isBlank()) BrainUi.MUTED else BrainUi.LIME,
+            ) { editFreeBrain() })
         }
         modelRows.addView(row("Speech language", Names.language(settings.language)) { pickLanguage() })
 
@@ -284,88 +340,85 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
-    /** Free or paid: which brain thinks. */
+    /** Whether Google accepted [key] the last time it was checked; null when it wasn't checked. */
+    private fun keyCheck(key: String): Boolean? {
+        if (key.isBlank()) return null
+        val hash = key.hashCode().toString()
+        return when (settings.googleKeyCheck) {
+            "ok:$hash" -> true
+            "no:$hash" -> false
+            else -> null
+        }
+    }
+
+    /** Free or paid: which brain thinks (mockup 1). */
     private fun pickBrain() {
-        val secondary = ContextCompat.getColor(this, R.color.text_secondary)
-        val labels: Array<CharSequence> = arrayOf(
-            choice(
-                "Free", "Gemini Flash-Lite on your own free Google key · about 1 second a step. " +
-                    "Google sets a daily free limit and may use what's sent to improve its products.", secondary,
-            ),
-            choice("Paid", "DeepSeek with your OpenRouter or DeepSeek key · about 1,000 tasks per \$1 on OpenRouter", secondary),
-        )
-        val current = if (settings.brainMode(secrets) == Brains.Mode.FREE) 0 else 1
-        MaterialAlertDialogBuilder(this)
-            .setTitle("AI brain")
-            .setSingleChoiceItems(labels, current) { dialog, which ->
-                dialog.dismiss()
-                if (which == 0) {
-                    settings.setBrainMode(Brains.Mode.FREE)
-                    settings.freeBrain = true
-                    if (secrets.geminiKey.isBlank()) editFreeBrain()
-                } else {
-                    settings.setBrainMode(Brains.Mode.PAID)
-                    val viaDeepSeek = settings.paidSource == Brains.Source.DEEPSEEK
-                    if ((if (viaDeepSeek) secrets.deepseekKey else secrets.openRouterKey).isBlank()) pickPaidSource()
-                }
-                if (SessionBus.running.value) toast("Applies from the next session")
+        settings.brainSeen = true
+        var dialog: Dialog? = null
+        val box = screens.brainChoice(
+            freeChosen = settings.brainMode(secrets) == Brains.Mode.FREE,
+            onCancel = {
+                dialog?.dismiss()
                 render()
+            },
+        ) { free ->
+            dialog?.dismiss()
+            if (free) {
+                settings.setBrainMode(Brains.Mode.FREE)
+                settings.freeBrain = true
+                if (secrets.geminiKey.isBlank()) editFreeBrain()
+            } else {
+                settings.setBrainMode(Brains.Mode.PAID)
+                val viaDeepSeek = settings.paidSource == Brains.Source.DEEPSEEK
+                if ((if (viaDeepSeek) secrets.deepseekKey else secrets.openRouterKey).isBlank()) pickPaidSource()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            if (SessionBus.running.value) toast("Applies from the next session")
+            render()
+        }
+        dialog = ui.show(box)
     }
 
     /**
-     * The user's own Google AI Studio key: the free brain thinks with it, and Gemini hears commands
-     * with it, which fixes most mishearing.
+     * The user's own Google AI Studio key (mockup 2): the free brain thinks with it, and Gemini hears
+     * commands with it, which fixes most mishearing.
      */
     private fun editFreeBrain() {
-        val field = input("AQ.… or AIza…", password = true)
         val saved = secrets.geminiKey.isNotBlank()
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("Free Google brain")
-            .setMessage(
-                "You need a Google account. No card, no payment.\n\n" +
-                    "1. Tap Open AI Studio and sign in.\n" +
-                    "2. Tap Get API key, then Create API key.\n" +
-                    "3. Tap Copy, come back here and paste it below.\n\n" +
-                    "On Google's free plan, Google may use what's sent, like your commands and what's on screen, to improve its products, and people may read it. " +
-                    "The key is stored encrypted on this phone." +
-                    if (saved) "\n\nSaved key: ${ApiKeys.describe(secrets.geminiKey, ApiKeys.Kind.GOOGLE)}" else ""
-            )
-            .setView(padded(field))
-            .setPositiveButton("Save") { _, _ ->
-                val value = ApiKeys.clean(field.text.toString())
-                if (value.isNotEmpty()) secrets.geminiKey = value
-                if (secrets.geminiKey.isBlank()) {
-                    toast("Paste your Google AI Studio key first")
+        var dialog: Dialog? = null
+        val remove: (() -> Unit)? = if (!saved) null else fun() {
+            secrets.geminiKey = ""
+            settings.googleKeyCheck = ""
+            justChecked = false
+            dialog?.dismiss()
+            render()
+        }
+        val box = screens.freeKey(
+            savedNote = if (saved) "Saved key: ${ApiKeys.describe(secrets.geminiKey, ApiKeys.Kind.GOOGLE)}. Paste a new one to replace it." else null,
+            onOpenStudio = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) },
+            onCancel = { dialog?.dismiss() },
+            onRemove = remove,
+        ) { typed ->
+            val value = ApiKeys.clean(typed)
+            if (value.isNotEmpty()) secrets.geminiKey = value
+            if (secrets.geminiKey.isBlank()) {
+                toast("Paste your Google AI Studio key first")
+            } else {
+                dialog?.dismiss()
+                settings.freeBrain = true
+                if (ApiKeys.kind(secrets.geminiKey) != ApiKeys.Kind.GOOGLE) {
+                    toast("Saved, but Google AI Studio keys start with AQ. or AIza. Check you copied the whole key")
                 } else {
-                    settings.freeBrain = true
-                    if (ApiKeys.kind(secrets.geminiKey) != ApiKeys.Kind.GOOGLE) {
-                        toast("Saved, but Google AI Studio keys start with AQ. or AIza. Check you copied the whole key")
-                    } else {
-                        checkGoogleKey(secrets.geminiKey)
-                    }
+                    checkGoogleKey(secrets.geminiKey)
                 }
                 render()
             }
-            .setNeutralButton("Open AI Studio") { _, _ ->
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
-            }
-        if (saved) {
-            dialog.setNegativeButton("Remove key") { _, _ ->
-                secrets.geminiKey = ""
-                render()
-            }
-        } else {
-            dialog.setNegativeButton("Cancel", null)
         }
-        dialog.show()
+        dialog = ui.show(box)
     }
 
     /** Asks Google once whether the key works, so the user knows before a session needs it. */
     private fun checkGoogleKey(key: String) {
-        toast("Checking the key with Google…")
+        toast("Checking the key with Google\u2026")
         Thread {
             val works = try {
                 val http = okhttp3.OkHttpClient.Builder().callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build()
@@ -378,130 +431,129 @@ class SettingsActivity : AppCompatActivity() {
                 -1
             }
             runOnUiThread {
-                toast(
-                    when (works) {
-                        200 -> "Google accepted the key. The free brain is ready"
-                        -1 -> "Couldn't reach Google to check the key. It's saved; it will be tried when a session starts"
-                        else -> "Google didn't accept this key (HTTP $works). Copy it again from AI Studio"
+                val hash = key.hashCode().toString()
+                when (works) {
+                    200 -> {
+                        settings.googleKeyCheck = "ok:$hash"
+                        justChecked = true
                     }
-                )
+                    -1 -> {
+                        settings.googleKeyCheck = ""
+                        toast("Couldn't reach Google to check the key. It's saved; it will be tried when a session starts")
+                    }
+                    else -> {
+                        settings.googleKeyCheck = "no:$hash"
+                        toast("Google didn't accept this key (HTTP $works). Copy it again from AI Studio")
+                    }
+                }
+                if (!isFinishing && !isDestroyed) render()
             }
         }.start()
     }
 
     /** Where the paid key comes from: OpenRouter (cheapest route) or DeepSeek's own site. */
     private fun pickPaidSource() {
-        val secondary = ContextCompat.getColor(this, R.color.text_secondary)
-        val labels: Array<CharSequence> = arrayOf(
-            choice(
-                "OpenRouter" + if (secrets.openRouterKey.isNotBlank()) " · saved" else "",
-                "Cheapest route · about 1,000 tasks per \$1 with DeepSeek", secondary,
-            ),
-            choice(
-                "DeepSeek" + if (secrets.deepseekKey.isNotBlank()) " · saved" else "",
-                "Key from platform.deepseek.com · several hundred tasks per \$1, double in DeepSeek's busy hours", secondary,
-            ),
+        var dialog: Dialog? = null
+        val cards = screens.keyFrom(secrets.openRouterKey.isNotBlank(), secrets.deepseekKey.isNotBlank(), settings.paidSource) { source ->
+            dialog?.dismiss()
+            settings.paidSource = source
+            if (source == Brains.Source.DEEPSEEK) editDeepSeekKey() else editKey()
+            render()
+        }
+        dialog = ui.show(
+            ui.box(
+                "Paid key from", "Used when the free brain is busy, or when you pick Paid.", cards,
+                ui.buttons(ui.button("Cancel", BrainUi.ButtonStyle.TEXT) { dialog?.dismiss() }),
+            )
         )
-        val current = if (settings.paidSource == Brains.Source.DEEPSEEK) 1 else 0
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Paid key from")
-            .setSingleChoiceItems(labels, current) { dialog, which ->
-                dialog.dismiss()
-                if (which == 0) {
-                    settings.paidSource = Brains.Source.OPENROUTER
-                    editKey()
-                } else {
-                    settings.paidSource = Brains.Source.DEEPSEEK
-                    editDeepSeekKey()
-                }
-                render()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
     private fun editDeepSeekKey() {
-        val field = input("sk-…", password = true)
-        MaterialAlertDialogBuilder(this)
-            .setTitle("DeepSeek key")
-            .setMessage(
-                "Create one at platform.deepseek.com, under API keys, after adding a little balance. It starts with sk-. " +
-                    "SpaceJump uses DeepSeek V4.1 Flash with it. It's stored encrypted on this phone." +
-                    if (secrets.deepseekKey.isNotBlank()) "\n\nSaved key: ${ApiKeys.describe(secrets.deepseekKey, ApiKeys.Kind.DEEPSEEK)}" else ""
-            )
-            .setView(padded(field))
-            .setPositiveButton("Save") { _, _ ->
-                val value = ApiKeys.clean(field.text.toString())
-                when {
-                    value.isEmpty() -> Unit
-                    ApiKeys.kind(value) == ApiKeys.Kind.GOOGLE -> {
-                        secrets.geminiKey = value
-                        toast("That's a Google AI Studio key, so I saved it as the free brain's key")
-                    }
-                    ApiKeys.kind(value) == ApiKeys.Kind.OPENROUTER -> {
-                        secrets.openRouterKey = value
-                        settings.paidSource = Brains.Source.OPENROUTER
-                        toast("That's an OpenRouter key, so I saved it as your OpenRouter key")
-                    }
-                    else -> {
-                        secrets.deepseekKey = value
-                        toast(if (ApiKeys.wrongService(value, ApiKeys.Kind.DEEPSEEK)) "Saved, but DeepSeek keys start with sk-. Check you copied the whole key" else "Key saved")
-                    }
+        var dialog: Dialog? = null
+        val saved = secrets.deepseekKey.isNotBlank()
+        val remove: (() -> Unit)? = if (!saved) null else fun() {
+            secrets.deepseekKey = ""
+            dialog?.dismiss()
+            render()
+        }
+        val box = screens.paidKey(
+            "DeepSeek key",
+            "Create one at platform.deepseek.com, under API keys, after adding a little balance. It starts with sk-. " +
+                "SpaceJump uses DeepSeek V4.1 Flash with it. It's stored encrypted on this phone.",
+            "sk-\u2026",
+            if (saved) "Saved key: ${ApiKeys.describe(secrets.deepseekKey, ApiKeys.Kind.DEEPSEEK)}" else null,
+            onCancel = { dialog?.dismiss() },
+            onRemove = remove,
+        ) { typed ->
+            dialog?.dismiss()
+            val value = ApiKeys.clean(typed)
+            when {
+                value.isEmpty() -> Unit
+                ApiKeys.kind(value) == ApiKeys.Kind.GOOGLE -> {
+                    secrets.geminiKey = value
+                    toast("That's a Google AI Studio key, so I saved it as the free brain's key")
                 }
-                render()
+                ApiKeys.kind(value) == ApiKeys.Kind.OPENROUTER -> {
+                    secrets.openRouterKey = value
+                    settings.paidSource = Brains.Source.OPENROUTER
+                    toast("That's an OpenRouter key, so I saved it as your OpenRouter key")
+                }
+                else -> {
+                    secrets.deepseekKey = value
+                    toast(if (ApiKeys.wrongService(value, ApiKeys.Kind.DEEPSEEK)) "Saved, but DeepSeek keys start with sk-. Check you copied the whole key" else "Key saved")
+                }
             }
-            .setNeutralButton("Remove") { _, _ ->
-                secrets.deepseekKey = ""
-                render()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+            render()
+        }
+        dialog = ui.show(box)
     }
 
     private fun editKey() {
-        val field = input("sk-or-…", password = true)
-        MaterialAlertDialogBuilder(this)
-            .setTitle("OpenRouter key")
-            .setMessage(
-                "Create one at openrouter.ai/keys. It starts with sk-or-. It's stored encrypted on this phone." +
-                    if (secrets.openRouterKey.isNotBlank()) "\n\nSaved key: ${ApiKeys.describe(secrets.openRouterKey, ApiKeys.Kind.OPENROUTER)}" else ""
-            )
-            .setView(padded(field))
-            .setPositiveButton("Save") { _, _ ->
-                val value = ApiKeys.clean(field.text.toString())
-                when {
-                    value.isEmpty() -> Unit
-                    ApiKeys.kind(value) == ApiKeys.Kind.GOOGLE -> {
-                        // A Google AI Studio key belongs to the free brain, not OpenRouter.
-                        secrets.geminiKey = value
-                        settings.freeBrain = true
-                        toast("That's a Google AI Studio key, so I saved it as the free brain's key")
-                    }
-                    ApiKeys.kind(value) != ApiKeys.Kind.OPENROUTER -> {
-                        secrets.openRouterKey = value
-                        val other = ApiKeys.kind(value)
-                        toast(
-                            if (other == ApiKeys.Kind.UNKNOWN) "Saved, but OpenRouter keys start with sk-or-. Check you copied the whole key"
-                            else "Saved, but that's a ${other.label} key. OpenRouter keys start with sk-or-, from openrouter.ai/keys"
-                        )
-                    }
-                    !ApiKeys.looksWhole(value) -> {
-                        secrets.openRouterKey = value
-                        toast("Saved, but it's not the usual length. Check you copied the whole key")
-                    }
-                    else -> {
-                        secrets.openRouterKey = value
-                        toast("Key saved")
-                    }
+        var dialog: Dialog? = null
+        val saved = secrets.openRouterKey.isNotBlank()
+        val remove: (() -> Unit)? = if (!saved) null else fun() {
+            secrets.openRouterKey = ""
+            dialog?.dismiss()
+            render()
+        }
+        val box = screens.paidKey(
+            "OpenRouter key",
+            "Create one at openrouter.ai/keys. It starts with sk-or-. It's stored encrypted on this phone.",
+            "sk-or-\u2026",
+            if (saved) "Saved key: ${ApiKeys.describe(secrets.openRouterKey, ApiKeys.Kind.OPENROUTER)}" else null,
+            onCancel = { dialog?.dismiss() },
+            onRemove = remove,
+        ) { typed ->
+            dialog?.dismiss()
+            val value = ApiKeys.clean(typed)
+            when {
+                value.isEmpty() -> Unit
+                ApiKeys.kind(value) == ApiKeys.Kind.GOOGLE -> {
+                    // A Google AI Studio key belongs to the free brain, not OpenRouter.
+                    secrets.geminiKey = value
+                    settings.freeBrain = true
+                    toast("That's a Google AI Studio key, so I saved it as the free brain's key")
                 }
-                render()
+                ApiKeys.kind(value) != ApiKeys.Kind.OPENROUTER -> {
+                    secrets.openRouterKey = value
+                    val other = ApiKeys.kind(value)
+                    toast(
+                        if (other == ApiKeys.Kind.UNKNOWN) "Saved, but OpenRouter keys start with sk-or-. Check you copied the whole key"
+                        else "Saved, but that's a ${other.label} key. OpenRouter keys start with sk-or-, from openrouter.ai/keys"
+                    )
+                }
+                !ApiKeys.looksWhole(value) -> {
+                    secrets.openRouterKey = value
+                    toast("Saved, but it's not the usual length. Check you copied the whole key")
+                }
+                else -> {
+                    secrets.openRouterKey = value
+                    toast("Key saved")
+                }
             }
-            .setNeutralButton("Remove") { _, _ ->
-                secrets.openRouterKey = ""
-                render()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+            render()
+        }
+        dialog = ui.show(box)
     }
 
     private fun pickBarStyle() {
@@ -522,33 +574,27 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
+    /** The main or backup model, each with its cost next to DeepSeek (mockup 3, middle). */
     private fun pickModel(main: Boolean) {
-        val secondary = ContextCompat.getColor(this, R.color.text_secondary)
-        val ids = (if (main) emptyList() else listOf(Models.BACKUP_FREE, Models.BACKUP_NONE)) + Names.modelIds
-        val labels: List<CharSequence> = ids.map { id ->
-            val note = when (id) {
-                Models.BACKUP_FREE -> if (secrets.geminiKey.isBlank()) "Needs a free Google key" else "Free · uses your Google key, no credit used"
-                Models.BACKUP_NONE -> "If the main model fails, SpaceJump stops and says why"
-                else -> Names.cost(id)
-            }
-            choice(Names.model(id), note, secondary)
-        } + "Custom model ID…"
-        val current = if (main) settings.primaryModel else settings.fallbackModel
-        MaterialAlertDialogBuilder(this)
-            .setTitle(if (main) "Main model" else "Backup model")
-            .setSingleChoiceItems(labels.toTypedArray(), ids.indexOf(current)) { dialog, which ->
-                dialog.dismiss()
-                if (which == ids.size) {
-                    customModel(main)
-                } else {
-                    confirmModel(main, ids[which])
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        var dialog: Dialog? = null
+        val box = screens.modelPicker(
+            main = main,
+            current = if (main) settings.primaryModel else settings.fallbackModel,
+            googleKey = secrets.geminiKey.isNotBlank(),
+            onPick = { id ->
+                dialog?.dismiss()
+                confirmModel(main, id)
+            },
+            onCustom = {
+                dialog?.dismiss()
+                customModel(main)
+            },
+            onCancel = { dialog?.dismiss() },
+        )
+        dialog = ui.show(box)
     }
 
-    /** Saves a model choice; a model that costs far more than DeepSeek asks once first. */
+    /** Saves a model choice; a model that costs far more than DeepSeek asks once first (mockup 3, right). */
     private fun confirmModel(main: Boolean, id: String) {
         fun save() {
             if (main) settings.primaryModel = id else settings.fallbackModel = id
@@ -558,12 +604,20 @@ class SettingsActivity : AppCompatActivity() {
             save()
             return
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Use a costly model?")
-            .setMessage(Names.costWarning(id) + "\n\nMain and backup share the same OpenRouter credit.")
-            .setPositiveButton(if (main) "Keep DeepSeek" else "Keep the free backup") { _, _ -> render() }
-            .setNegativeButton("Use ${Names.model(id)}") { _, _ -> save() }
-            .show()
+        var dialog: Dialog? = null
+        val box = screens.costly(
+            id, main,
+            sharesCredit = settings.paidSource == Brains.Source.OPENROUTER,
+            onKeep = {
+                dialog?.dismiss()
+                render()
+            },
+            onUse = {
+                dialog?.dismiss()
+                save()
+            },
+        )
+        dialog = ui.show(box)
     }
 
     private fun customModel(main: Boolean) {

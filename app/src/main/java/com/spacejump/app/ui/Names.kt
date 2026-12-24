@@ -34,6 +34,23 @@ object Names {
 
     fun cost(id: String): String? = costs[id]
 
+    /** The cost chip in the model pickers: lime for the cheap default, amber for costly, red for very costly. */
+    fun costChip(id: String): BrainUi.Chip? = when (id) {
+        Models.DEEPSEEK_FLASH -> BrainUi.Chip("Cheapest", BrainUi.Tone.LIME)
+        Models.GPT_TERRA -> BrainUi.Chip("About 50\u00D7 the cost", BrainUi.Tone.AMBER)
+        Models.GEMINI_FLASH -> BrainUi.Chip("About 75\u00D7 the cost", BrainUi.Tone.AMBER)
+        Models.CLAUDE_OPUS -> BrainUi.Chip("About 200\u00D7 the cost", BrainUi.Tone.RED)
+        else -> null
+    }
+
+    /** The line under a model's cost chip. */
+    fun costNote(id: String): String? = when (id) {
+        Models.DEEPSEEK_FLASH -> "About 1,000 tasks per \$1"
+        Models.GPT_TERRA, Models.GEMINI_FLASH -> "About 20 to 40 tasks per \$1"
+        Models.CLAUDE_OPUS -> "About 10 to 15 tasks per \$1"
+        else -> null
+    }
+
     /** Models that cost far more than the default: picking one asks first. */
     fun costly(id: String): Boolean = id != Models.DEEPSEEK_FLASH && id != Models.BACKUP_FREE &&
         id != Models.BACKUP_NONE && id != Models.DEEPSEEK_DIRECT && id.isNotBlank()

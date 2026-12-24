@@ -19,6 +19,8 @@ data class AgentStatus(
     val canResume: Boolean = false,
     /** The goal's steps with whether each is done, shown on the "your turn" card. */
     val checklist: List<Pair<String, Boolean>> = emptyList(),
+    /** The brain can't go on until the user adds a key: the card offers Open Settings. */
+    val opensSettings: Boolean = false,
 ) {
     companion object {
         val idle = AgentStatus(Phase.IDLE, "Off")
