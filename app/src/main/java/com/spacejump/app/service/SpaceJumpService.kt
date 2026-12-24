@@ -681,8 +681,9 @@ class SpaceJumpService : AccessibilityService() {
         SessionBus.add("Session started with ${main.name}" + (backup?.let { ", backup ${it.name}" } ?: ""))
         SessionBus.add("Payment app list ready in $listMs ms")
         SessionBus.add(
-            "Keys: OpenRouter ${ApiKeys.describe(key, ApiKeys.Kind.OPENROUTER)}" +
-                (if (settings.freeBrain) ", Google AI Studio ${ApiKeys.describe(secrets.geminiKey, ApiKeys.Kind.GOOGLE)}" else ", free Google brain off")
+            "Keys: OpenRouter ${ApiKeys.describe(keys.openRouter, ApiKeys.Kind.OPENROUTER)}" +
+                ", DeepSeek ${ApiKeys.describe(keys.deepSeek, ApiKeys.Kind.DEEPSEEK)}" +
+                ", Google AI Studio ${ApiKeys.describe(keys.google, ApiKeys.Kind.GOOGLE)}"
         )
         return null
     }
