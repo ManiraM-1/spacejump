@@ -3,6 +3,15 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Fewer AI calls while you're still talking · 24 December 2026 (not released)
+
+On top of the TalkBack test build.
+- When you start with "open…", SpaceJump asks the AI while you're still talking, so the app can open
+  sooner. It used to ask again on every new word, up to four times, for the same "open YouTube".
+  Now it keeps the first answer while your words still start with "open", and asks again only if
+  they change to something else. The app opens at the same word as before; the log says
+  "no new model call" for each question it saved.
+
 ## TalkBack test build · 24 December 2026 (not released)
 
 For blind users (GitHub issue 9). Everything here switches on only while TalkBack is on; with it off,

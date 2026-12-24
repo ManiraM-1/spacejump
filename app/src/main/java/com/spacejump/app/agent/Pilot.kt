@@ -116,6 +116,11 @@ class Pilot(
         val earlier = mutableListOf<String>()
         var hearing = ""
         var final = true
+        /**
+         * While the user is still saying "open X…": the app the model already chose. Later words that
+         * still start with "open" reuse it instead of asking the model again.
+         */
+        var heldOpen: Move.Launch? = null
         val history = mutableListOf<Pair<Move, String>>()
         var endedAt: Long? = null
         var cancelled = false
@@ -599,6 +604,7 @@ class Pilot(
             current.earlier.add(current.hearing)
             current.hearing = heard
             current.final = final
+            current.heldOpen = null
             current.endedAt = null
             current.answer = null
             current.problem = null
@@ -1011,6 +1017,24 @@ class Pilot(
                 while (!m.final) awaitSpeech()
             }
             awaitGate()
+            // Still saying "open…" after the model chose the app: no new question to the model. Each new
+            // set of words still counts as an early round, so the app opens at the same point as before.
+            var reuse: Move.Launch? = null
+            val held = m.heldOpen
+            if (held != null) {
+                if (m.final || !startsWithOpen(m.hearing)) {
+                    m.heldOpen = null
+                } else if (allowedWhileSpeaking(held, m.hearing)) {
+                    m.heldOpen = null
+                    reuse = held
+                } else {
+                    earlyRounds++
+                    val asked = m.hearing
+                    log("Still hearing \u201C$asked\u201D: kept ${held.app}, no new model call")
+                    awaitChangeFrom(m, asked)
+                    continue
+                }
+            }
             val began = now()
             phone.waitQuiet()
             val settled = now()
@@ -1067,8 +1091,8 @@ class Pilot(
             lastHistory = m.history.size
             val timing = Timing(rounds, settled - began, read - settled, read)
             val historyAt = m.history.size
-            val end = round(m, screen, speaking, budget, timing, before?.lastOrNull(), doneCheck)
-            log(timing.line(now()) + (planner.lastTiming?.let { " ($it)" } ?: ""))
+            val end = round(m, screen, speaking, budget, timing, before?.lastOrNull(), doneCheck, reuse)
+            log(timing.line(now()) + if (reuse != null) " (no model call)" else (planner.lastTiming?.let { " ($it)" } ?: ""))
             if (!speaking) {
                 val did = m.history.drop(historyAt).filter { acts(it.first) }.joinToString(", ") { MoveCodec.encode(it.first) }
                 // A round that only waited or answered isn't a circle: the stuck check covers those.
@@ -1218,6 +1242,8 @@ class Pilot(
     private suspend fun round(
         m: Mission, screen: Screen, speaking: Boolean, budget: Budget, timing: Timing, beenHere: String?,
         doneCheck: Boolean = false,
+        /** A move kept from the last early round, used instead of asking the model. */
+        reuse: Move.Launch? = null,
     ): RoundEnd {
         val request = PlanRequest(
             goal = m.goal(), speaking = speaking, history = m.history.toList(), screen = screen,
@@ -1236,7 +1262,12 @@ class Pilot(
             val moves = Channel<Move>(Channel.UNLIMITED)
             val producer = launch {
                 try {
-                    planner.plan(request) { moves.send(it) }
+                    if (reuse != null) {
+                        log("Opening ${reuse.app} from the last answer, without asking the model again")
+                        moves.send(reuse)
+                    } else {
+                        planner.plan(request) { moves.send(it) }
+                    }
                     moves.close()
                 } catch (e: CancellationException) {
                     moves.close()
@@ -1258,6 +1289,8 @@ class Pilot(
                         continue
                     }
                     if (speaking && !allowedWhileSpeaking(move, m.hearing)) {
+                        // "Open YouTube" may still go on ("…music"): keep the app for the next words.
+                        if (move is Move.Launch && lastAct == null && startsWithOpen(m.hearing)) m.heldOpen = move
                         end = RoundEnd.WAIT_FOR_SPEECH
                         break
                     }

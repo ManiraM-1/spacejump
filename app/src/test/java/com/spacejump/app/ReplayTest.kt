@@ -97,6 +97,74 @@ class ReplayTest {
         }
     }
 
+    /** Answers "open YouTube" while the user is still talking, then finishes once YouTube is in front. */
+    private fun openYouTube(phone: Phone) = Scripted { req ->
+        when {
+            req.speaking -> listOf(Move.Launch("YouTube"))
+            phone.front == "youtube" -> listOf(Move.Finish("YouTube is open"))
+            else -> listOf(Move.Launch("YouTube"))
+        }
+    }
+
+    private fun early(planner: Scripted) = planner.requests.count { it.speaking }
+
+    /**
+     * TalkBack test build 82, 12:13:47 to 12:13:49: four early rounds all asked the model for the same
+     * "open YouTube" while he was still talking. The first answer is kept; nothing opens sooner.
+     */
+    @Test fun stillSayingOpenAsksTheModelOnce() {
+        val phone = Phone()
+        val planner = openYouTube(phone)
+        session(phone, planner) { pilot, logs, _ ->
+            pilot.onHeard("Okay open YouTube", final = false)
+            waitUntil { early(planner) == 1 && logs.any { it.startsWith("Round") } }
+            for (partial in listOf("Okay open you tube", "Okay open the YouTube", "Okay open YouTube")) {
+                val before = logs.size
+                pilot.onHeard(partial, final = false)
+                waitUntil { logs.drop(before).any { it.contains("no new model call") } }
+            }
+            assertEquals(1, early(planner))
+            assertTrue("nothing opens while the last word is the app", phone.done.isEmpty())
+            pilot.onHeard("Okay open YouTube and search Missamma and play the latest video.", final = true)
+            waitUntil { logs.any { it.startsWith("Done") } }
+            assertEquals(listOf<Move>(Move.Launch("YouTube")), phone.done)
+            assertEquals(1, early(planner))
+        }
+    }
+
+    /** "Open YouTube and…": the app opens at the same word as before, from the kept answer. */
+    @Test fun keptAnswerOpensTheAppAtTheSameWordAsBefore() {
+        val phone = Phone()
+        val planner = openYouTube(phone)
+        session(phone, planner) { pilot, logs, _ ->
+            pilot.onHeard("Okay open YouTube", final = false)
+            waitUntil { early(planner) == 1 && logs.any { it.startsWith("Round") } }
+            pilot.onHeard("Okay open YouTube and", final = false)
+            waitUntil { phone.done.isNotEmpty() }
+            assertEquals(listOf<Move>(Move.Launch("YouTube")), phone.done)
+            assertEquals("the model wasn't asked again", 1, early(planner))
+            assertTrue(logs.any { it.contains("without asking the model again") })
+            pilot.onHeard("Okay open YouTube and play music", final = true)
+            waitUntil { logs.any { it.startsWith("Done") } }
+            assertEquals("opened once", 1, phone.done.count { it is Move.Launch })
+        }
+    }
+
+    /** Words that stop saying "open" drop the kept answer: the model is asked as before. */
+    @Test fun changedWordsAskTheModelAgain() {
+        val phone = Phone()
+        val planner = openYouTube(phone)
+        session(phone, planner) { pilot, logs, _ ->
+            pilot.onHeard("Okay open YouTube", final = false)
+            waitUntil { early(planner) == 1 && logs.any { it.startsWith("Round") } }
+            pilot.onHeard("Okay play some music on", final = false)
+            waitUntil { early(planner) == 2 }
+            assertEquals(2, early(planner))
+            assertTrue(phone.done.isEmpty())
+            assertTrue(logs.none { it.contains("no new model call") })
+        }
+    }
+
     /** TalkBack test build 80, 11:29:33: a lone "ఆ" ended in "Something went wrong: NoSuchElementException". */
     @Test fun oneLetterTeluguSoundDoesNotCrash() {
         val phone = Phone()
