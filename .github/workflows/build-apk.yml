@@ -59,6 +59,19 @@ jobs:
           path: app/build/screens/
           if-no-files-found: ignore
 
+      # Feature branches only: the same pictures as text in the log, for reviewers who can read logs
+      # but not download artifacts.
+      - name: Print screens
+        if: always() && startsWith(github.ref, 'refs/heads/feat/')
+        run: |
+          for f in app/build/screens/*.png; do
+            [ -f "$f" ] || continue
+            echo "SCREEN-BEGIN $(basename "$f")"
+            base64 -w 0 "$f"
+            echo
+            echo "SCREEN-END"
+          done
+
       - name: Name the APK
         if: env.SIGNING_KEYSTORE_PATH != ''
         run: cp app/build/outputs/apk/release/app-release.apk "SpaceJump-${{ github.run_number }}.apk"
