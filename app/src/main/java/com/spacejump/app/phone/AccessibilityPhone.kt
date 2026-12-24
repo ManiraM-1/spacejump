@@ -504,6 +504,13 @@ class AccessibilityPhone(
     private fun match(name: String): AppMatch.Result =
         AppMatch.find(name, installed().map { AppMatch.App(it.first, it.second) })
 
+    /** A payment or money app by its name, or by the package the name opens (any app that turns SpaceJump off). */
+    override suspend fun isPaymentApp(name: String): Boolean {
+        if (FinanceApps.paymentAppName(name)) return true
+        val pkg = (match(name) as? AppMatch.Result.Found)?.app?.pkg ?: return false
+        return payments.protects(pkg) || FinanceApps.paymentAppName(installed().firstOrNull { it.second == pkg }?.first)
+    }
+
     /** The package for an app name the user said, allowing for speech getting it slightly wrong. */
     private fun resolve(name: String): String {
         var result = match(name)

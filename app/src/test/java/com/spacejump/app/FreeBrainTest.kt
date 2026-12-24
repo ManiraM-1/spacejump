@@ -24,8 +24,8 @@ class FreeBrainTest {
     fun freeProviderUsesGooglesOpenAiStyleAddress() {
         assertEquals("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", Provider.GEMINI.url)
         assertEquals("https://openrouter.ai/api/v1/chat/completions", Provider.OPENROUTER.url)
-        // The paid defaults are unchanged.
+        // The paid main model is unchanged; no costly model is anyone's backup by default.
         assertEquals("deepseek/deepseek-v4.1-flash-1214", Models.DEFAULT_MAIN)
-        assertEquals("openai/gpt-6.1-terra", Models.DEFAULT_BACKUP)
+        assertEquals(Models.BACKUP_FREE, Models.DEFAULT_BACKUP)
     }
 }

@@ -428,14 +428,27 @@ class SpaceJumpService : AccessibilityService() {
             settings.freeBrain = true
             SessionBus.add("The OpenRouter key was a Google AI Studio key, so it's now the free brain's key")
         }
-        val key = secrets.openRouterKey
-        val freeKey = if (settings.freeBrain) secrets.geminiKey else ""
-        if (key.isBlank() && freeKey.isBlank()) return "Add an AI key in Settings first: OpenRouter, or a free Google AI Studio key"
-        val brains = com.spacejump.app.model.Brains.pick(key, freeKey, settings.primaryModel, settings.fallbackModel, settings.freeBrainModel)!!
-        fun brain(b: com.spacejump.app.model.Brains.Brain) =
-            OpenRouterPlanner(b.model, if (b.provider == com.spacejump.app.model.Provider.GEMINI) freeKey else key, b.provider)
+        val keys = com.spacejump.app.model.Brains.Keys(
+            openRouter = secrets.openRouterKey, deepSeek = secrets.deepseekKey, google = secrets.geminiKey,
+        )
+        val mode = settings.brainMode(secrets)
+        val brains = com.spacejump.app.model.Brains.choose(
+            mode, settings.paidSource, keys, settings.primaryModel, settings.fallbackModel, settings.freeBrainModel,
+        ) ?: return "Add an AI key in Settings first: a free Google key, or a paid OpenRouter or DeepSeek key"
+        fun keyFor(p: com.spacejump.app.model.Provider) = when (p) {
+            com.spacejump.app.model.Provider.GEMINI -> keys.google
+            com.spacejump.app.model.Provider.DEEPSEEK -> keys.deepSeek
+            com.spacejump.app.model.Provider.OPENROUTER -> keys.openRouter
+        }
+        fun brain(b: com.spacejump.app.model.Brains.Brain) = OpenRouterPlanner(b.model, keyFor(b.provider), b.provider)
         val main = brain(brains.main)
         val backup = brains.backup?.let(::brain)
+        val wantedFree = mode == com.spacejump.app.model.Brains.Mode.FREE
+        if (wantedFree && brains.main.provider != com.spacejump.app.model.Provider.GEMINI) {
+            SessionBus.add("The free brain needs a Google key, so your paid key thinks this time")
+        }
+        SessionBus.add("Brain: ${brains.main.model} (${brains.main.provider.label})" +
+            (brains.backup?.let { ", backup ${it.model} (${it.provider.label})" } ?: ", no backup"))
 
         startForegroundNotice()
 
@@ -478,7 +491,10 @@ class SpaceJumpService : AccessibilityService() {
         phone = hands
         // Racing a slow step against the backup doubles the cost on paid models, so it's only for a
         // free main model.
-        val planner = BackedUpPlanner(main, backup, note = { SessionBus.add(it) }, race = brains.race)
+        val planner = BackedUpPlanner(
+            main, backup, note = { SessionBus.add(it) }, race = brains.race, sharesCredit = brains.sharesCredit,
+            onSwitch = { error -> switchedBrain(brains, error) },
+        )
         val agent = Pilot(
             phone = hands,
             planner = planner,
@@ -692,6 +708,16 @@ class SpaceJumpService : AccessibilityService() {
     }
 
     /** The mute button, pressed on the bar: stops or starts hearing, and says so on the bar. */
+    /**
+     * The backup brain stepped in because the main one failed: tell the user once, in plain words,
+     * which brain carries on and why.
+     */
+    private fun switchedBrain(brains: com.spacejump.app.model.Brains.Pick, error: Exception) {
+        val text = com.spacejump.app.model.BrainSwitch.message(brains, error.message.orEmpty()) ?: return
+        SessionBus.add(text)
+        android.os.Handler(android.os.Looper.getMainLooper()).post { speaker?.say(text) }
+    }
+
     private fun setMuted(on: Boolean) {
         if (pilot == null || muted == on) return
         muted = on

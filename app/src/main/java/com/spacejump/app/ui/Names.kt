@@ -15,7 +15,35 @@ object Names {
 
     fun model(id: String): String = when {
         id.isBlank() -> "None"
+        id == Models.BACKUP_FREE -> "Free Google brain"
+        id == Models.BACKUP_NONE -> "No backup"
+        id == Models.DEEPSEEK_DIRECT -> "DeepSeek V4.1 Flash"
         else -> models[id] ?: id.substringAfter('/')
+    }
+
+    /**
+     * How much a model costs next to DeepSeek, the default, from OpenRouter's prices on Dec 24 2026,
+     * for a 4-step task. Rough figures: screenshots cost more.
+     */
+    private val costs = mapOf(
+        Models.DEEPSEEK_FLASH to "Default, cheapest · about 1,000 tasks per \$1",
+        Models.GPT_TERRA to "About 50 times the cost · about 20 to 40 tasks per \$1",
+        Models.GEMINI_FLASH to "About 75 times the cost · about 20 to 40 tasks per \$1",
+        Models.CLAUDE_OPUS to "About 200 times the cost · about 10 to 15 tasks per \$1",
+    )
+
+    fun cost(id: String): String? = costs[id]
+
+    /** Models that cost far more than the default: picking one asks first. */
+    fun costly(id: String): Boolean = id != Models.DEEPSEEK_FLASH && id != Models.BACKUP_FREE &&
+        id != Models.BACKUP_NONE && id != Models.DEEPSEEK_DIRECT && id.isNotBlank()
+
+    /** "about 200 times" for the warning, or a plain line for a model with no known price. */
+    fun costWarning(id: String): String = when (id) {
+        Models.CLAUDE_OPUS -> "${model(id)} costs about 200 times more than DeepSeek. \$5 of credit lasts about 50 to 75 tasks with it, instead of about 5,000."
+        Models.GEMINI_FLASH -> "${model(id)} costs about 75 times more than DeepSeek and thinks before answering. \$5 of credit lasts about 100 to 200 tasks with it, instead of about 5,000."
+        Models.GPT_TERRA -> "${model(id)} costs about 50 times more than DeepSeek. \$5 of credit lasts about 100 to 200 tasks with it, instead of about 5,000."
+        else -> "${model(id)} may cost much more than DeepSeek. Check its price on openrouter.ai/models before using it."
     }
 
     val languages = linkedMapOf(

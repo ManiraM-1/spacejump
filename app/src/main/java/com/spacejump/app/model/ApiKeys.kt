@@ -11,6 +11,8 @@ object ApiKeys {
         GOOGLE("Google AI Studio"),
         GROQ("Groq"),
         OPENAI("OpenAI"),
+        /** DeepSeek keys start with sk- like OpenAI's, so they're told apart only by the field they're pasted in. */
+        DEEPSEEK("DeepSeek"),
         UNKNOWN("unknown"),
     }
 
@@ -43,7 +45,7 @@ object ApiKeys {
      */
     fun describe(key: String, expected: Kind): String {
         if (key.isEmpty()) return "none saved"
-        val kind = kind(key)
+        val kind = kind(key).let { if (expected == Kind.DEEPSEEK && it == Kind.OPENAI) Kind.DEEPSEEK else it }
         return when {
             kind == expected && (expected != Kind.OPENROUTER || looksWhole(key)) -> "saved"
             kind == expected -> "saved, but shorter or longer than usual"
@@ -53,5 +55,9 @@ object ApiKeys {
     }
 
     /** True when the saved key is plainly for another service. */
-    fun wrongService(key: String, expected: Kind): Boolean = key.isNotEmpty() && kind(key) != expected
+    fun wrongService(key: String, expected: Kind): Boolean {
+        if (key.isEmpty()) return false
+        val kind = kind(key)
+        return if (expected == Kind.DEEPSEEK) kind != Kind.OPENAI else kind != expected
+    }
 }

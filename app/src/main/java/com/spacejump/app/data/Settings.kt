@@ -67,6 +67,11 @@ class SecretStore(context: Context) {
         get() = read(GEMINI)
         set(value) = write(GEMINI, value)
 
+    /** The user's own key from platform.deepseek.com, for the paid brain without OpenRouter. */
+    var deepseekKey: String
+        get() = read(DEEPSEEK)
+        set(value) = write(DEEPSEEK, value)
+
     private fun read(name: String): String {
         val stored = prefs.getString(name, null) ?: return ""
         val bytes = try {
@@ -90,6 +95,7 @@ class SecretStore(context: Context) {
         private const val ALIAS = "spacejump_secrets"
         private const val OPENROUTER = "openrouter"
         private const val GEMINI = "gemini"
+        private const val DEEPSEEK = "deepseek"
     }
 }
 
@@ -127,6 +133,30 @@ class AppSettings(context: Context) {
     var barStyle: String
         get() = prefs.getString("bar_style", "full") ?: "full"
         set(value) = prefs.edit().putString("bar_style", value).apply()
+
+    /**
+     * "free" (Google's free model on the user's Google key) or "paid" (their OpenRouter or DeepSeek
+     * key). Someone who never chose keeps what they had: Paid when they already saved a paid key,
+     * else Free.
+     */
+    fun brainMode(secrets: SecretStore): com.spacejump.app.model.Brains.Mode {
+        val chosen = prefs.getString("brain", null)
+        val paid = when (chosen) {
+            "paid" -> true
+            "free" -> false
+            else -> secrets.openRouterKey.isNotBlank() || secrets.deepseekKey.isNotBlank()
+        }
+        return if (paid) com.spacejump.app.model.Brains.Mode.PAID else com.spacejump.app.model.Brains.Mode.FREE
+    }
+
+    fun setBrainMode(mode: com.spacejump.app.model.Brains.Mode) =
+        prefs.edit().putString("brain", if (mode == com.spacejump.app.model.Brains.Mode.PAID) "paid" else "free").apply()
+
+    /** Where the paid brain's key comes from: OpenRouter (default) or DeepSeek's own site. */
+    var paidSource: com.spacejump.app.model.Brains.Source
+        get() = if (prefs.getString("paid_source", "openrouter") == "deepseek") com.spacejump.app.model.Brains.Source.DEEPSEEK
+        else com.spacejump.app.model.Brains.Source.OPENROUTER
+        set(value) = prefs.edit().putString("paid_source", if (value == com.spacejump.app.model.Brains.Source.DEEPSEEK) "deepseek" else "openrouter").apply()
 
     var freeBrainModel: String
         get() = prefs.getString("free_brain_model", Models.FREE_GEMINI) ?: Models.FREE_GEMINI

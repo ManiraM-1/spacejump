@@ -19,6 +19,9 @@ interface PhoneControl {
     /** A screenshot and its tiny picture (see [com.spacejump.app.model.Screen.look]). */
     suspend fun shot(): Pair<ByteArray, LongArray?>? = screenshot()?.let { it to null }
 
+    /** True when [name] is a payment or money app, which SpaceJump never opens. */
+    suspend fun isPaymentApp(name: String): Boolean = FinanceApps.paymentAppName(name)
+
     /** The names of the apps that can be opened. */
     suspend fun appNames(): List<String> = emptyList()
 

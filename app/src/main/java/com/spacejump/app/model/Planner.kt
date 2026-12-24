@@ -39,7 +39,16 @@ object Models {
     const val CLAUDE_OPUS = "anthropic/claude-opus-5.5"
 
     const val DEFAULT_MAIN = DEEPSEEK_FLASH
-    const val DEFAULT_BACKUP = GPT_TERRA
+
+    /** Backup choices that aren't OpenRouter models: the free Google brain (when a Google key is saved), or none. */
+    const val BACKUP_FREE = "free"
+    const val BACKUP_NONE = "none"
+
+    /** No costly model is anyone's backup by default: the free Google brain is, when a Google key is saved. */
+    const val DEFAULT_BACKUP = BACKUP_FREE
+
+    /** DeepSeek V4.1 Flash on DeepSeek's own API, for a key from platform.deepseek.com. */
+    const val DEEPSEEK_DIRECT = "deepseek-flash"
 
     val choices = listOf(DEEPSEEK_FLASH, GPT_TERRA, GEMINI_FLASH, CLAUDE_OPUS)
 
@@ -56,6 +65,8 @@ enum class Provider(val label: String, val url: String, val warmUrl: String) {
         "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
         "https://generativelanguage.googleapis.com/v1beta/openai/models",
     ),
+    /** DeepSeek's own API, with the user's own DeepSeek key. */
+    DEEPSEEK("DeepSeek", "https://api.deepseek.com/chat/completions", "https://api.deepseek.com/models"),
 }
 
 class OpenRouterPlanner(
@@ -121,6 +132,8 @@ class OpenRouterPlanner(
                 .put("reasoning", JSONObject().put("effort", "low").put("exclude", true))
             // As little thinking as the model allows: phone steps need speed, not long reasoning.
             Provider.GEMINI -> body.put("reasoning_effort", "minimal")
+            // DeepSeek thinks at length by default; a phone step needs the answer, not the thinking.
+            Provider.DEEPSEEK -> body.put("thinking", JSONObject().put("type", "disabled"))
         }
 
         val builder = Request.Builder()
@@ -149,10 +162,10 @@ class OpenRouterPlanner(
                             sendsImages = false
                             throw Retryable("$name: request too large, retrying without the screenshot")
                         }
-                        if (code == 429 && provider != Provider.OPENROUTER) {
+                        if (code == 429 && provider == Provider.GEMINI) {
                             // A free tier's per-minute or daily limit: waiting a second won't help.
                             val wait = response.header("Retry-After")?.toLongOrNull()
-                            throw PlannerException(freeLimit(provider, name, wait))
+                            throw PlannerException(freeLimit(provider, name, wait, why))
                         }
                         if (sendsImages && (code == 400 || code == 404) && why.contains("image", ignoreCase = true)) {
                             sendsImages = false
@@ -164,7 +177,7 @@ class OpenRouterPlanner(
                             googleHeader = true
                             throw Retryable("$name: trying Google's own key header")
                         }
-                        if (code == 402) throw PlannerException(creditProblem(name, why))
+                        if (code == 402) throw PlannerException(creditProblem(name, why, provider))
                         if (code == 401 || code == 403) throw PlannerException(keyProblem(provider, name, code, why))
                         if (code == 408 || code == 429 || code >= 500) throw Retryable("$name: HTTP $code $why".trim())
                         throw PlannerException("$name: HTTP $code $why".trim())
@@ -235,13 +248,37 @@ fun keyProblem(provider: Provider, model: String, code: Int, why: String): Strin
     "$model: ${provider.label} didn't accept the key (HTTP $code${if (why.isNotEmpty()) ", $why" else ""}). " +
         "Paste the key again in SpaceJump Settings."
 
-/** A free provider said no because its per-minute or daily allowance is used up. */
-fun freeLimit(provider: Provider, model: String, retryAfterSeconds: Long?): String =
-    "$model: the free ${provider.label} limit is used up for now" +
+/**
+ * A free provider said no because its per-minute or daily allowance is used up. Google names a
+ * daily limit with "PerDay" in its answer; then the message says when it comes back.
+ */
+fun freeLimit(provider: Provider, model: String, retryAfterSeconds: Long?, why: String = ""): String {
+    if (why.contains("PerDay", ignoreCase = true) || why.contains("per day", ignoreCase = true)) {
+        return "$model: today's free ${provider.label} limit is used up. Google resets it at ${FreeReset.localTime()}"
+    }
+    return "$model: the free ${provider.label} limit is used up for now" +
         (retryAfterSeconds?.let { " (try again in about $it s)" } ?: " (per minute or per day)")
+}
 
-/** OpenRouter's 402: the account's credits can't cover the request. Both models share one account. */
-fun creditProblem(model: String, why: String): String {
+/** Google's free limits reset at midnight Pacific time: when that is on this phone's clock. */
+object FreeReset {
+    fun at(now: java.time.ZonedDateTime = java.time.ZonedDateTime.now()): java.time.ZonedDateTime {
+        val pacific = now.withZoneSameInstant(java.time.ZoneId.of("America/Los_Angeles"))
+        return pacific.toLocalDate().plusDays(1).atStartOfDay(pacific.zone).withZoneSameInstant(now.zone)
+    }
+
+    fun localTime(now: java.time.ZonedDateTime = java.time.ZonedDateTime.now()): String =
+        at(now).format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US))
+}
+
+/**
+ * The paid service's 402: the account's credits can't cover the request. On OpenRouter both
+ * OpenRouter models share one account.
+ */
+fun creditProblem(model: String, why: String, provider: Provider = Provider.OPENROUTER): String {
+    if (provider == Provider.DEEPSEEK) {
+        return "$model: DeepSeek credits are too low. Top up on platform.deepseek.com."
+    }
     val waitAndRetry = why.contains("in-flight", ignoreCase = true)
     return "$model: OpenRouter credits are too low" +
         (if (waitAndRetry) " for this many requests at once" else "") +
@@ -264,12 +301,17 @@ class BackedUpPlanner(
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     /** Ask the backup too when the main model is slow. Off for paid models, where it doubles the cost. */
     private val race: Boolean = true,
+    /** Main and backup use the same paid account, so the backup can't help when its credit ran out. */
+    private val sharesCredit: Boolean = true,
+    /** Told once, the first time the backup has to step in because the main model failed, so the user hears it once. */
+    private val onSwitch: (Exception) -> Unit = {},
 ) : Planner {
     override val name: String get() = main.name
 
     override suspend fun warm() = main.warm()
 
     @Volatile private var served: Planner = main
+    private var toldSwitch = false
     override val lastTiming: String? get() = served.lastTiming
 
     /** The main model's recent times to its first move, newest last. */
@@ -344,16 +386,21 @@ class BackedUpPlanner(
                         continue
                     }
                     if (won === p) throw error
-                    if (p === main && isLimit(error)) {
-                        restUntil = clock() + REST_MS
-                        note("${main.name} hit its limit, so ${backup.name} goes first for a minute")
+                    val noCredit = error.message?.contains("credits are too low") == true
+                    if (p === main && (isLimit(error) || noCredit)) {
+                        restUntil = clock() + if (noCredit) CREDIT_REST_MS else REST_MS
+                        note("${main.name} hit its limit, so ${backup.name} goes first for a while")
                     }
-                    // The backup uses the same OpenRouter account, so it can't help when credits ran out.
-                    if (error.message?.contains("credits are too low") == true) throw error
+                    // A backup on the same paid account can't help when its credit ran out.
+                    if (noCredit && sharesCredit) throw error
                     val other = if (p === first) second else first
                     when {
                         jobs[other] == null -> {
                             note("${p.name} failed (${error.message?.substringAfter(": ")?.take(80)}), asking ${other.name}")
+                            if (p === main && !toldSwitch) {
+                                toldSwitch = true
+                                onSwitch(error)
+                            }
                             start(other)
                         }
                         jobs[other]?.isActive == true -> Unit
@@ -369,12 +416,13 @@ class BackedUpPlanner(
 
     private fun isLimit(e: Exception): Boolean {
         val m = e.message.orEmpty()
-        return "limit is used up" in m || "429" in m || "rate limit" in m.lowercase()
+        return "limit is used up" in m || "429" in m || "rate limit" in m.lowercase() || "503" in m || "overloaded" in m.lowercase()
     }
 
     private companion object {
         const val HEDGE_MIN_MS = 1400L
         const val HEDGE_MAX_MS = 3500L
         const val REST_MS = 60_000L
+        const val CREDIT_REST_MS = 10 * 60_000L
     }
 }

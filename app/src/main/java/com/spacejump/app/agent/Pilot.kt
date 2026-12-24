@@ -915,6 +915,10 @@ class Pilot(
             say(
                 when {
                     why.contains("didn't accept the key") -> "My AI key isn't working, so I can't think right now. Please paste it again in Settings."
+                    why.contains("today's free") ->
+                        "Today's free Google limit is used. Google resets it at ${why.substringAfter("resets it at ").trim()}. Add a paid key in Settings to keep going now."
+                    why.contains("limit is used up") -> "The free Google brain is busy right now. Try again in a minute."
+                    why.contains("DeepSeek credits") -> "Your DeepSeek credit is too low, so I can't think right now."
                     why.contains("credits") -> "Your OpenRouter credits are too low, so I can't think right now."
                     else -> "I couldn't reach the AI just now."
                 }
@@ -1437,6 +1441,22 @@ class Pilot(
             onStep("Refused", it)
             return false
         }
+        // Paying is the user's to do: a payment or money app is never opened, whatever the model says.
+        // (When one opens any other way, SpaceJump still turns its access off, as before.)
+        opensApp(move)?.let { app ->
+            if (phone.isPaymentApp(app)) {
+                remember(m, move, "refused: payment apps are the user's to open")
+                log("Refused: $app is a payment app, so SpaceJump doesn't open it")
+                onStep("Refused", "$app is a payment app")
+                throw Halt("Payments are yours", "Payments are yours to do, so I didn't open $app. Please open it and pay yourself.")
+            }
+        }
+        // A tap that changed nothing isn't tried again on the same screen, whatever the model says.
+        deadTap(move, m, screen)?.let { name ->
+            remember(m, move, "refused: tapping \"$name\" changed nothing before. Try another way or ask the user")
+            log("Refused: tapping \"$name\" changed nothing before")
+            return false
+        }
         val lastAct = m.history.lastOrNull { acts(it.first) }
         if (move is Move.Launch && lastAct?.first == move && lastAct.second.startsWith("ok")) {
             remember(m, move, "skipped: it was opened just now. Look at the screen it shows")
@@ -1487,6 +1507,32 @@ class Pilot(
             log("Failed: ${e.message}")
             false
         }
+    }
+
+    private fun opensApp(move: Move): String? = when (move) {
+        is Move.Launch -> move.app
+        is Move.Search -> move.app
+        is Move.Split -> move.app
+        else -> null
+    }
+
+    /**
+     * The name of what [move] taps, when the same thing was tapped before and nothing changed, and
+     * nothing has changed the screen since. Taps on shutters are left alone ([oneShot]), and so are
+     * targets with no name, which can't be told apart safely.
+     */
+    private fun deadTap(move: Move, m: Mission, screen: Screen): String? {
+        if (move !is Move.Tap && move !is Move.TapAt) return null
+        val name = screen.targetOf(move)?.name?.take(40)?.replace("\"", "'").orEmpty()
+        if (name.isEmpty() || oneShot(move, screen)) return null
+        val tapped = "(tapped \"$name\")"
+        for ((before, outcome) in m.history.asReversed()) {
+            if (!acts(before)) continue
+            val dead = outcome.contains(NOTHING_CHANGED)
+            if (dead && (before is Move.Tap || before is Move.TapAt) && outcome.contains(tapped)) return name
+            if (outcome.startsWith("ok") && !dead) return null
+        }
+        return null
     }
 
     /** The name of what a tap hits, so the history the model reads says "tapped 7", not just an old id. */

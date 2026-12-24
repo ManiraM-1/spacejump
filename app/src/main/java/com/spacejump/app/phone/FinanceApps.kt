@@ -37,6 +37,25 @@ object FinanceApps {
     /** Parts of a joined-up name that mean money ("CoinDCX", "PayZapp", "BHIM"). */
     private val nameParts = listOf("bank", "wallet", "crypto", "coin", "bitcoin", "bhim", "payzapp", "netbank")
 
+    /** Payment and money apps by the name people say, joined up and in lower case ("PhonePe", "G Pay"). */
+    private val spokenNames = setOf(
+        "phonepe", "phonepay", "paytm", "gpay", "googlepay", "bhim", "bhimupi", "cred", "mobikwik", "freecharge",
+        "amazonpay", "payzapp", "navi", "supermoney", "jupiter", "fimoney", "groww", "zerodha", "kite", "upstox",
+        "binance", "coinbase", "coindcx", "wazirx", "paypal", "imobile", "yono", "googlewallet", "samsungwallet",
+    )
+
+    /**
+     * True when the name of an app the model wants to open is a payment or money app. SpaceJump never
+     * opens those: paying is the user's to do. This only refuses the opening; when such an app opens
+     * any other way, SpaceJump still turns its access off as before.
+     */
+    fun paymentAppName(name: String?): Boolean {
+        val text = name?.trim().orEmpty()
+        if (text.isEmpty()) return false
+        val joined = text.lowercase().filter { it.isLetterOrDigit() }
+        return joined in spokenNames || looksFinancial(text)
+    }
+
     /** True when an app's name says it handles money. */
     fun looksFinancial(label: String?): Boolean {
         val text = label?.trim().orEmpty()

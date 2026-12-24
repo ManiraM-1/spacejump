@@ -16,15 +16,15 @@ object Setup {
     fun micAllowed(context: Context) =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    fun keySaved(secrets: SecretStore) = secrets.openRouterKey.isNotBlank()
+    fun keySaved(secrets: SecretStore) = secrets.openRouterKey.isNotBlank() || secrets.deepseekKey.isNotBlank()
 
-    /** Experiment: the free brain's own key also lets a session start. */
+    /** A free Google key or a paid OpenRouter or DeepSeek key: any of them lets a session start. */
     private fun anyKey(context: Context, secrets: SecretStore) =
-        keySaved(secrets) || (AppSettings(context).freeBrain && secrets.geminiKey.isNotBlank())
+        keySaved(secrets) || secrets.geminiKey.isNotBlank()
 
     fun missing(context: Context, secrets: SecretStore): List<String> = buildList {
         if (!accessibilityOn()) add("turn on Accessibility")
         if (!micAllowed(context)) add("allow the microphone")
-        if (!anyKey(context, secrets)) add("add an AI key (OpenRouter or free Google)")
+        if (!anyKey(context, secrets)) add("add an AI key (free Google, or OpenRouter or DeepSeek)")
     }
 }
