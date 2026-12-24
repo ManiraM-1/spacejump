@@ -11,6 +11,8 @@ interface Listening {
      * it turns on is dropped; listening carries on as before when it turns off.
      */
     var muted: Boolean
+    /** TalkBack just read [text] out for SpaceJump: the mic may hear it, so it isn't taken as words to act on. */
+    fun readOut(text: String) {}
     fun start()
     fun stop()
 }

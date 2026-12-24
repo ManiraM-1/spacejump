@@ -431,4 +431,68 @@ class AssistantTest {
             scope.cancel()
         }
     }
+
+    @Test fun talkBackCountdownAsksOnTheCardAndNoAnswerSendsNothing() = runBlocking {
+        val phone = ChatPhone()
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        val statuses = mutableListOf<AgentStatus>()
+        val pilot = Pilot(
+            phone = phone, planner = sendScript("hey"), scope = scope, onStatus = { statuses.add(it) }, log = {},
+            selfPkg = "com.spacejump.app", clock = { System.nanoTime() / 1_000_000 }, askFirst = false, askTimeoutMs = 200,
+        )
+        try {
+            // A blind user can't find Cancel within three seconds: with TalkBack on, the card asks instead.
+            pilot.screenReader = true
+            pilot.onHeard("tell test contact hey", final = true)
+            waitUntil { statuses.any { it.approval != null } }
+            assertTrue(statuses.none { it.countdown != null })
+            waitUntil { statuses.lastOrNull()?.label == "No answer" }
+            repeat(30) { delay(10) }
+            assertTrue(phone.sent.isEmpty())
+        } finally {
+            pilot.shutdown()
+            scope.cancel()
+        }
+    }
+
+    @Test fun talkBackCardSendsOnlyWhenSendIsTapped() = runBlocking {
+        val phone = ChatPhone()
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        val statuses = mutableListOf<AgentStatus>()
+        val pilot = Pilot(
+            phone = phone, planner = sendScript("hey"), scope = scope, onStatus = { statuses.add(it) }, log = {},
+            selfPkg = "com.spacejump.app", clock = { System.nanoTime() / 1_000_000 }, askFirst = false,
+        )
+        try {
+            pilot.screenReader = true
+            pilot.onHeard("tell test contact hey", final = true)
+            waitUntil { statuses.lastOrNull()?.approval != null }
+            pilot.approve()
+            repeat(600) { if (phone.sent.isEmpty()) delay(10) }
+            assertEquals(listOf("hey"), phone.sent)
+        } finally {
+            pilot.shutdown()
+            scope.cancel()
+        }
+    }
+
+    @Test fun withoutTalkBackTheCountdownIsUnchanged() = runBlocking {
+        val phone = ChatPhone()
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        val statuses = mutableListOf<AgentStatus>()
+        val pilot = Pilot(
+            phone = phone, planner = sendScript("hey"), scope = scope, onStatus = { statuses.add(it) }, log = {},
+            selfPkg = "com.spacejump.app", clock = { System.nanoTime() / 1_000_000 }, askFirst = false,
+        )
+        try {
+            pilot.onHeard("tell test contact hey", final = true)
+            repeat(800) { if (phone.sent.isEmpty()) delay(10) }
+            assertTrue(statuses.any { it.countdown != null })
+            assertTrue(statuses.none { it.approval != null })
+            assertEquals(listOf("hey"), phone.sent)
+        } finally {
+            pilot.shutdown()
+            scope.cancel()
+        }
+    }
 }

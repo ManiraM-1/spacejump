@@ -73,6 +73,12 @@ class SpeechListener(
     /** When this sentence's first words arrived, for the timing note in the log. */
     private var firstWordsAt = 0L
 
+    private val readerEcho = ReaderEcho()
+
+    override fun readOut(text: String) {
+        readerEcho.readOut(text, android.os.SystemClock.elapsedRealtime())
+    }
+
     private var recentSpeech: String? = null
     private var recentUntil = 0L
     /** What SpaceJump is saying right now, or null when it is quiet. */
@@ -87,6 +93,7 @@ class SpeechListener(
 
     /** Ignores SpaceJump's own voice. Other words while it speaks stop the voice, and are heard. */
     private fun ownVoice(text: String): Boolean {
+        if (readerEcho.isEcho(text, android.os.SystemClock.elapsedRealtime())) return true
         // Recognition results can arrive after TextToSpeech has already finished.
         if (android.os.SystemClock.elapsedRealtime() < recentUntil &&
             com.spacejump.app.agent.Echo.isDelayedEcho(text, recentSpeech.orEmpty())) return true

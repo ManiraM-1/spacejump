@@ -222,6 +222,14 @@ class Pilot(
             if (value) endSentence()
         }
 
+    /**
+     * TalkBack (or another screen reader that explores by touch) is on. A blind user can't find
+     * Cancel within a short countdown, so a step that needs a yes always asks on the card instead,
+     * where no answer is a no.
+     */
+    @Volatile
+    var screenReader = false
+
     /** Nothing more is coming for the sentence being spoken: go on with what was already heard. */
     private fun endSentence() {
         linger?.cancel()
@@ -1461,12 +1469,13 @@ class Pilot(
 
     /** A step that sends, calls, pays or deletes runs only after the user's yes (or the countdown, if they chose it). */
     private suspend fun confirm(approval: Approval) {
-        if (!askFirst && !muted) {
+        if (!askFirst && !muted && !screenReader) {
             countdown(approval.summary)
             return
         }
-        // Muted, "stop" can't be heard over a countdown: ask on the card instead, where no answer is a no.
-        if (!askFirst) log("The mic is muted, so I'm asking instead of counting down")
+        // Muted, "stop" can't be heard over a countdown; with TalkBack, Cancel can't be found in time.
+        // Ask on the card instead, where no answer is a no.
+        if (!askFirst) log(if (muted) "The mic is muted, so I'm asking instead of counting down" else "TalkBack is on, so I'm asking instead of counting down")
         when (ask(approval, askTimeoutMs)) {
             true -> log("You said yes: ${approval.summary}")
             false -> throw Declined(approval, timedOut = false)

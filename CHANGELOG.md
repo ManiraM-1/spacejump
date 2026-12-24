@@ -3,6 +3,21 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## TalkBack test build · 24 December 2026 (not released)
+
+For blind users (GitHub issue 9). Everything here switches on only while TalkBack is on; with it off,
+SpaceJump looks, sounds and runs exactly as before.
+- TalkBack's swipe skips every app's floating bar, so the session notification now shows the step
+  SpaceJump is on, with Stop and Mute. When SpaceJump asks before a step, it shows the question with
+  only No and Stop. A notification button can never say yes.
+- The bar, pill and island buttons are named buttons for TalkBack ("Mute, button", "Stop, button").
+  The pill's circle and the island also say what SpaceJump is doing. TalkBack's double-tap now works
+  on the pill's buttons too.
+- TalkBack reads each new step once ("Opening Swiggy. Step 2 of 4."), never over SpaceJump's own
+  voice, and not when SpaceJump just said the same thing. The mic ignores what TalkBack just read.
+- A 3-second countdown can't be beaten without sight, so with TalkBack on a step that sends always
+  asks on the card, where no answer means no. TalkBack's focus starts on No.
+
 ## Top bar test build · 23 December 2026 (not released)
 
 ### Mute button

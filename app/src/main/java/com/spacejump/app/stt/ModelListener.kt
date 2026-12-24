@@ -6,6 +6,7 @@ import android.os.Looper
 import android.os.SystemClock
 import com.spacejump.app.agent.Echo
 import com.spacejump.app.speech.Listening
+import com.spacejump.app.speech.ReaderEcho
 import com.spacejump.app.stt.core.Endpointer
 import com.spacejump.app.stt.core.GeminiEar
 import com.spacejump.app.stt.core.LanguagePick
@@ -76,6 +77,12 @@ class ModelListener(
     private var lastPartialAt = 0L
     private var partialText = ""
 
+    private val readerEcho = ReaderEcho()
+
+    override fun readOut(text: String) {
+        readerEcho.readOut(text, SystemClock.elapsedRealtime())
+    }
+
     private var recentSpeech: String? = null
     private var recentUntil = 0L
     override var speaking: String? = null
@@ -89,6 +96,7 @@ class ModelListener(
 
     /** Ignores SpaceJump's own voice; other words while it speaks stop the voice. */
     private fun ownVoice(text: String): Boolean {
+        if (readerEcho.isEcho(text, SystemClock.elapsedRealtime())) return true
         if (SystemClock.elapsedRealtime() < recentUntil && Echo.isDelayedEcho(text, recentSpeech.orEmpty())) return true
         val now = speaking ?: return false
         if (Echo.isEcho(text, now)) return true

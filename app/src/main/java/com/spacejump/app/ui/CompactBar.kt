@@ -67,6 +67,8 @@ internal class CompactBar(
     private var muted = false
     private var phoneIsland = false
     private var keepOn = false
+    /** TalkBack is on: the circle and the island also say what SpaceJump is doing. */
+    private var screenReader = false
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), context.resources.displayMetrics).toInt()
     private fun color(hex: String) = Color.parseColor(hex)
@@ -112,6 +114,22 @@ internal class CompactBar(
         if (style == BarStyle.ISLAND && root != null) render()
     }
 
+    fun setScreenReader(on: Boolean) {
+        if (screenReader == on) return
+        screenReader = on
+        if (shown) render()
+    }
+
+    /** What the circle or the island tells TalkBack. Without TalkBack it stays as it always was. */
+    private fun description(fixed: String): String {
+        if (!screenReader) return fixed
+        val what = when {
+            muted -> "muted"
+            else -> status.progress?.current?.takeIf { it.isNotBlank() } ?: status.label
+        }
+        return "SpaceJump, $what. Open the full bar"
+    }
+
     fun keepScreenOn(enabled: Boolean) {
         keepOn = enabled
         root?.keepScreenOn = enabled && shown
@@ -151,7 +169,7 @@ internal class CompactBar(
     private fun buildPill() {
         val circle = ImageView(context).apply {
             setPadding(dp(7), dp(7), dp(7), dp(7))
-            contentDescription = "Open the full bar"
+            contentDescription = PILL_DESCRIPTION
         }
         val micButton = ImageView(context).apply {
             setPadding(dp(7), dp(7), dp(7), dp(7))
@@ -186,6 +204,14 @@ internal class CompactBar(
         draggable(circle, p) { onOpen() }
         draggable(micButton, p) { onMute?.invoke() }
         draggable(stop, p) { onStop() }
+        // TalkBack's double-tap is a click, not a touch: the same actions, for screen readers only.
+        // A finger's tap never reaches these, because the touch handler above takes it.
+        circle.setOnClickListener { onOpen() }
+        micButton.setOnClickListener { onMute?.invoke() }
+        stop.setOnClickListener { onStop() }
+        ScreenReader.button(circle)
+        ScreenReader.button(micButton)
+        ScreenReader.button(stop)
         wm.addView(bar, p)
         root = bar
     }
@@ -212,12 +238,16 @@ internal class CompactBar(
         val pill = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            contentDescription = "SpaceJump. Tap to open the full bar"
+            contentDescription = ISLAND_DESCRIPTION
             addView(left)
             addView(gap)
             addView(side)
             setOnClickListener { onOpen() }
         }
+        ScreenReader.button(pill)
+        // One stop for TalkBack: the island's description says it all.
+        ScreenReader.skip(left)
+        ScreenReader.skip(side)
         islandDot = circle
         leftSide = left
         gapView = gap
@@ -242,7 +272,10 @@ internal class CompactBar(
     }
 
     private fun renderPill() {
-        styleCircle(dot ?: return)
+        val circle = dot ?: return
+        styleCircle(circle)
+        val said = description(PILL_DESCRIPTION)
+        if (circle.contentDescription != said) circle.contentDescription = said
         val m = mute ?: return
         m.setImageResource(if (muted) R.drawable.ic_mic_off else R.drawable.ic_mic)
         m.setColorFilter(color(if (muted) BG else SECONDARY), PorterDuff.Mode.SRC_IN)
@@ -276,6 +309,8 @@ internal class CompactBar(
         val text = words ?: return
         val bars = wave ?: return
         styleCircle(circle)
+        val said = description(ISLAND_DESCRIPTION)
+        if (view.contentDescription != said) view.contentDescription = said
         val listening = !muted && status.phase in setOf(Phase.LISTENING, Phase.IDLE) && status.progress == null
         val line = when {
             muted -> "Muted"
@@ -448,6 +483,9 @@ internal class CompactBar(
     private companion object {
         /** Where the user last dragged the pill, kept while the app runs. */
         var pillAt: Pair<Int, Int>? = null
+
+        const val PILL_DESCRIPTION = "Open the full bar"
+        const val ISLAND_DESCRIPTION = "SpaceJump. Tap to open the full bar"
 
         const val BG = "#0B0C1A"
         const val SURFACE = "#F214162B"

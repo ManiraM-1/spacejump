@@ -71,6 +71,8 @@ class StatusOverlay(
     private var compact: CompactBar? = null
     /** The user tapped the small bar to see the full one. */
     private var opened = false
+    /** TalkBack is on: the small bar says what SpaceJump is doing, not just "Open the full bar". */
+    private var screenReader = false
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), context.resources.displayMetrics).toInt()
     private fun color(hex: String) = Color.parseColor(hex)
@@ -94,6 +96,8 @@ class StatusOverlay(
         heard = text(12f, SECONDARY, bold = false)
         val texts = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            // TalkBack reads the status and the step in one go.
+            isScreenReaderFocusable = true
             addView(label)
             addView(detail)
             addView(heard)
@@ -105,6 +109,7 @@ class StatusOverlay(
             setOnClickListener { onMute?.invoke() }
         }
         styleMute()
+        ScreenReader.button(mute)
         keyboard = TextView(context).apply {
             text = "\u2328"
             gravity = Gravity.CENTER
@@ -115,9 +120,11 @@ class StatusOverlay(
             visibility = if (onKeyboard == null) View.GONE else View.VISIBLE
             setOnClickListener { onKeyboard?.invoke() }
         }
+        ScreenReader.button(keyboard)
         button = pillButton().apply {
             setOnClickListener { if (look == Look.COUNTDOWN) onCancel() else onStop() }
         }
+        ScreenReader.button(button)
         row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -134,6 +141,8 @@ class StatusOverlay(
             orientation = LinearLayout.HORIZONTAL
             visibility = View.GONE
         }
+        // The coloured step bar: TalkBack reads "Step 2 of 4" with the status instead.
+        ScreenReader.skip(steps)
         card = buildCard()
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -167,7 +176,11 @@ class StatusOverlay(
                 false
             }
             icon.setOnClickListener { if (opened) fold() }
+            icon.contentDescription = "Make the bar small"
+            ScreenReader.button(icon)
             compact = CompactBar(context, style, onOpen = { open() }, onMute = onMute, onStop = onStop)
+        } else {
+            ScreenReader.skip(icon)
         }
         wm.addView(box, params)
         root = box
@@ -187,6 +200,8 @@ class StatusOverlay(
         yes = cardButton()
         no.setOnClickListener { if (look == Look.ASK) onCancel() else onStop() }
         yes.setOnClickListener { if (look == Look.ASK) onApprove() else onResume() }
+        ScreenReader.button(no)
+        ScreenReader.button(yes)
         val buttons = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(no, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
@@ -235,6 +250,22 @@ class StatusOverlay(
         if (root == null) return
         styleMute()
         update(last)
+    }
+
+    /** TalkBack turned on or off. Only changes what the small bar tells TalkBack. */
+    fun setScreenReader(on: Boolean) {
+        screenReader = on
+        compact?.setScreenReader(on)
+    }
+
+    /**
+     * Puts TalkBack's focus on No while the card asks before a step, so the first thing a blind user
+     * hears is No and a stray double-tap answers no. Only called while TalkBack is on.
+     */
+    fun focusNo(): Boolean {
+        if (root == null || look != Look.ASK) return false
+        no.post { no.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null) }
+        return true
     }
 
     /** The phone's own island shows a song or a call: SpaceJump's island moves below it. */

@@ -69,6 +69,15 @@ class SpaceJumpService : AccessibilityService() {
         /** A typed command waits this long, so the type bar is gone before the screen is read. */
         private const val TYPE_SETTLE_MS = 250L
         private const val ACTION_STOP = "com.spacejump.app.STOP_SESSION"
+        /** The notification's No or Cancel, shown only while TalkBack is on. It can only say no. */
+        private const val ACTION_CANCEL = "com.spacejump.app.CANCEL_STEP"
+        private const val ACTION_MUTE = "com.spacejump.app.TOGGLE_MUTE"
+        /** A step is read out once the status has held this long, so quick changes aren't all read. */
+        private const val READ_SETTLE_MS = 400L
+        /** If SpaceJump doesn't start saying the question by then, TalkBack's focus goes to No anyway. */
+        private const val FOCUS_FALLBACK_MS = 1_500L
+        /** SpaceJump said this recently enough that TalkBack needn't say the same thing. */
+        private const val JUST_SAID_MS = 4_000L
         private const val IDLE_STOP_MS = 5 * 60_000L
         /** The banner warns this long before the idle stop. */
         private const val IDLE_WARN_MS = 30_000L
@@ -100,9 +109,29 @@ class SpaceJumpService : AccessibilityService() {
     /** Apps whose name was already checked for money words while SpaceJump ran. */
     private val namesChecked = HashSet<String>()
 
+    // ---- TalkBack: all of this stays idle while TalkBack is off ----
+    private var reader: com.spacejump.app.ui.ScreenReader? = null
+    @Volatile
+    private var readerOn = false
+    private var stepReader = StepReader()
+    /** What SpaceJump is saying now, and what it said last and when, so TalkBack doesn't talk over it. */
+    private var speakingNow: String? = null
+    private var lastSaid: String? = null
+    private var lastSaidAt = 0L
+    private var lastNotice: SessionNotice? = null
+    private var focusNoPending = false
+    private val readStep = Runnable {
+        if (readerOn) stepReader.onStatus(SessionBus.status.value, speakingNow, justSaid())?.let(::readOut)
+    }
+    private val focusFallback = Runnable { if (focusNoPending && speakingNow == null) focusNo() }
+
     private val stopReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            stopSession()
+            when (intent?.action) {
+                ACTION_CANCEL -> pilot?.cancelCountdown()
+                ACTION_MUTE -> setMuted(!muted)
+                else -> stopSession()
+            }
         }
     }
 
@@ -114,7 +143,11 @@ class SpaceJumpService : AccessibilityService() {
         runCatching { AccessRecord.connected(this) }
         instance = this
         SessionBus.serviceConnected.value = true
-        registerReceiver(stopReceiver, IntentFilter(ACTION_STOP), Context.RECEIVER_NOT_EXPORTED)
+        val actions = IntentFilter(ACTION_STOP).apply {
+            addAction(ACTION_CANCEL)
+            addAction(ACTION_MUTE)
+        }
+        registerReceiver(stopReceiver, actions, Context.RECEIVER_NOT_EXPORTED)
         if (protectedAppVisible()) turnOffAccess()
     }
 
@@ -431,7 +464,10 @@ class SpaceJumpService : AccessibilityService() {
 
         val voice = Speaker(
             this, settings.language,
-            onSpeaking = { text -> speech?.speaking = text },
+            onSpeaking = { text ->
+                speech?.speaking = text
+                spoke(text)
+            },
             onVoices = { telugu ->
                 pilot?.speaksTelugu = telugu
                 if (!telugu) SessionBus.add("This phone has no Telugu voice, so replies are in English")
@@ -450,6 +486,7 @@ class SpaceJumpService : AccessibilityService() {
             onStatus = { status ->
                 SessionBus.status.value = status
                 statusOverlay.update(status)
+                if (readerOn) forScreenReader(status)
             },
             log = { SessionBus.add(it) },
             selfPkg = packageName,
@@ -460,6 +497,9 @@ class SpaceJumpService : AccessibilityService() {
             onGoalEnd = { title, lines -> notifyResult(title, lines) },
         )
         pilot = agent
+        stepReader = StepReader()
+        reader = com.spacejump.app.ui.ScreenReader(this) { on -> handler.post { screenReaderChanged(on) } }
+        if (reader?.on == true) screenReaderChanged(true)
 
         val activity = SessionActivity(SystemClock.elapsedRealtime())
         this.activity = activity
@@ -659,6 +699,71 @@ class SpaceJumpService : AccessibilityService() {
         pilot?.muted = on
         overlay?.setMuted(on)
         if (!on) activity?.speech(SystemClock.elapsedRealtime())
+        if (readerOn) postNotice(SessionBus.status.value)
+    }
+
+    /** TalkBack turned on or off during the session. Off puts everything back as it always was. */
+    private fun screenReaderChanged(on: Boolean) {
+        if (pilot == null || readerOn == on) return
+        readerOn = on
+        pilot?.screenReader = on
+        overlay?.setScreenReader(on)
+        if (on) {
+            SessionBus.add("TalkBack is on: steps are read out and shown in the notification, and steps that send ask first")
+            postNotice(SessionBus.status.value)
+        } else {
+            SessionBus.add("TalkBack is off")
+            handler.removeCallbacks(readStep)
+            handler.removeCallbacks(focusFallback)
+            focusNoPending = false
+            lastNotice = null
+            startForegroundNotice()
+        }
+    }
+
+    /** A new status while TalkBack is on: the notification, the step to read out, and the card's No. */
+    private fun forScreenReader(status: AgentStatus) {
+        postNotice(status)
+        handler.removeCallbacks(readStep)
+        handler.postDelayed(readStep, READ_SETTLE_MS)
+        if (status.approval != null) {
+            if (!focusNoPending) {
+                focusNoPending = true
+                handler.removeCallbacks(focusFallback)
+                handler.postDelayed(focusFallback, FOCUS_FALLBACK_MS)
+            }
+        } else {
+            focusNoPending = false
+            handler.removeCallbacks(focusFallback)
+        }
+    }
+
+    /** SpaceJump started or stopped talking. TalkBack waits for it to finish. */
+    private fun spoke(text: String?) {
+        speakingNow = text
+        if (text != null) {
+            lastSaid = text
+            lastSaidAt = SystemClock.elapsedRealtime()
+            return
+        }
+        if (!readerOn) return
+        stepReader.onQuiet(justSaid())?.let(::readOut)
+        if (focusNoPending) focusNo()
+    }
+
+    private fun justSaid(): String? =
+        lastSaid?.takeIf { SystemClock.elapsedRealtime() - lastSaidAt < JUST_SAID_MS }
+
+    /** TalkBack reads [text]; the mic is told, so it doesn't take TalkBack's voice for the user's. */
+    private fun readOut(text: String) {
+        speech?.readOut(text)
+        reader?.announce(text)
+    }
+
+    private fun focusNo() {
+        focusNoPending = false
+        handler.removeCallbacks(focusFallback)
+        if (overlay?.focusNo() == true) speech?.readOut("No, button. Double-tap to activate.")
     }
 
     /**
@@ -712,6 +817,15 @@ class SpaceJumpService : AccessibilityService() {
 
     fun stopSession() {
         if (pilot == null) return
+        reader?.release()
+        reader = null
+        readerOn = false
+        handler.removeCallbacks(readStep)
+        handler.removeCallbacks(focusFallback)
+        focusNoPending = false
+        lastNotice = null
+        speakingNow = null
+        lastSaid = null
         typeBar?.hide()
         typeBar = null
         activity = null
@@ -733,6 +847,38 @@ class SpaceJumpService : AccessibilityService() {
         SessionBus.heard.value = ""
         scanStats.summary()?.let(SessionBus::add)
         SessionBus.add("Session stopped")
+    }
+
+    /** The session notification while TalkBack is on: the step now, with Stop and Mute, or No and Stop. */
+    private fun postNotice(status: AgentStatus) {
+        val notice = SessionNotice.of(status, muted)
+        if (notice == lastNotice) return
+        lastNotice = notice
+        try {
+            val manager = getSystemService(NotificationManager::class.java)
+            val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            fun send(action: String, code: Int) =
+                PendingIntent.getBroadcast(this, code, Intent(action).setPackage(packageName), PendingIntent.FLAG_IMMUTABLE)
+            val builder = Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_spacejump)
+                .setContentTitle(notice.title)
+                .setContentText(notice.text)
+                .setStyle(Notification.BigTextStyle().bigText(notice.text))
+                .setContentIntent(open)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+            for (button in notice.buttons) {
+                val intent = when (button) {
+                    SessionNotice.Button.STOP -> send(ACTION_STOP, 1)
+                    SessionNotice.Button.MUTE, SessionNotice.Button.UNMUTE -> send(ACTION_MUTE, 4)
+                    SessionNotice.Button.NO, SessionNotice.Button.CANCEL -> send(ACTION_CANCEL, 5)
+                }
+                builder.addAction(Notification.Action.Builder(null, button.label, intent).build())
+            }
+            manager.notify(NOTIFICATION_ID, builder.build())
+        } catch (e: Exception) {
+            SessionBus.add("Couldn't update the session notification: ${e.message}")
+        }
     }
 
     private fun startForegroundNotice() {
