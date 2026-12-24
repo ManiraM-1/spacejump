@@ -281,6 +281,8 @@ class BrainUi(val context: Context) {
             this.hint = hint
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            // A password box turns monospace; keep the app's own font, as in the mockup.
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             textSize = 15f
             setTextColor(color(TEXT))
             setHintTextColor(color(FAINT))
