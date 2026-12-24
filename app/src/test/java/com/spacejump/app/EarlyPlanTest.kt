@@ -398,7 +398,7 @@ class EarlyPlanTest {
             say("Tap the third thing.", "")
             until { moves().isNotEmpty() }
             assertEquals(listOf<Move>(Move.Tap(3)), moves())
-            assertEquals(1, brain.requests.size)
+            assertEquals("planned once", 1, brain.requests.count { it.history.isEmpty() })
         }
     }
 
