@@ -3,8 +3,8 @@ package com.spacejump.app.agent
 enum class Phase { IDLE, LISTENING, THINKING, ACTING, CONFIRMING, DONE, ERROR }
 
 /** Where a goal with several steps stands: [at] is the current step, counted from 0. */
-data class StepProgress(val at: Int, val total: Int, val current: String) {
-    val label: String get() = "Step ${minOf(at + 1, total)} of $total"
+data class StepProgress(val at: Int, val total: Int, val current: String, val lines: Lines = EnglishLines) {
+    val label: String get() = lines.stepOf(minOf(at + 1, total), total)
 }
 
 data class AgentStatus(
@@ -21,6 +21,8 @@ data class AgentStatus(
     val checklist: List<Pair<String, Boolean>> = emptyList(),
     /** The brain can't go on until the user adds a key: the card offers Open Settings. */
     val opensSettings: Boolean = false,
+    /** The language of the task this is about. */
+    val lines: Lines = EnglishLines,
 ) {
     companion object {
         val idle = AgentStatus(Phase.IDLE, "Off")
@@ -28,7 +30,8 @@ data class AgentStatus(
     }
 }
 
-class Halt(val title: String, message: String) : Exception(message)
+/** The task ends here. [title] and the message are for the log and the brain; [shown] is what the user reads and hears. */
+class Halt(val title: String, message: String, val shownTitle: String = title, val shown: String = message) : Exception(message)
 
 /** The user said no to a step, or didn't answer in time. */
 class Declined(val approval: Approval, val timedOut: Boolean) : Exception(approval.summary)

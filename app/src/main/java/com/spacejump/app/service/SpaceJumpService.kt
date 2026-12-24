@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
+import com.spacejump.app.model.BrainSwitch
 import com.spacejump.app.R
 import com.spacejump.app.agent.Pilot
 import com.spacejump.app.agent.AgentStatus
@@ -499,7 +500,11 @@ class SpaceJumpService : AccessibilityService() {
         // free main model.
         val planner = BackedUpPlanner(
             main, backup, note = { SessionBus.add(it) }, race = brains.race, sharesCredit = brains.sharesCredit,
-            onSwitch = { error -> switchedBrain(brains, error) },
+            onSwitch = { error ->
+                val why = error.message.orEmpty()
+                switchedBrain({ BrainSwitch.message(brains, why, it) }, { BrainSwitch.notice(brains, why, it) })
+            },
+            onBack = { switchedBrain({ BrainSwitch.backMessage(brains, it) }, { BrainSwitch.backNotice(brains, it) }) },
         )
         val agent = Pilot(
             phone = hands,
@@ -733,14 +738,14 @@ class SpaceJumpService : AccessibilityService() {
 
     /** The mute button, pressed on the bar: stops or starts hearing, and says so on the bar. */
     /**
-     * The backup brain stepped in because the main one failed: tell the user once, in plain words,
-     * which brain carries on and why.
+     * Another brain stepped in because one failed: tell the user once, in plain words and in the
+     * language of the task, which brain carries on and why.
      */
-    private fun switchedBrain(brains: com.spacejump.app.model.Brains.Pick, error: Exception) {
-        val why = error.message.orEmpty()
-        val text = com.spacejump.app.model.BrainSwitch.message(brains, why) ?: return
-        val notice = com.spacejump.app.model.BrainSwitch.notice(brains, why)
-        SessionBus.add(text)
+    private fun switchedBrain(message: (telugu: Boolean) -> String?, notice: (telugu: Boolean) -> BrainSwitch.Notice?) {
+        val telugu = pilot?.lines?.telugu == true
+        val text = message(telugu) ?: return
+        val notice = notice(telugu)
+        SessionBus.add("Brain: $text")
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             if (notice != null) overlay?.notice(notice.title, notice.detail)
             speaker?.say(text)
@@ -820,7 +825,7 @@ class SpaceJumpService : AccessibilityService() {
         focusNoPending = false
         handler.removeCallbacks(focusFallback)
         if (overlay?.focusNo() == true) {
-            speech?.readOut("No, button. Double-tap to activate.")
+            speech?.readOut("${SessionBus.status.value.lines.noLabel}, button. Double-tap to activate.")
             SessionBus.add("TalkBack focus is on No")
         }
     }

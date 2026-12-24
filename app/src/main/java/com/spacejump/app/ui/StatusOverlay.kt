@@ -446,12 +446,12 @@ class StatusOverlay(
         icon.visibility = View.GONE
         keyboard.visibility = View.GONE
         mute.visibility = View.GONE
-        label.text = (if (status.detail.startsWith("Send")) "Sending in " else "Going ahead in ") + "${status.countdown ?: 3}…"
+        label.text = status.lines.goingAhead(status.detail, status.countdown ?: 3) + "…"
         label.setTextColor(color(AMBER))
         detail.setTextColor(color("#D9CFA6"))
         detail.text = status.detail
         detail.visibility = if (status.detail.isEmpty()) View.GONE else View.VISIBLE
-        button.text = "Cancel"
+        button.text = status.lines.cancelLabel
         button.setTextColor(color("#1E1A10"))
         button.background = shape(AMBER, null, 18)
     }
@@ -463,7 +463,7 @@ class StatusOverlay(
         cardTitle.setTextColor(color(AMBER))
         hint.visibility = View.VISIBLE
         cardTitle.text = a.title
-        cardWhere.text = a.where?.let { "TO  $it" }.orEmpty()
+        cardWhere.text = a.where?.let { if (a.lines.telugu) a.lines.toWhom(it) else "TO  $it" }.orEmpty()
         cardWhere.visibility = if (a.where == null) View.GONE else View.VISIBLE
         val body = a.body?.let { "\u201C$it\u201D" } ?: a.warning
         cardBody.text = body.orEmpty()
@@ -472,9 +472,9 @@ class StatusOverlay(
         cardBody.setPadding(dp(14), dp(12), dp(14), dp(12))
         cardBody.visibility = if (body == null) View.GONE else View.VISIBLE
         cardList.visibility = View.GONE
-        styleButton(no, "No", fill = "#2E2715", ink = "#E9E2C2", stroke = AMBER_LINE)
+        styleButton(no, a.lines.noLabel, fill = "#2E2715", ink = "#E9E2C2", stroke = AMBER_LINE)
         styleButton(yes, a.yesLabel, fill = AMBER, ink = "#1E1A10", stroke = null)
-        hint.text = if (muted) "The mic is muted: tap No or ${a.yesLabel}" else "Say \u201Cyes\u201D or \u201Cno\u201D"
+        hint.text = if (muted) a.lines.tapYesOrNo(a.yesLabel) else a.lines.sayYesOrNo
     }
 
     private fun showYourTurn(box: LinearLayout, status: AgentStatus) {
@@ -500,9 +500,9 @@ class StatusOverlay(
         }
         cardTitle.setTextColor(color(AMBER))
         hint.visibility = View.VISIBLE
-        styleButton(no, "Stop", fill = STOP_BG, ink = ERROR, stroke = null)
-        styleButton(yes, "Carry on", fill = LIME, ink = BG, stroke = null)
-        hint.text = if (muted) "Tap Carry on when you're done" else "Or say \u201Ccarry on\u201D when you're done"
+        styleButton(no, status.lines.stopLabel, fill = STOP_BG, ink = ERROR, stroke = null)
+        styleButton(yes, status.lines.carryOnLabel, fill = LIME, ink = BG, stroke = null)
+        hint.text = if (muted) status.lines.carryOnHintMuted else status.lines.carryOnHint
     }
 
     private fun showSteps(progress: StepProgress?) {

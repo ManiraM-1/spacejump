@@ -42,9 +42,6 @@ class StepReader {
     }
 
     companion object {
-        /** Moves worth reading: they say where SpaceJump is going. "Tapping" or "Scrolling" says nothing. */
-        private val readable = listOf("Opening ", "Searching ", "Splitting screen with ", "Closing ")
-
         fun lineFor(status: AgentStatus): String? {
             if (status.approval != null || status.canResume) return null
             val progress = status.progress
@@ -56,7 +53,8 @@ class StepReader {
             }
             if (status.phase != Phase.ACTING) return null
             val label = status.label.trim()
-            return label.takeIf { l -> readable.any { l.startsWith(it) } }
+            // Only labels that say where SpaceJump is going: "Tapping" or "Scrolling" says nothing.
+            return label.takeIf(status.lines::saysWhere)
         }
     }
 }

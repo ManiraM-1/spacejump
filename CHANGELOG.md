@@ -3,6 +3,35 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Fixes from the first phone test · 24 December 2026 (not released)
+
+### WhatsApp messages go out after your yes
+- WhatsApp keeps a payment button next to the message box. After a yes to a message, SpaceJump took
+  that button for a payment and stopped the whole session. A message now goes ahead when the only
+  text box on screen is the chat's own message box.
+- Everything about payments stays as strict: payment screens, UPI and PIN screens, WhatsApp's own
+  payment pages, and any tap on a pay or payment button still stop SpaceJump. Just before typing it
+  checks again that the chat is still open.
+- In a chat, the message goes out by the chat's own Send button. The keyboard's Enter key only adds a
+  new line there on many phones.
+
+### Telugu tasks are Telugu all the way
+- Ask in Telugu, and the steps, the question before sending, problems and the last line are now in
+  Telugu too, on the bar and out loud. App names stay as they are. Ask in English, and nothing
+  changes. Without a Telugu voice on the phone, everything stays in English.
+
+### Changing brains
+- A brain that has no credit left is skipped for ten minutes after its first refusal, also when it's
+  the backup. It used to be asked again on every step.
+- A change of brain is said once the other brain has really answered, and once more if it runs out of
+  credit and the first one carries on.
+
+### Thinking while listening comes back
+- One short Google limit used to switch it off for the whole session. Now it rests for a minute, and
+  longer each time it happens again. Only the daily limit ends it for the session.
+- A slow answer from Gemini is waited for one second less when the phone has the sentence in both
+  languages, since the brain can pick the right one by itself.
+
 ## Listening and thinking at the same time · 24 December 2026 (not released)
 
 ### Faster start

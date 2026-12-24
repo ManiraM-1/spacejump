@@ -126,6 +126,7 @@ class SentenceDesk(
                     SecondEar(
                         id, lines,
                         slow = result.kind == GeminiEar.Trouble.SLOW, quotaUsedUp = result.kind == GeminiEar.Trouble.QUOTA,
+                        today = result.today,
                     ),
                 )
             }

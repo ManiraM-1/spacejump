@@ -15,38 +15,21 @@ data class Approval(
     val app: String? = null,
     /** The message itself, when the step sends one. */
     val body: String? = null,
+    /** The language of the task the step belongs to. */
+    val lines: Lines = EnglishLines,
 ) {
-    val title: String
-        get() = when (risk) {
-            Risk.SEND -> "Send this message?"
-            Risk.POST -> "Post this?"
-            Risk.CALL -> "Start this call?"
-            Risk.REMEMBER -> "Remember this?"
-            Risk.MONEY, Risk.DESTROY, Risk.SENSITIVE -> "Tap \u201C${target.take(30)}\u201D?"
-        }
+    val title: String get() = lines.askTitle(this)
 
     /** A plain warning under the title, for steps that can't be taken back. */
-    val warning: String?
-        get() = when (risk) {
-            Risk.MONEY -> "This may spend money."
-            Risk.DESTROY -> "This can't be undone."
-            else -> null
-        }
+    val warning: String? get() = lines.askWarning(risk)
 
-    val yesLabel: String
-        get() = when (risk) {
-            Risk.SEND -> "Send"
-            Risk.POST -> "Post"
-            Risk.CALL -> "Call"
-            Risk.REMEMBER -> "Remember"
-            else -> "Yes"
-        }
+    val yesLabel: String get() = lines.yesLabel(risk)
 
     /** "Amma · WhatsApp": who and where, for the card. */
     val where: String?
         get() = listOfNotNull(to, app).joinToString("  \u00B7  ").ifEmpty { null }
 
-    /** The short line used by the countdown and the session log: Send “hi”, Tap “Pay now”. */
+    /** The short line for the session log and the brain, always in English: Send “hi”, Tap “Pay now”. */
     val summary: String
         get() = when {
             risk == Risk.REMEMBER -> "Remember: ${body.orEmpty().take(60)}"
@@ -54,21 +37,12 @@ data class Approval(
             else -> "Tap \u201C${target.take(40)}\u201D"
         }
 
+    /** The same short line for the user. */
+    val shown: String get() = lines.askSummary(this)
+
     /**
      * What SpaceJump says out loud. It holds no word that could count as a yes, so the
      * microphone hearing SpaceJump's own voice can never approve the step.
      */
-    val question: String
-        get() {
-            val who = to?.let { " $it" }.orEmpty()
-            return when (risk) {
-                Risk.SEND -> if (to != null) "Ready to message$who. Should I?" else "The message is ready. Should I?"
-                Risk.POST -> "Ready to post this. Should I?"
-                Risk.CALL -> if (to != null) "Ready to ring$who. Should I?" else "Ready to start the call. Should I?"
-                Risk.REMEMBER -> "Should I keep that in mind for next time?"
-                Risk.MONEY -> "This step may spend money. Should I?"
-                Risk.DESTROY -> "This can't be undone. Should I?"
-                Risk.SENSITIVE -> "This step needs your word. Should I?"
-            }
-        }
+    val question: String get() = lines.askQuestion(this)
 }

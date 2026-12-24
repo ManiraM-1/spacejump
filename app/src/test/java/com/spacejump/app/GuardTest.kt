@@ -4,8 +4,10 @@ import com.spacejump.app.agent.Guard
 import com.spacejump.app.model.Element
 import com.spacejump.app.model.Move
 import com.spacejump.app.model.Screen
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GuardTest {
@@ -38,8 +40,8 @@ class GuardTest {
     }
 
     @Test fun pinScreenHandsBack() {
-        assertNotNull(Guard.handBack(screen("com.phonepe.app", el(1, "Enter UPI PIN", role = "text"))))
-        assertNull(Guard.handBack(screen("com.phonepe.app", el(1, "Pin this chat", role = "text"))))
+        assertTrue(Guard.handBack(screen("com.phonepe.app", el(1, "Enter UPI PIN", role = "text"))))
+        assertFalse(Guard.handBack(screen("com.phonepe.app", el(1, "Pin this chat", role = "text"))))
     }
 
     @Test fun neverTouchesItself() {

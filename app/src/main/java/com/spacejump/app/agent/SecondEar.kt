@@ -16,6 +16,8 @@ class SecondEar(
     val ms: Long = 0,
     val slow: Boolean = false,
     val quotaUsedUp: Boolean = false,
+    /** The used-up limit is the day's, not the minute's. */
+    val today: Boolean = false,
 )
 
 /**

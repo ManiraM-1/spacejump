@@ -232,7 +232,11 @@ class AccessibilityPhone(
                 }
             }
             is Move.TapAt -> tap(screen.px(move.gx).toFloat(), screen.py(move.gy).toFloat())
-            is Move.Type -> type(move.text, move.submit, screen)
+            is Move.Type -> {
+                val chat = Guard.messageBox(screen) != null
+                if (chat) checkChatStillOpen(move)
+                type(move.text, move.submit, screen, chat)
+            }
             is Move.Scroll -> {
                 val scroller = readings[screen.takenAt]?.scroller
                 if (!scrollNode(scroller, move.dir)) scroll(move.dir)
@@ -249,6 +253,13 @@ class AccessibilityPhone(
             is Move.Pause, is Move.Talk -> Unit
         }
         noteEvent()
+    }
+
+    /** The yes to a message can take a while: the chat it was for must still be the screen in front. */
+    private suspend fun checkChatStillOpen(move: Move) {
+        val now = capture(includeImage = false)
+        if (Guard.paymentAction(move, now)) stopForPayment()
+        if (Guard.messageBox(now) == null) throw PhoneException("The chat isn't open any more, so nothing was typed")
     }
 
     // ---- touch ----
@@ -335,11 +346,11 @@ class AccessibilityPhone(
 
     // ---- text ----
 
-    private suspend fun type(text: String, submit: Boolean, screen: Screen?) {
+    private suspend fun type(text: String, submit: Boolean, screen: Screen?, chat: Boolean = false) {
         val field = awaitField(screen)
         if (field != null) {
             try {
-                fill(field, text, submit)
+                fill(field, text, submit, chat)
                 return
             } catch (e: PhoneException) {
                 if (e.message?.contains("passwords") == true || !typeThroughKeyboard(text, submit)) throw e
@@ -390,7 +401,7 @@ class AccessibilityPhone(
         return true
     }
 
-    private suspend fun fill(field: AccessibilityNodeInfo, text: String, submit: Boolean) {
+    private suspend fun fill(field: AccessibilityNodeInfo, text: String, submit: Boolean, chat: Boolean) {
         if (field.isPassword) throw PhoneException("SpaceJump never types passwords. Please type it yourself")
         // The field's old text is replaced, not added to: typing the same name again into a search
         // box that already holds it used to make "NameName" and nothing matched.
@@ -403,8 +414,28 @@ class AccessibilityPhone(
         }
         delay(100)
         if (submit) checkNode(field)
+        if (submit && chat && pressSend(field)) return
         if (submit && !field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) {
             throw PhoneException("Typed, but this keyboard has no action key to press")
+        }
+    }
+
+    /**
+     * Presses the chat's Send button beside [field]. It shows up once the box holds words, so this
+     * waits a moment for it. False when there's none: then the keyboard's action key is tried.
+     */
+    private suspend fun pressSend(field: AccessibilityNodeInfo): Boolean {
+        val until = SystemClock.elapsedRealtime() + SEND_WAIT_MS
+        while (true) {
+            val (nodes, views) = liveViews()
+            val i = SendButton.beside(nodes.indexOf(field), views)
+            // The live screen is checked once more, as it is now and not as it was when the user said yes.
+            if (i >= 0) {
+                if (Guard.paymentScreen(ScreenReader(bounds()).read(roots(bounds()).first).elements)) stopForPayment()
+                if (nodes[i].isClickable && clickNode(nodes[i])) return true
+            }
+            if (SystemClock.elapsedRealtime() >= until) return false
+            delay(100)
         }
     }
 
@@ -812,6 +843,8 @@ class AccessibilityPhone(
         const val CLICK_ANSWER_MS = 700L
         /** How long a search waits for an app's first screen to show its search bar. */
         const val ENTRY_WAIT_MS = 6000L
+        /** How long a chat's Send button may take to show up after the message is typed. */
+        const val SEND_WAIT_MS = 600L
         const val LIVE_MAX_NODES = 500
         /** ...or after this long at most, because video and animations never stop sending events. */
         const val QUIET_MAX_MS = 700L

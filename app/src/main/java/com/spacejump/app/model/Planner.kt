@@ -314,8 +314,10 @@ class BackedUpPlanner(
     private val race: Boolean = true,
     /** Main and backup use the same paid account, so the backup can't help when its credit ran out. */
     private val sharesCredit: Boolean = true,
-    /** Told once, the first time the backup has to step in because the main model failed, so the user hears it once. */
+    /** Told once, the first time the backup answers because the main model failed, so the user hears it once. */
     private val onSwitch: (Exception) -> Unit = {},
+    /** Told once, when that backup has no credit left and the main model carries on alone. */
+    private val onBack: () -> Unit = {},
 ) : Planner {
     override val name: String get() = main.name
 
@@ -323,11 +325,27 @@ class BackedUpPlanner(
 
     @Volatile private var served: Planner = main
     private var toldSwitch = false
+    private var toldBack = false
+    /** Why the main model failed, until the backup's first answer: only then has the brain really changed. */
+    private var switching: Exception? = null
     override val lastTiming: String? get() = served.lastTiming
 
     /** The main model's recent times to its first move, newest last. */
     private val firstMoveMs = ArrayDeque<Long>()
-    private var restUntil = 0L
+    /** Until when each model rests, after a limit or a used-up credit. */
+    private val restUntil = java.util.concurrent.ConcurrentHashMap<Planner, Long>()
+
+    private fun rests(p: Planner) = clock() < (restUntil[p] ?: 0L)
+
+    /** Which model to ask first. A resting one is passed over; when both rest, the one that is back sooner goes. */
+    private fun firstOf(backup: Planner, stuck: Boolean): Planner {
+        val (wanted, other) = if (stuck) backup to main else main to backup
+        return when {
+            !rests(wanted) -> wanted
+            !rests(other) -> other
+            else -> if ((restUntil[main] ?: 0L) <= (restUntil[backup] ?: 0L)) main else backup
+        }
+    }
 
     private fun hedgeAfter(): Long {
         if (firstMoveMs.isEmpty()) return HEDGE_MAX_MS
@@ -336,7 +354,7 @@ class BackedUpPlanner(
     }
 
     override suspend fun draft(request: PlanRequest, onMove: suspend (Move) -> Unit) {
-        if (request.stuck || clock() < restUntil) throw PlannerException("${main.name}: the backup goes first right now")
+        if (request.stuck || rests(main)) throw PlannerException("${main.name}: the backup goes first right now")
         served = main
         main.draft(request, onMove)
     }
@@ -348,21 +366,28 @@ class BackedUpPlanner(
             main.plan(request, onMove)
             return
         }
-        val first = when {
-            request.stuck -> backup.also { note("Stuck, so asking the stronger model ${backup.name}") }
-            clock() < restUntil -> backup
-            else -> main
-        }
+        val first = firstOf(backup, request.stuck)
+        if (request.stuck && first === backup) note("Stuck, so asking the stronger model ${backup.name}")
         val second = if (first === main) backup else main
         val winner = java.util.concurrent.atomic.AtomicReference<Planner?>(null)
         val started = clock()
+        /** What the main model said was wrong: more use to the user than a backup with no credit. */
+        var mainError: Exception? = null
         fun relay(p: Planner): suspend (Move) -> Unit = { move ->
             val won = winner.compareAndSet(null, p)
             if (won && p === main) {
                 firstMoveMs.addLast(clock() - started)
                 while (firstMoveMs.size > 8) firstMoveMs.removeFirst()
             }
-            if (won) served = p
+            if (won) {
+                served = p
+                val error = switching
+                if (p === backup && error != null && !toldSwitch) {
+                    toldSwitch = true
+                    onSwitch(error)
+                }
+                if (p === main) switching = null
+            }
             if (winner.get() === p) onMove(move)
         }
         coroutineScope {
@@ -385,7 +410,7 @@ class BackedUpPlanner(
             val hedge = launch {
                 if (!race) return@launch
                 delay(hedgeAfter())
-                if (winner.get() == null && jobs[second] == null) {
+                if (winner.get() == null && jobs[second] == null && !rests(second)) {
                     note("${first.name} is slow, asking ${second.name} too")
                     start(second)
                 }
@@ -404,24 +429,27 @@ class BackedUpPlanner(
                     }
                     if (won === p) throw error
                     val noCredit = error.message?.contains("credits are too low") == true
-                    if (p === main && (isLimit(error) || noCredit)) {
-                        restUntil = clock() + if (noCredit) CREDIT_REST_MS else REST_MS
-                        note("${main.name} hit its limit, so ${backup.name} goes first for a while")
+                    val other = if (p === first) second else first
+                    if (p === main) mainError = error
+                    // Either one: asking a model that has just said no again on every step only costs time.
+                    if (isLimit(error) || noCredit) {
+                        restUntil[p] = clock() + if (noCredit) CREDIT_REST_MS else REST_MS
+                        note("${p.name} ${if (noCredit) "has no credit left" else "hit its limit"}, so ${other.name} goes first for a while")
                     }
                     // A backup on the same paid account can't help when its credit ran out.
                     if (noCredit && sharesCredit) throw error
-                    val other = if (p === first) second else first
                     when {
                         jobs[other] == null -> {
                             note("${p.name} failed (${error.message?.substringAfter(": ")?.take(80)}), asking ${other.name}")
-                            if (p === main && !toldSwitch) {
-                                toldSwitch = true
-                                onSwitch(error)
+                            if (p === main) switching = error
+                            if (p === backup && noCredit && toldSwitch && !toldBack) {
+                                toldBack = true
+                                onBack()
                             }
                             start(other)
                         }
                         jobs[other]?.isActive == true -> Unit
-                        else -> throw error
+                        else -> throw if (p === backup && noCredit) mainError ?: error else error
                     }
                 }
             } finally {

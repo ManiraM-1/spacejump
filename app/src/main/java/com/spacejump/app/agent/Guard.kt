@@ -3,6 +3,7 @@ package com.spacejump.app.agent
 import com.spacejump.app.model.Element
 import com.spacejump.app.model.Move
 import com.spacejump.app.model.Screen
+import com.spacejump.app.phone.PaymentPolicy
 
 /**
  * Decides, without the model, when a move needs the countdown before it runs: anything that
@@ -50,9 +51,9 @@ object Guard {
         .map { Words.of(it) }
 
     /** A screen where the user must take over, such as a UPI or card PIN entry. */
-    fun handBack(screen: Screen): String? {
+    fun handBack(screen: Screen): Boolean {
         val all = screen.elements.flatMap { Words.of(it.name) + listOf("|") }
-        return if (pinScreens.any { Words.containsPhrase(all, it) }) "Enter your PIN yourself. Then tell me what's next." else null
+        return pinScreens.any { Words.containsPhrase(all, it) }
     }
 
     private val paymentScreens = listOf(
@@ -78,18 +79,45 @@ object Guard {
             paymentScreens.any { Words.containsPhrase(words, it) }
     }
 
+    private fun paymentTarget(e: Element): Boolean {
+        val words = labels(e)
+        return paymentTargets.any { Words.containsPhrase(words, it) }
+    }
+
+    /** WhatsApp's own name for the box a chat message is written in. */
+    private const val WHATSAPP_BOX = "entry"
+
+    /** What other chat apps call that box, word for word: "Add a message" next to an amount isn't it. */
+    private val messageBoxNames = listOf("message", "type a message", "text message", "సందేశం", "మెసేజ్").map { Words.of(it) }
+
+    /**
+     * The box of an open chat, when that is surely what typing goes into: the only text box on
+     * screen, in a chat app, and it says it is the message box. Null when any of that is unclear,
+     * as on WhatsApp's payment screens, whose boxes are for an amount and a note.
+     */
+    fun messageBox(screen: Screen): Element? {
+        if (screen.pkg !in chatApps || screen.pkgs.any { it != screen.pkg }) return null
+        val box = screen.elements.filter { it.editable }.singleOrNull() ?: return null
+        if (box.pkg.isNotEmpty() && box.pkg != screen.pkg) return null
+        if (screen.pkg in PaymentPolicy.chatFirst) return box.takeIf { it.ref == WHATSAPP_BOX }
+        // A box known only by its words: a payment button beside it leaves it unclear.
+        if (Words.of(box.name.substringBefore(": ")) !in messageBoxNames) return null
+        if (screen.elements.any { it !== box && it.role != "text" && paymentTarget(it) }) return null
+        return box
+    }
+
     fun paymentAction(move: Move, screen: Screen): Boolean {
         if (paymentScreen(screen.elements)) return true
+        // A chat message goes only into the message box and out by the chat's Send. WhatsApp keeps a
+        // payment button beside that box, and a chat can mention money: neither makes it a payment.
+        if (move is Move.Type && messageBox(screen) != null) return false
         val candidates = when (move) {
             is Move.Tap -> listOfNotNull(screen.element(move.id))
             is Move.TapAt -> screen.elements.filter { it.contains(screen.px(move.gx), screen.py(move.gy)) }
             is Move.Type -> if (move.submit) screen.elements else screen.elements.filter { it.editable }
             else -> emptyList()
         }
-        return candidates.any { e ->
-            val words = labels(e)
-            paymentTargets.any { Words.containsPhrase(words, it) }
-        }
+        return candidates.any(::paymentTarget)
     }
 
     /** Moves SpaceJump never makes: changing itself, or turning off its own Accessibility access. */

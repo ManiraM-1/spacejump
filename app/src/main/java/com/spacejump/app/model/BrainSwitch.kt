@@ -1,9 +1,10 @@
 package com.spacejump.app.model
 
-/** What SpaceJump says, once, when the backup brain takes over from the main one. */
+/** What SpaceJump says, once, when another brain takes over, in the language of the task at hand. */
 object BrainSwitch {
-    fun message(brains: Brains.Pick, why: String): String? {
+    fun message(brains: Brains.Pick, why: String, telugu: Boolean = false): String? {
         val backup = brains.backup ?: return null
+        if (telugu) return teluguMessage(brains, backup, why)
         val mainFree = brains.main.provider == Provider.GEMINI
         val backupFree = backup.provider == Provider.GEMINI
         return when {
@@ -17,11 +18,53 @@ object BrainSwitch {
         }
     }
 
+    private fun teluguMessage(brains: Brains.Pick, backup: Brains.Brain, why: String): String {
+        val mainFree = brains.main.provider == Provider.GEMINI
+        val backupFree = backup.provider == Provider.GEMINI
+        return when {
+            mainFree && why.contains("today's free", ignoreCase = true) ->
+                "ఈరోజు ఉచిత Google లిమిట్ అయిపోయింది, అందుకే ఇప్పుడు మీ ${paidName(backup)} వాడుతున్నాను."
+            mainFree -> "ఉచిత Google AI బిజీగా ఉంది, అందుకే ఇప్పుడు మీ ${paidName(backup)} వాడుతున్నాను."
+            backupFree && why.contains("credits are too low") ->
+                "మీ ${brains.main.provider.label} క్రెడిట్ అయిపోయింది, అందుకే ఉచిత Google AI వాడుతున్నాను."
+            backupFree -> "మీ paid AI జవాబు ఇవ్వడం లేదు, అందుకే ఉచిత Google AI వాడుతున్నాను."
+            else -> "మీ మెయిన్ AI జవాబు ఇవ్వడం లేదు, అందుకే బ్యాకప్ AI వాడుతున్నాను."
+        }
+    }
+
+    /** The backup's account ran out of credit, so the main brain carries on alone. */
+    fun backMessage(brains: Brains.Pick, telugu: Boolean = false): String? {
+        val backup = brains.backup ?: return null
+        val name = paidName(backup)
+        val main = mainName(brains.main, telugu)
+        return if (telugu) "మీ $name క్రెడిట్ అయిపోయింది, అందుకే మళ్లీ $main వాడుతున్నాను."
+        else "Your $name has no credit left, so I'm back on $main."
+    }
+
+    fun backNotice(brains: Brains.Pick, telugu: Boolean = false): Notice? {
+        val backup = brains.backup ?: return null
+        val name = paidName(backup)
+        val main = mainName(brains.main, telugu)
+        return if (telugu) Notice("$name క్రెడిట్ అయిపోయింది", "మళ్లీ $main వాడుతున్నాను.")
+        else Notice("$name has no credit left", "Back on $main.")
+    }
+
+    private fun mainName(b: Brains.Brain, telugu: Boolean) = when {
+        b.provider != Provider.GEMINI -> paidName(b)
+        telugu -> "ఉచిత Google AI"
+        else -> "the free Google brain"
+    }
+
     /** The few words on the top bar for the same switch, as a title and a line under it. */
     data class Notice(val title: String, val detail: String)
 
-    fun notice(brains: Brains.Pick, why: String): Notice? {
+    fun notice(brains: Brains.Pick, why: String, telugu: Boolean = false): Notice? {
         val backup = brains.backup ?: return null
+        if (telugu) {
+            // The bar shows what is spoken: why, and which brain carries on.
+            val (title, detail) = teluguMessage(brains, backup, why).split(", అందుకే ", limit = 2)
+            return Notice(title, detail)
+        }
         val mainFree = brains.main.provider == Provider.GEMINI
         val backupFree = backup.provider == Provider.GEMINI
         return when {

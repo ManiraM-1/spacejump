@@ -203,7 +203,7 @@ ID that accepts images.
 Under **Settings → Models → Speech language**, choose **Auto: English and Telugu** to
 switch between languages. Auto starts in English and uses the words it hears to choose
 the next listening language. Try “YouTube open cheyyi” or “యూట్యూబ్ ఓపెన్ చెయ్యి”.
-If your phone has no Telugu voice, spoken replies fall back to English. New installations
+Ask in Telugu and the steps, questions and replies are in Telugu too. If your phone has no Telugu voice, spoken replies fall back to English. New installations
 default to Auto. Updates keep an explicitly saved language. Restart the voice session
 after changing this setting.
 

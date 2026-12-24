@@ -264,18 +264,18 @@ class EarlyPlanTest {
         }
     }
 
-    /** Free limit reached: the early plan fails, the sentence still gets its normal plan, and early planning stops for the session. */
+    /** Free limit reached: the early plan fails, the sentence still gets its normal plan, and early planning rests for a minute. */
     @Test fun aUsedUpAllowanceGoesBackToOneAfterTheOther() {
         val brain = opener(guess = 2).apply { draftFails = "gemini: the free Google AI Studio limit is used up for now" }
         session(brain, said("YouTube open cheyava", sameAs = 2), said("YouTube open cheyava", sameAs = 2), sharedKey = true) {
             say(openEn, openTe)
             until { logged("Done") }
             assertEquals(listOf<Move>(Move.Launch("YouTube")), moves())
-            assertTrue(logs.toString(), logged("listens first and thinks after, as before"))
+            assertTrue(logs.toString(), logged("listens first and thinks after"))
             delay(50)
             say(openEn, openTe)
             until { logged("Thinking after listening this time") }
-            assertEquals("not tried again", 1, brain.drafts)
+            assertEquals("not tried again within the minute", 1, brain.drafts)
         }
     }
 

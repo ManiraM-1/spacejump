@@ -280,7 +280,7 @@ class MainActivity : AppCompatActivity() {
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
     private fun stepRow(what: String, detail: String, last: Boolean): View {
-        val color = when (what) {
+        val color = when (com.spacejump.app.agent.Lines.nameOf(what)) {
             "Heard" -> R.color.text_muted
             "Problem", "Refused" -> R.color.error
             "Your turn" -> R.color.amber

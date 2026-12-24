@@ -34,7 +34,8 @@ class GeminiEar(
     sealed interface Result {
         /** [sameAs] is the number of the guess that has the same words, 0 when none does. */
         data class Heard(val said: String, val forMe: Boolean, val ms: Long, val sameAs: Int = 0) : Result
-        data class Failed(val why: String, val kind: Trouble = Trouble.OTHER) : Result
+        /** [today]: the allowance that is used up is the day's, so it won't be back in a minute. */
+        data class Failed(val why: String, val kind: Trouble = Trouble.OTHER, val today: Boolean = false) : Result
     }
 
     private val http = OkHttpClient.Builder()
@@ -58,7 +59,7 @@ class GeminiEar(
             )
             .put("generationConfig", JSONObject().put("temperature", 0).put("maxOutputTokens", 200).put("responseMimeType", "application/json"))
         // Longer sentences take longer to send and hear: half a second more per second of speech.
-        val limit = (baseTimeoutMs + audio.size / 16_000.0 * 500).toLong().coerceAtMost(MAX_TIMEOUT_MS)
+        val limit = limitMs(audio.size, guesses.size)
         val request = Request.Builder().url(url)
             .header("x-goog-api-key", apiKey)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
@@ -71,7 +72,7 @@ class GeminiEar(
                 if (!response.isSuccessful) {
                     val why = runCatching { JSONObject(text).optJSONObject("error")?.optString("message") }.getOrNull()
                     val kind = if (response.code == 429 || why?.contains("quota", true) == true || why?.contains("exhausted", true) == true) Trouble.QUOTA else Trouble.OTHER
-                    return Result.Failed("HTTP ${response.code}${why?.takeIf { it.isNotBlank() }?.let { ": ${it.take(80)}" } ?: ""}", kind)
+                    return Result.Failed("HTTP ${response.code}${why?.takeIf { it.isNotBlank() }?.let { ": ${it.take(80)}" } ?: ""}", kind, today = kind == Trouble.QUOTA && perDay(text))
                 }
                 parse(text, (System.nanoTime() - started) / 1_000_000)
             }
@@ -86,7 +87,19 @@ class GeminiEar(
         }
     }
 
+    /**
+     * How long to wait for an answer. Gemini usually takes under two seconds. When the phone wrote
+     * the sentence down in both languages, the brain can pick the right one by itself, so a slow
+     * answer isn't worth as long a wait as when there is only one guess to fall back on.
+     */
+    internal fun limitMs(samples: Int, guesses: Int): Long =
+        ((if (guesses > 1) minOf(baseTimeoutMs, TWO_GUESSES_TIMEOUT_MS) else baseTimeoutMs) + samples / 16_000.0 * 500)
+            .toLong().coerceAtMost(MAX_TIMEOUT_MS)
+
     companion object {
+        /** Google names the day's limit in its answer ("GenerateRequestsPerDay..."). */
+        private fun perDay(body: String) = body.contains("PerDay", ignoreCase = true) || body.contains("per day", ignoreCase = true)
+
         /**
          * Whether to stop asking Gemini for a while after a failure. A used-up allowance rests at once;
          * no internet rests after [NETWORK_FAILS_TO_REST] in a row; a slow or odd answer never does,
@@ -100,6 +113,7 @@ class GeminiEar(
         const val NETWORK_FAILS_TO_REST = 3
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
         const val TIMEOUT_MS = 3500L
+        const val TWO_GUESSES_TIMEOUT_MS = 2500L
         const val MAX_TIMEOUT_MS = 6000L
         private const val MAX_APPS = 80
 

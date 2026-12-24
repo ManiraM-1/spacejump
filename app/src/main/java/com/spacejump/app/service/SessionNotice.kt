@@ -26,11 +26,11 @@ data class SessionNotice(val title: String, val text: String, val buttons: List<
             return when {
                 approval != null -> {
                     val body = approval.body?.let { "\u201C$it\u201D" } ?: approval.warning
-                    val text = listOfNotNull(approval.where?.let { "To $it" }, body).joinToString(": ")
+                    val text = listOfNotNull(approval.where?.let(approval.lines::toWhom), body).joinToString(": ")
                     SessionNotice(approval.title, text, listOf(Button.NO, Button.STOP))
                 }
                 status.phase == Phase.CONFIRMING ->
-                    SessionNotice("Going ahead in ${status.countdown ?: 3}", status.detail, listOf(Button.CANCEL, Button.STOP))
+                    SessionNotice(if (status.lines.telugu) status.lines.goingAhead(status.detail, status.countdown ?: 3) else "Going ahead in ${status.countdown ?: 3}", status.detail, listOf(Button.CANCEL, Button.STOP))
                 status.canResume -> SessionNotice(status.label, status.detail, listOf(Button.STOP))
                 muted && status.progress == null && status.phase == Phase.LISTENING ->
                     SessionNotice("Muted", "Unmute to talk to SpaceJump again", listOf(Button.STOP, mic))
