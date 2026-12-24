@@ -113,12 +113,12 @@ class InterruptTest {
     @Test fun theSameAppIsNotOpenedTwiceInARow() {
         val phone = FakePhone()
         val planner = Scripted { req ->
-            if (req.history.isEmpty()) listOf(Move.Launch("Wallet")) else listOf(Move.Launch("Wallet"), Move.Reply("It's open."), Move.Finish("opened"))
+            if (req.history.isEmpty()) listOf(Move.Launch("Notes")) else listOf(Move.Launch("Notes"), Move.Reply("It's open."), Move.Finish("opened"))
         }
         session(phone, planner) { pilot, logs, _ ->
-            pilot.onHeard("please bring up the wallet thing for me", final = true)
+            pilot.onHeard("please bring up the notes thing for me", final = true)
             waitUntil { logs.any { it.startsWith("Done") } }
-            assertEquals(listOf<Move>(Move.Launch("Wallet")), phone.done)
+            assertEquals(listOf<Move>(Move.Launch("Notes")), phone.done)
         }
     }
 

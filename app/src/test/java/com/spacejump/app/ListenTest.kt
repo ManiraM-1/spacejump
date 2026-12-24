@@ -179,7 +179,8 @@ class ListenTest {
         session(phone, planner) { pilot, logs ->
             pilot.onHeard("tap button forty eight", final = true)
             waitUntil { logs.any { it.startsWith("Gave up") } }
-            assertEquals(listOf(48, 48), phone.tapped)
+            assertEquals(listOf(48), phone.tapped)
+            assertTrue(logs.any { it.startsWith("Refused: tapping \"Button 48\" changed nothing before") })
             assertTrue(planner.requests.last().history.any { it.second.contains(Pilot.NOTHING_CHANGED) })
         }
     }
