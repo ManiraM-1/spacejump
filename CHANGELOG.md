@@ -18,6 +18,17 @@ SpaceJump looks, sounds and runs exactly as before.
 - A 3-second countdown can't be beaten without sight, so with TalkBack on a step that sends always
   asks on the card, where no answer means no. TalkBack's focus starts on No.
 
+### Fixes from the first phone test (build 81)
+- TalkBack reads only where SpaceJump is going ("Opening YouTube", "Searching YouTube") and each new
+  step of a goal with several steps ("Step 2 of 4. Pick the biryani."). Taps, scrolls and looks are
+  no longer read.
+- SpaceJump's own voice is caught in either speech model's version of what was heard. Before, a
+  Telugu guess like "అే" for its own "...and play..." stopped it talking and started the task again.
+  A stop, wait, yes or no is always taken as the user's.
+- A lone short sound like "ఆ" no longer ends in "Something went wrong".
+- The session log says what TalkBack read, when its focus went to No, and what the notification
+  shows, so a TalkBack test can be checked from the log.
+
 ## Top bar test build · 23 December 2026 (not released)
 
 ### Mute button

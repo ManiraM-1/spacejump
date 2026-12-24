@@ -97,6 +97,18 @@ class ReplayTest {
         }
     }
 
+    /** TalkBack test build 80, 11:29:33: a lone "ఆ" ended in "Something went wrong: NoSuchElementException". */
+    @Test fun oneLetterTeluguSoundDoesNotCrash() {
+        val phone = Phone()
+        val planner = Scripted { listOf(Move.Finish("nothing to do")) }
+        session(phone, planner) { pilot, logs, _ ->
+            pilot.onHeard("ఆ", final = true)
+            waitUntil { logs.any { it.startsWith("Done") || it.startsWith("Ignored") || it.startsWith("Something went wrong") } }
+            repeat(20) { delay(10) }
+            assertTrue(logs.joinToString("\n"), logs.none { it.startsWith("Something went wrong") })
+        }
+    }
+
     /** Test 10, 09:55:42: "open the camera" waited 13.6 s for the AI. It needs no AI at all. */
     @Test fun openTheCameraWithFillersNeedsNoAi() {
         val phone = Phone()

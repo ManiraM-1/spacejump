@@ -92,13 +92,18 @@ class SpeechListener(
         }
 
     /** Ignores SpaceJump's own voice. Other words while it speaks stop the voice, and are heard. */
-    private fun ownVoice(text: String): Boolean {
-        if (readerEcho.isEcho(text, android.os.SystemClock.elapsedRealtime())) return true
+    private fun ownVoice(text: String, others: List<String> = emptyList()): Boolean {
+        val at = android.os.SystemClock.elapsedRealtime()
         // Recognition results can arrive after TextToSpeech has already finished.
-        if (android.os.SystemClock.elapsedRealtime() < recentUntil &&
-            com.spacejump.app.agent.Echo.isDelayedEcho(text, recentSpeech.orEmpty())) return true
-        val now = speaking ?: return false
-        if (com.spacejump.app.agent.Echo.isEcho(text, now)) return true
+        val recent = recentSpeech.takeIf { at < recentUntil }
+        val now = speaking
+        val own = com.spacejump.app.agent.Echo.anyVersion(text, others) { t ->
+            readerEcho.isEcho(t, at) ||
+                (recent != null && com.spacejump.app.agent.Echo.isDelayedEcho(t, recent)) ||
+                (now != null && com.spacejump.app.agent.Echo.isEcho(t, now))
+        }
+        if (own) return true
+        if (now == null) return false
         speaking = null
         onBargeIn()
         return false
@@ -414,7 +419,7 @@ class SpeechListener(
             lastPartial = ""
             val guesses = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
             val text = if (guesses.size > 1) choose(guesses) else firstResult(results)
-            val echo = text.isNotBlank() && ownVoice(text)
+            val echo = text.isNotBlank() && ownVoice(text, guesses.map { it.trim() }.filter { it.isNotEmpty() && it != text })
             if (!echo && guesses.isNotEmpty() && text != guesses[0].trim()) onNote("Heard \u201C${guesses[0]}\u201D, took it as \u201C$text\u201D")
             if (echo) {
                 if (text.isNotBlank()) onNote("Ignored while speaking: $text")

@@ -81,6 +81,8 @@ object AppMatch {
         val grams = buildList {
             for (n in 1..3) for (i in 0..words.size - n) add(words.subList(i, i + n).joinToString(""))
         }.filter { it.length >= 3 }.distinct()
+        // Only short words, like a lone "ఆ": nothing long enough to compare with an app's name.
+        if (grams.isEmpty()) return emptyList()
         return apps.mapNotNull { app ->
             val have = sound(app.label)
             if (have.length < 2) return@mapNotNull null

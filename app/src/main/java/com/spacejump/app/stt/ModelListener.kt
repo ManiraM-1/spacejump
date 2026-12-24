@@ -95,11 +95,15 @@ class ModelListener(
         }
 
     /** Ignores SpaceJump's own voice; other words while it speaks stop the voice. */
-    private fun ownVoice(text: String): Boolean {
-        if (readerEcho.isEcho(text, SystemClock.elapsedRealtime())) return true
-        if (SystemClock.elapsedRealtime() < recentUntil && Echo.isDelayedEcho(text, recentSpeech.orEmpty())) return true
-        val now = speaking ?: return false
-        if (Echo.isEcho(text, now)) return true
+    private fun ownVoice(text: String, others: List<String> = emptyList()): Boolean {
+        val at = SystemClock.elapsedRealtime()
+        val recent = recentSpeech.takeIf { at < recentUntil }
+        val now = speaking
+        val own = Echo.anyVersion(text, others) { t ->
+            readerEcho.isEcho(t, at) || (recent != null && Echo.isDelayedEcho(t, recent)) || (now != null && Echo.isEcho(t, now))
+        }
+        if (own) return true
+        if (now == null) return false
         speaking = null
         onBargeIn()
         return false
@@ -293,7 +297,7 @@ class ModelListener(
             onFinal("", emptyList())
             return
         }
-        if (ownVoice(t)) {
+        if (ownVoice(t, others.map { Repeats.collapse(it) })) {
             onNote("Ignored while speaking: $t")
             return
         }

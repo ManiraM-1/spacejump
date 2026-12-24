@@ -758,12 +758,16 @@ class SpaceJumpService : AccessibilityService() {
     private fun readOut(text: String) {
         speech?.readOut(text)
         reader?.announce(text)
+        SessionBus.add("TalkBack read: $text")
     }
 
     private fun focusNo() {
         focusNoPending = false
         handler.removeCallbacks(focusFallback)
-        if (overlay?.focusNo() == true) speech?.readOut("No, button. Double-tap to activate.")
+        if (overlay?.focusNo() == true) {
+            speech?.readOut("No, button. Double-tap to activate.")
+            SessionBus.add("TalkBack focus is on No")
+        }
     }
 
     /**
@@ -853,6 +857,10 @@ class SpaceJumpService : AccessibilityService() {
     private fun postNotice(status: AgentStatus) {
         val notice = SessionNotice.of(status, muted)
         if (notice == lastNotice) return
+        // Logged when its buttons change (working, asking, muted), not for every step it shows.
+        if (notice.buttons != lastNotice?.buttons) {
+            SessionBus.add("Notification: \u201C${notice.title}\u201D with " + notice.buttons.joinToString(" and ") { it.label })
+        }
         lastNotice = notice
         try {
             val manager = getSystemService(NotificationManager::class.java)

@@ -1,7 +1,9 @@
 package com.spacejump.app
 
 import com.spacejump.app.agent.AgentStatus
+import com.spacejump.app.agent.AppMatch
 import com.spacejump.app.agent.Approval
+import com.spacejump.app.agent.Echo
 import com.spacejump.app.agent.Phase
 import com.spacejump.app.agent.Risk
 import com.spacejump.app.agent.StepProgress
@@ -66,16 +68,37 @@ class TalkBackTest {
 
     @Test fun eachNewStepIsReadOnce() {
         val r = StepReader()
-        assertEquals("Opening Swiggy. Step 2 of 4.", r.onStatus(step, speaking = null, justSaid = null))
+        assertEquals("Step 2 of 4. Searching for biryani.", r.onStatus(step, speaking = null, justSaid = null))
         assertNull(r.onStatus(step, speaking = null, justSaid = null))
-        val next = AgentStatus(Phase.ACTING, "Typing biryani", progress = StepProgress(2, 4, "Search"))
-        assertEquals("Typing biryani. Step 3 of 4.", r.onStatus(next, speaking = null, justSaid = null))
+        // A tap inside the same step says nothing new.
+        assertNull(r.onStatus(step.copy(label = "Tapping"), speaking = null, justSaid = null))
+        val next = AgentStatus(Phase.ACTING, "Typing", progress = StepProgress(2, 4, "Pick the biryani"))
+        assertEquals("Step 3 of 4. Pick the biryani.", r.onStatus(next, speaking = null, justSaid = null))
+    }
+
+    @Test fun tapsScrollsAndLooksAreNotRead() {
+        for (label in listOf("Tapping", "Scrolling", "Looking", "Typing", "Typing and sending", "Going back", "Waiting", "Planning", "Next step")) {
+            assertNull(label, StepReader.lineFor(AgentStatus(Phase.ACTING, label, "open youtube")))
+        }
+        assertEquals("Opening YouTube", StepReader.lineFor(AgentStatus(Phase.ACTING, "Opening YouTube")))
+        assertEquals("Searching YouTube", StepReader.lineFor(AgentStatus(Phase.ACTING, "Searching YouTube")))
+    }
+
+    /** His build 80 test, 11:23:09 to 11:23:38: build 80 read every one of these moves. */
+    @Test fun replayYouTubeTaskReadsOnlyWhereItGoes() {
+        val r = StepReader()
+        val labels = listOf(
+            "Opening YouTube", "Tapping", "Typing and sending", "Looking", "Tapping", "Looking", "Tapping", "Tapping",
+            "Tapping", "Tapping", "Tapping",
+        )
+        val read = labels.mapNotNull { r.onStatus(AgentStatus(Phase.ACTING, it), speaking = null, justSaid = null) }
+        assertEquals(listOf("Opening YouTube"), read)
     }
 
     @Test fun neverReadsOverSpaceJumpsOwnVoice() {
         val r = StepReader()
         assertNull(r.onStatus(step, speaking = "On it.", justSaid = "On it."))
-        assertEquals("Opening Swiggy. Step 2 of 4.", r.onQuiet(justSaid = "On it."))
+        assertEquals("Step 2 of 4. Searching for biryani.", r.onQuiet(justSaid = "On it."))
         assertNull(r.onQuiet(justSaid = null))
     }
 
@@ -108,6 +131,41 @@ class TalkBackTest {
         assertTrue(echo.isEcho("opening swiggy step 2", now = 2_000))
         assertFalse(echo.isEcho("order chicken biryani", now = 2_000))
         assertFalse(echo.isEcho("opening swiggy step 2", now = 6_500))
+    }
+
+    /**
+     * His build 80 test, 11:23:11: SpaceJump was saying its plan. The Telugu model wrote "అే", the
+     * English model "And?". Only the Telugu guess was checked, so SpaceJump cut itself off and
+     * started the task again with "అే" as a new command.
+     */
+    @Test fun replayEchoInTheOtherVersionIsSpaceJumpsOwnVoice() {
+        val saying = "I'll search YouTube for the Missamma channel, open it, and play its latest video."
+        val own = { t: String -> Echo.isEcho(t, saying) }
+        assertTrue(Echo.anyVersion("అే", listOf("And?"), own))
+    }
+
+    @Test fun aStopOrNoIsAlwaysTheUsersEvenIfAnotherVersionSoundsLikeTheEcho() {
+        val saying = "Okay, no problem, I'll stop the video and open YouTube."
+        val own = { t: String -> Echo.isEcho(t, saying) }
+        assertFalse(Echo.anyVersion("stop", listOf("Open YouTube"), own))
+        assertFalse(Echo.anyVersion("no", listOf("Open YouTube"), own))
+        assertFalse(Echo.anyVersion("wait wait", listOf("the video"), own))
+    }
+
+    @Test fun withNoOtherVersionsTheEchoCheckIsUnchanged() {
+        val saying = "Opening Swiggy."
+        val own = { t: String -> Echo.isEcho(t, saying) }
+        assertTrue(Echo.anyVersion("opening swiggy", emptyList(), own))
+        assertFalse(Echo.anyVersion("order biryani", emptyList(), own))
+        // A user's own words stay theirs when no version is SpaceJump's.
+        assertFalse(Echo.anyVersion("order biryani", listOf("ఆర్డర్ బిర్యానీ"), own))
+    }
+
+    /** His build 80 test, 11:29:33: a lone "ఆ" crashed the app-name finder (NoSuchElementException). */
+    @Test fun replayOneLetterSoundDoesNotCrashTheAppFinder() {
+        val apps = listOf(AppMatch.App("YouTube", "yt"), AppMatch.App("Calendar", "cal"))
+        assertTrue(AppMatch.nearest("ఆ", apps, 5).isEmpty())
+        assertEquals(listOf("YouTube"), AppMatch.nearest("open youtube", apps, 5).map { it.label })
     }
 
     @Test fun withoutTalkBackNothingIsDropped() {
