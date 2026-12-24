@@ -439,13 +439,13 @@ class ReplayTest {
         try {
             val ear = com.spacejump.app.stt.core.GeminiEar("AQ.test", url = server.url("/hear").toString())
             val audio = FloatArray(16_000) { (kotlin.math.sin(it / 10.0) * 0.1).toFloat() }
-            val heard = ear.hear(audio, "Search for it, be really then.", listOf("Swiggy", "Zomato"), englishOnly = false)
+            val heard = ear.hear(audio, listOf("Search for it, be really then."), listOf("Swiggy", "Zomato"), englishOnly = false)
             assertEquals("search for biryani then", (heard as com.spacejump.app.stt.core.GeminiEar.Result.Heard).said)
             val sent = server.takeRequest()
             assertEquals("AQ.test", sent.getHeader("x-goog-api-key"))
             val body = sent.body.readUtf8()
             assertTrue(body.contains("Swiggy") && body.contains("audio/wav") && body.contains("be really"))
-            val refused = ear.hear(audio, "x", emptyList(), englishOnly = true)
+            val refused = ear.hear(audio, listOf("x"), emptyList(), englishOnly = true)
             assertTrue(refused is com.spacejump.app.stt.core.GeminiEar.Result.Failed)
         } finally {
             server.shutdown()

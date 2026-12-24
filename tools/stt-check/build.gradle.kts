@@ -18,6 +18,8 @@ sourceSets {
         kotlin {
             srcDir("$app/stt/core")
             srcDir(agentCode)
+            // Asks Google over the internet: not part of the on-device models checked here.
+            exclude("**/GeminiEar.kt")
         }
     }
 }

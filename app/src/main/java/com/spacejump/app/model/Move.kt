@@ -36,6 +36,8 @@ sealed interface Move {
     data class Remember(val kind: FactKind, val said: String, val means: String, val app: String?, val asked: Boolean) : Talk
     /** The user asked to forget what was kept about [said]. */
     data class Forget(val said: String) : Talk
+    /** Which of the phone's two guesses of the sentence the model goes by, counted from 1. */
+    data class HeardAs(val guess: Int) : Talk
     /** The model wants a screenshot with the next screen, to see what the element list doesn't show. */
     data object Look : Talk
 
@@ -76,6 +78,7 @@ sealed interface Move {
             is YourTurn -> "Your turn"
             is Remember -> "Remembering"
             is Forget -> "Forgetting"
+            is HeardAs -> "Listening"
             Look -> "Looking"
         }
 }

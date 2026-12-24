@@ -97,16 +97,16 @@ class Test14ReplayTest {
         try {
             val ear = GeminiEar("AQ.test", url = server.url("/hear").toString(), timeoutMs = 600)
             val audio = FloatArray(8_000)
-            assertEquals("open camera", (ear.hear(audio, "", emptyList(), true) as GeminiEar.Result.Heard).said)
+            assertEquals("open camera", (ear.hear(audio, emptyList(), emptyList(), true) as GeminiEar.Result.Heard).said)
             var networkFails = 0
             repeat(3) {
-                val slow = ear.hear(audio, "", emptyList(), true) as GeminiEar.Result.Failed
+                val slow = ear.hear(audio, emptyList(), emptyList(), true) as GeminiEar.Result.Failed
                 assertEquals(GeminiEar.Trouble.SLOW, slow.kind)
                 if (slow.kind == GeminiEar.Trouble.NETWORK) networkFails++
                 assertFalse("a slow answer never rests Gemini", GeminiEar.rests(slow.kind, networkFails))
             }
-            assertEquals("take a picture", (ear.hear(audio, "", emptyList(), true) as GeminiEar.Result.Heard).said)
-            val limit = ear.hear(audio, "", emptyList(), true) as GeminiEar.Result.Failed
+            assertEquals("take a picture", (ear.hear(audio, emptyList(), emptyList(), true) as GeminiEar.Result.Heard).said)
+            val limit = ear.hear(audio, emptyList(), emptyList(), true) as GeminiEar.Result.Failed
             assertEquals(GeminiEar.Trouble.QUOTA, limit.kind)
             assertTrue(GeminiEar.rests(limit.kind, 0))
         } finally {

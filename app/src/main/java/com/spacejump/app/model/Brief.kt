@@ -19,8 +19,10 @@ object Brief {
      */
     fun extras(req: PlanRequest): List<String> {
         val extra = mutableListOf<String>()
-        val goal = req.goal.lowercase()
-        if (Telugu.has(req.goal)) extra += TELUGU
+        val said = (listOf(req.goal) + req.guesses).joinToString("\n")
+        val goal = said.lowercase()
+        if (req.guesses.size > 1) extra += TWO_GUESSES
+        if (Telugu.has(said)) extra += TELUGU
         if (splitWords.any { it in goal }) extra += SPLIT
         if (req.memory.isNotEmpty() || req.learning || memoryWords.any { it in goal }) extra += MEMORY
         if (req.earlier.isNotEmpty()) extra += EARLIER
@@ -29,7 +31,7 @@ object Brief {
         else if (req.beenHere != null) extra += BEEN_HERE
         if (req.allApps.isNotEmpty()) extra += INSTALLED
         if (req.typed) extra += TYPED
-        AppNotes.forRequest(req.screen.pkg, req.goal).forEach { extra += "APP NOTES, $it" }
+        AppNotes.forRequest(req.screen.pkg, said).forEach { extra += "APP NOTES, $it" }
         return extra
     }
 
@@ -87,6 +89,7 @@ Rules:
 """.trim()
 
     private const val TELUGU = "The user may speak Telugu, English or both; Telugu may arrive in Telugu script, with English words or app names written in it (\"యూట్యూబ్\" is YouTube). GOAL IN LATIN LETTERS shows how it sounds. Reply in short simple Telugu in Telugu script only when the words are Telugu (app names in English letters), else English. If VOICE says English only, reply in English. Text typed into apps stays in the language asked for."
+    private const val TWO_GUESSES = "HEARD TWO WAYS: two speech models wrote down the same latest sentence, one that knows only English and one that knows only Telugu, so one of them is often nonsense. Neither is more likely. Work out which one makes sense as a request here, and send {\"do\":\"heard\",\"guess\":1} or {\"do\":\"heard\",\"guess\":2} first, then the moves for that guess only; take no names or words from the other. Reply in the language of the guess you went by."
     private const val SPLIT = "Split screen: use split with the second app while the first is in front. If split failed, don't open the second app full screen; try recents, the first app card's menu, its split option, then pick the second app. If that fails too, reply that this phone won't split and finish."
     private const val MEMORY = "MEMORY lists what the user told you before (who a name means in an app, which app they use for something): use it to find the right contact or app, and answer \"what do you remember\" from it. Use remember with \"asked\":true only when the user asks you to remember. When LEARNING is on, you may also remember something that clearly helps next time: their word for a contact that differs from the screen's, or the app they chose for a kind of task (kind person, app or habit; said and means short). Never remember message text, numbers, codes, passwords, addresses, health or money. Use forget only when asked."
     private const val EARLIER = "EARLIER lists the user's earlier requests this session: use it for \"it\", \"again\", \"that\" or \"I asked you to\", and to fix what they say went wrong. Asked what they asked before, list their requests from EARLIER in order, each in a few of their own words; the question itself isn't one."
@@ -110,10 +113,19 @@ Rules:
             b.append("MEMORY (what the user told you before):\n")
             req.memory.forEach { b.append("- ").append(it).append('\n') }
         }
-        b.append("GOAL:\n").append(req.goal.trim()).append('\n')
+        val twoWays = req.guesses.size > 1
+        if (!twoWays || req.goal.isNotBlank()) b.append(if (twoWays) "GOAL SO FAR:\n" else "GOAL:\n").append(req.goal.trim()).append('\n')
+        if (twoWays) {
+            b.append(if (req.goal.isBlank()) "GOAL, HEARD TWO WAYS:\n" else "LATEST (corrects anything above), HEARD TWO WAYS:\n")
+            req.guesses.forEachIndexed { i, guess ->
+                b.append(i + 1).append(". ").append(guess)
+                if (Telugu.has(guess)) b.append(" (in Latin letters: ").append(Telugu.toLatin(guess)).append(')')
+                b.append('\n')
+            }
+        }
         if (req.typed) b.append("TYPED: the user typed this goal\n")
         val lines = req.goal.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        if (lines.size > 1) b.append("LATEST (corrects anything above): ").append(lines.last()).append('\n')
+        if (lines.size > 1 && !twoWays) b.append("LATEST (corrects anything above): ").append(lines.last()).append('\n')
         if (req.askOnly) b.append("This is a question about your own work: answer it with reply and finish, no other moves.\n")
         b.append("HEARING: ").append(if (req.speaking) "the user is still talking" else "the user has finished").append('\n')
         b.append("HISTORY:")

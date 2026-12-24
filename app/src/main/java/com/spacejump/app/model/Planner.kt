@@ -25,6 +25,12 @@ interface Planner {
     val name: String
     suspend fun plan(request: PlanRequest, onMove: suspend (Move) -> Unit)
 
+    /**
+     * Plans for a sentence that is still being checked. Nothing it says is acted on yet, so it asks
+     * the main model only: no backup, no switching, nothing said out loud.
+     */
+    suspend fun draft(request: PlanRequest, onMove: suspend (Move) -> Unit) = plan(request, onMove)
+
     /** Opens the connection ahead of the first request, so that request doesn't wait for it. */
     suspend fun warm() {}
 
@@ -88,6 +94,10 @@ class OpenRouterPlanner(
     override var lastTiming: String? = null
         private set
 
+    /** Counts requests, so an early one that was dropped can't write its timing over the next one's. */
+    @Volatile
+    private var latest = 0
+
     private class Retryable(message: String) : Exception(message)
 
     private val http = OkHttpClient.Builder()
@@ -111,6 +121,7 @@ class OpenRouterPlanner(
 
     private suspend fun attempt(request: PlanRequest, onMove: suspend (Move) -> Unit) {
         lastTiming = null
+        val mine = ++latest
         val content = JSONArray().put(JSONObject().put("type", "text").put("text", Brief.user(request)))
         request.screen.jpeg?.takeIf { sendsImages }?.let {
             val url = "data:image/jpeg;base64," + Base64.encodeToString(it, Base64.NO_WRAP)
@@ -212,7 +223,7 @@ class OpenRouterPlanner(
             throw Retryable("$name: ${e.message ?: "network error"}")
         } finally {
             cancelHook?.dispose()
-            if (answeredAt > 0) {
+            if (answeredAt > 0 && mine == latest) {
                 fun ms(from: Long, to: Long) = String.format(java.util.Locale.US, "%.1fs", (to - from) / 1e9)
                 lastTiming = "$name: service answered in ${ms(sentAt, answeredAt)}" +
                     (if (firstAt > 0) ", first words ${ms(answeredAt, firstAt)} later" else "") +
@@ -322,6 +333,12 @@ class BackedUpPlanner(
         if (firstMoveMs.isEmpty()) return HEDGE_MAX_MS
         val usual = firstMoveMs.sorted()[firstMoveMs.size / 2]
         return (usual * 16 / 10).coerceIn(HEDGE_MIN_MS, HEDGE_MAX_MS)
+    }
+
+    override suspend fun draft(request: PlanRequest, onMove: suspend (Move) -> Unit) {
+        if (request.stuck || clock() < restUntil) throw PlannerException("${main.name}: the backup goes first right now")
+        served = main
+        main.draft(request, onMove)
     }
 
     override suspend fun plan(request: PlanRequest, onMove: suspend (Move) -> Unit) {

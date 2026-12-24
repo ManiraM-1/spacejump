@@ -50,6 +50,8 @@ class Pilot(
     /** A goal with several steps ended: a title and one line per step, for a notification. */
     private val onGoalEnd: (String, List<String>) -> Unit = { _, _ -> },
     private val askTimeoutMs: Long = ASK_TIMEOUT_MS,
+    /** Whether the brain may plan while Gemini is still listening. */
+    private val gate: EarlyGate = EarlyGate(sharedKey = false, clock = clock),
 ) {
     companion object {
         /** Rounds for one task (or one step of a longer goal) with no finish: then it stops and says what got done. */
@@ -107,6 +109,9 @@ class Pilot(
         const val MAX_GOAL_MOVES = 90
         /** At most this many things learned in one task are offered to remember. */
         const val MAX_PROPOSALS = 2
+        /** Once Gemini has answered, how long an early plan may take to say which guess it went by, and to give its first move. */
+        const val EARLY_GUESS_WAIT_MS = 800L
+        const val EARLY_MOVE_WAIT_MS = 2500L
 
         private val rememberWords = setOf("remember", "gurtu", "gurthu", "gurtupetuko", "gurthupetuko")
         private val forgetWords = setOf("forget", "marchipo", "marchipondi", "delete", "erase")
@@ -155,6 +160,10 @@ class Pilot(
         var heldAfter: Pair<Move, Screen>? = null
         /** Other guesses the recognizer made for the latest sentence. */
         var alsoHeard: List<String> = emptyList()
+        /** The latest sentence as both speech models wrote it, until the brain says which one it goes by. */
+        var guesses: List<String> = emptyList()
+        /** A plan made while Gemini was still listening to this task's sentence, if it still fits. */
+        var early: Early? = null
         /** The model's own short plan for the task, kept from round to round. */
         var plan: String? = null
         /** Summaries of tasks finished a little before this one. */
@@ -172,6 +181,45 @@ class Pilot(
         val proposals = mutableListOf<Fact>()
 
         fun goal(): String = (earlier + hearing).filter { it.isNotBlank() }.joinToString("\n")
+    }
+
+    /** What a new sentence would add to: an early plan fits only while this is unchanged. */
+    private data class Basis(val adds: Mission?, val done: Int, val goal: String, val before: Any?)
+
+    /**
+     * A plan the brain makes from the phone's own guesses while Gemini still listens to the
+     * sentence. Its moves only pile up in [moves]; nothing reads them, and so nothing happens on
+     * the phone, until Gemini has answered and the words turned out the same.
+     */
+    private class Early(val sentence: Long, val lines: List<String>, val basis: Basis, val startedAt: Long) {
+        val moves = Channel<Move>(Channel.UNLIMITED)
+        var job: Job? = null
+        /** The screen it was planned on. */
+        var screen: Screen? = null
+        var firstMoveAt: Long? = null
+        var answeredAt = 0L
+        /** False when Gemini gave no words, so any of the phone's guesses will do. */
+        var checked = false
+        /** The guesses that say what Gemini heard, and those of them that spell it the same too. */
+        var right: Set<Int> = emptySet()
+        var exact: Set<Int> = emptySet()
+        var heard = ""
+        /** The guess the plan says it went by, as an index. */
+        var by: Int? = null
+
+        /**
+         * Words this move would type or search for that Gemini spelled another way: the plan read them
+         * from a guess with the same sound ("రవి" for "Ravi"), and an app's search needs the right letters.
+         */
+        fun misspells(move: Move): Boolean {
+            val text = when (move) {
+                is Move.Type -> move.text
+                is Move.Search -> move.query
+                else -> return false
+            }
+            if (!checked || (by?.let { it in exact } ?: (exact.size == lines.size))) return false
+            return !AppMatch.squash(heard).contains(AppMatch.squash(text))
+        }
     }
 
     private enum class RoundEnd { FINISHED, STEP_DONE, LOOK_AGAIN, WAIT_FOR_SPEECH }
@@ -209,6 +257,15 @@ class Pilot(
     private var appList: List<AppMatch.App>? = null
     /** The recognizer's other guesses for the sentence that was just finished. */
     private var nextAlso: List<String> = emptyList()
+
+    /** The plan being made for the sentence Gemini is listening to now. */
+    private var early: Early? = null
+    /** The early plan for the sentence being handled, until a task takes it. */
+    private var offered: Early? = null
+    /** Sentences Gemini is still listening to. */
+    private val beingChecked = LinkedHashSet<Long>()
+    /** The phone's guesses for the sentence being handled, when Gemini gave no words for it. */
+    private var nextGuesses: List<String> = emptyList()
 
     /** False when the phone has no Telugu voice: replies are then in English. */
     var speaksTelugu = true
@@ -284,7 +341,140 @@ class Pilot(
 
     // ---- speech in ----
 
-    fun onHeard(text: String, final: Boolean, alsoHeard: List<String> = emptyList()) {
+    /**
+     * Gemini is listening to a sentence the phone's models wrote down as [lines]. The brain starts
+     * planning on them now, unless [mayPlan] is false. Only a plan: no move, no words, no change
+     * to a task comes from it before the sentence itself arrives in [onHeard].
+     */
+    fun onGuess(sentence: Long, lines: List<String>, mayPlan: Boolean = true) {
+        val first = beingChecked.isEmpty()
+        beingChecked.add(sentence)
+        gate.asked()
+        val why = when {
+            !mayPlan || lines.isEmpty() -> return
+            !first || early != null -> "an earlier sentence is still being checked"
+            running != null || live != null || asking != null || countingDown || holdOn -> "a task is running"
+            lines.any(::needsNoBrain) || lines.all(Utterance::unfinished) -> return
+            else -> gate.closed()
+        }
+        if (why != null) {
+            log("Thinking after listening this time: $why")
+            return
+        }
+        val basis = basis()
+        if ((basis.adds?.stuckRounds ?: 0) >= STRONGER_AFTER || basis.adds?.askOnly == true || basis.adds?.wantLook == true) return
+        val e = Early(sentence, lines, basis, now())
+        early = e
+        log("Thinking while Gemini listens: planning on ${lines.joinToString(" or ") { "\u201C$it\u201D" }}")
+        e.job = scope.launch {
+            try {
+                planEarly(e)
+                e.moves.close()
+            } catch (c: CancellationException) {
+                e.moves.close()
+                throw c
+            } catch (x: Exception) {
+                e.moves.close(x)
+            }
+        }
+    }
+
+    /** The sentence Gemini was listening to won't come: it wasn't meant for SpaceJump, or it was taken back. */
+    fun onUnheard(sentence: Long) {
+        beingChecked.remove(sentence)
+        early?.takeIf { it.sentence == sentence }?.let {
+            early = null
+            it.job?.cancel()
+            if (it.screen != null) gate.thrownAway()
+        }
+    }
+
+    /** Sentences the app answers or carries out by itself: nothing to plan. */
+    private fun needsNoBrain(line: String): Boolean =
+        QuickCommand.match(line) != null || FastPath.parse(line) != null || FastPath.leadApp(line) != null ||
+            ShortWords.onlyFiller(line) || StatusQuestion.matches(line) ||
+            StatusQuestion.aboutTheAssistant(line) || StatusQuestion.aboutMyRequests(line)
+
+    private suspend fun planEarly(e: Early) {
+        phone.waitQuiet()
+        val screen = phone.capture(includeImage = false)
+        // A picture, a PIN screen or a hidden screen needs the full round.
+        if (needsPicture(screen, e.basis.adds) || screen.namedCount < 2 || Guard.handBack(screen) != null) {
+            throw PlannerException("this screen needs a closer look")
+        }
+        e.screen = screen
+        val task = e.basis.adds
+        val soFar = e.basis.goal
+        val all = (listOf(soFar) + e.lines).filter { it.isNotBlank() }.joinToString("\n")
+        val one = e.lines.size == 1
+        val apps = appList ?: phone.installedApps()
+        val request = PlanRequest(
+            goal = if (one) all else soFar, speaking = false, history = task?.history?.toList().orEmpty(), screen = screen,
+            apps = AppMatch.nearest(all, apps, MAX_APPS_SHOWN).map { it.label },
+            earlier = task?.before ?: earlierTasks(), plan = task?.plan,
+            allApps = if (Words.of(all).none { it in appWords }) emptyList() else apps.map { it.label }.sorted().take(150),
+            guesses = if (one) emptyList() else e.lines, englishOnly = !speaksTelugu,
+            memory = memory.relevant(all).map { it.line }, steps = task?.goalSteps?.toList().orEmpty(), stepAt = task?.stepAt ?: 0,
+            learning = memory.learning,
+        )
+        gate.asked()
+        try {
+            planner.draft(request) { move ->
+                if (e.firstMoveAt == null && move !is Move.HeardAs) e.firstMoveAt = now()
+                e.moves.send(move)
+            }
+        } catch (x: PlannerException) {
+            if (x.message.orEmpty().contains("limit is used up")) gate.refused()?.let(log)
+            throw x
+        }
+    }
+
+    /** Drops the early plan, if there is one. [why] goes to the log; [misfit] when the plan itself was no use. */
+    private fun dropEarly(e: Early?, why: String, misfit: Boolean = false) {
+        if (e == null) return
+        e.job?.cancel()
+        // Only a request that was really sent counts against early planning.
+        if (misfit && e.screen != null) gate.thrownAway()
+        log("Early plan dropped, nothing was done on it: $why")
+    }
+
+    /** Whether the early plan for the sentence that just came can go with it. */
+    private fun checkEarly(heard: String, ear: SecondEar?): Early? {
+        val e = early ?: return null
+        early = null
+        if (ear == null || ear.sentence != e.sentence) {
+            dropEarly(e, "something else came first")
+            return null
+        }
+        e.answeredAt = now()
+        e.checked = ear.answered
+        e.heard = heard
+        e.right = if (ear.answered) SameWords.matching(heard, ear) else e.lines.indices.toSet()
+        e.exact = e.right.filter { SameWords.same(heard, e.lines[it]) }.toSet()
+        if (e.right.isEmpty()) {
+            dropEarly(e, "Gemini heard other words than the phone, so planning again", misfit = true)
+            return null
+        }
+        return e
+    }
+
+    fun onHeard(text: String, final: Boolean, alsoHeard: List<String> = emptyList(), ear: SecondEar? = null) {
+        if (!final) {
+            hear(text, final = false, alsoHeard)
+            return
+        }
+        if (ear != null && beingChecked.remove(ear.sentence)) {
+            gate.heard(ear, together = early?.sentence == ear.sentence)?.let(log)
+        }
+        offered = checkEarly(text, ear)
+        nextGuesses = if (ear != null && !ear.answered && ear.lines.size > 1) ear.lines else emptyList()
+        hear(text, final = true, alsoHeard)
+        nextGuesses = emptyList()
+        dropEarly(offered, "it wasn't needed")
+        offered = null
+    }
+
+    private fun hear(text: String, final: Boolean, alsoHeard: List<String>) {
         val heard = if (final) shortCommand(text.trim()) else text.trim()
         if (final) nextAlso = alsoHeard.filter { !Words.same(it, heard) }.take(3)
         if (final && !speaksTelugu && !toldNoTelugu && Telugu.has(heard)) {
@@ -312,7 +502,8 @@ class Pilot(
                 if (running != null && ShortWords.startsAHold(heard)) hushNow(MAX_HUSH_MS)
                 // Only "open X…" can act before the sentence ends, so only that starts early:
                 // asking the AI about anything else mid-sentence costs time and does nothing.
-                if (Words.of(heard).size >= MIN_WORDS_TO_START && startsWithOpen(heard) && QuickCommand.match(heard) == null &&
+                // Not while an earlier sentence is still being checked: that one comes first.
+                if (beingChecked.isEmpty() && Words.of(heard).size >= MIN_WORDS_TO_START && startsWithOpen(heard) && QuickCommand.match(heard) == null &&
                     !StatusQuestion.matches(heard) && !Utterance.startsAsQuestion(heard)
                 ) {
                     begin(heard, final = false)
@@ -353,6 +544,8 @@ class Pilot(
     fun onTyped(text: String) {
         val typed = text.trim()
         if (typed.isEmpty()) return
+        dropEarly(early, "a typed command came first")
+        early = null
         if (asking != null) {
             if (answerAsk(typed, typed = true)) return
         } else if (countingDown) {
@@ -585,6 +778,8 @@ class Pilot(
     fun stop() = halt("Stopped")
 
     fun shutdown() {
+        early?.job?.cancel()
+        early = null
         job?.cancel()
         job = null
     }
@@ -593,9 +788,8 @@ class Pilot(
 
     private fun begin(heard: String, final: Boolean, typed: Boolean = false): Mission {
         val current = mission
-        val window = if (current?.waitingFix == true) FIX_WINDOW_MS else AMEND_WINDOW_MS
-        // A task waiting for the user's part takes what they say next as part of it.
-        val recentlyEnded = current?.endedAt?.let { now() - it < window } == true || (current != null && resumable() === current)
+        val recentlyEnded = current != null && takesMore(current)
+        val basis = if (offered != null) basis() else null
         val idle = running == null
         val question = final && (StatusQuestion.aboutTheAssistant(heard) || StatusQuestion.aboutMyRequests(heard))
         // A question about earlier work starts afresh, so the finished task shows in its EARLIER list
@@ -627,6 +821,7 @@ class Pilot(
             }
         }
         target.alsoHeard = if (final) nextAlso else emptyList()
+        target.guesses = if (final && !typed) nextGuesses else emptyList()
         // "Earlier," or "after that" right after such a question goes with the question.
         val followsQuestion = amending && current?.askOnly == true && Words.of(heard).size <= 4
         target.askOnly = final && idle && (question || followsQuestion)
@@ -637,8 +832,25 @@ class Pilot(
             null
         }
         if (!final) live = target
+        val e = offered
+        if (e != null && final && idle && e.basis == basis && !target.askOnly && target.fast == null && target.leadApp == null) {
+            offered = null
+            target.early = e
+        }
         start(target)
         return target
+    }
+
+    /** A task that ended a moment ago, or waits for the user's part, takes what they say next as part of it. */
+    private fun takesMore(m: Mission): Boolean {
+        val window = if (m.waitingFix) FIX_WINDOW_MS else AMEND_WINDOW_MS
+        return m.endedAt?.let { now() - it < window } == true || resumable() === m
+    }
+
+    /** What the next sentence would add to, were it to come now with nothing running. */
+    private fun basis(): Basis {
+        val adds = mission?.takeIf { !it.cancelled && takesMore(it) }
+        return Basis(adds, adds?.history?.size ?: 0, adds?.goal().orEmpty(), past.lastOrNull())
     }
 
     private fun start(m: Mission) {
@@ -659,6 +871,8 @@ class Pilot(
     }
 
     private fun halt(title: String) {
+        dropEarly(early, "stopped")
+        early = null
         mission?.cancelled = true
         holdOn = false
         release()
@@ -941,6 +1155,8 @@ class Pilot(
             say("Something went wrong.")
             fail(m, "Something went wrong", e.message ?: e.javaClass.simpleName)
         } finally {
+            m.early?.job?.cancel()
+            m.early = null
             if (running == token) {
                 running = null
                 if (mission === m) m.endedAt = now()
@@ -1118,8 +1334,11 @@ class Pilot(
             lastHistory = m.history.size
             val timing = Timing(rounds, settled - began, read - settled, read)
             val historyAt = m.history.size
-            val end = round(m, screen, speaking, budget, timing, before?.lastOrNull(), doneCheck, reuse)
-            log(timing.line(now()) + if (reuse != null) " (no model call)" else (planner.lastTiming?.let { " ($it)" } ?: ""))
+            val fits = !speaking && stuck == 0 && !doneCheck && before == null
+            val ready = m.early?.let { m.early = null; takeEarly(it, m, screen, fits) }
+            val end = round(m, screen, speaking, budget, timing, before?.lastOrNull(), doneCheck, reuse, ready)
+            log(timing.line(now()) + (if (reuse != null) " (no model call)" else (planner.lastTiming?.let { " ($it)" } ?: "")) +
+                if (ready != null) " (planned while Gemini listened)" else "")
             if (!speaking) {
                 val did = m.history.drop(historyAt).filter { acts(it.first) }.joinToString(", ") { MoveCodec.encode(it.first) }
                 // A round that only waited or answered isn't a circle: the stuck check covers those.
@@ -1234,9 +1453,13 @@ class Pilot(
             m.wantLook = false
             return true
         }
+        return needsPicture(screen, m)
+    }
+
+    private fun needsPicture(screen: Screen, m: Mission?): Boolean {
         if (screen.namedCount < IMAGE_MIN_NAMED) return true
         if (screen.keyboard && screen.elements.none { it.editable }) return true
-        val last = m.history.lastOrNull()?.second ?: return false
+        val last = m?.history?.lastOrNull()?.second ?: return false
         return last.startsWith("failed") || last.startsWith("refused") || last.contains(NOTHING_CHANGED) ||
             last.startsWith("not accepted yet")
     }
@@ -1244,15 +1467,15 @@ class Pilot(
     private val appWords = setOf("app", "apps", "application", "applications", "game", "games", "installed")
 
     /** The whole app list, only when the user asks about the apps on the phone. */
-    private suspend fun allAppsIfAsked(m: Mission): List<String> {
-        if (Words.of(m.goal()).none { it in appWords }) return emptyList()
+    private suspend fun allAppsIfAsked(said: String): List<String> {
+        if (Words.of(said).none { it in appWords }) return emptyList()
         val list = appList ?: phone.installedApps().also { appList = it }
         return list.map { it.label }.sorted().take(150)
     }
 
-    private suspend fun appsFor(m: Mission): List<String> {
+    private suspend fun appsFor(said: String): List<String> {
         val list = appList ?: phone.installedApps().also { appList = it }
-        return AppMatch.nearest(m.goal(), list, MAX_APPS_SHOWN).map { it.label }
+        return AppMatch.nearest(said, list, MAX_APPS_SHOWN).map { it.label }
     }
 
     /** Where a round's time went, logged so a slow session can be read from the session log. */
@@ -1271,15 +1494,11 @@ class Pilot(
         doneCheck: Boolean = false,
         /** A move kept from the last early round, used instead of asking the model. */
         reuse: Move.Launch? = null,
+        /** The plan made while Gemini was listening, used instead of asking the model. */
+        ready: Ready? = null,
     ): RoundEnd {
-        val request = PlanRequest(
-            goal = m.goal(), speaking = speaking, history = m.history.toList(), screen = screen,
-            apps = appsFor(m), earlier = m.before, askOnly = m.askOnly,
-            plan = m.plan, beenHere = beenHere, allApps = allAppsIfAsked(m), alsoHeard = m.alsoHeard, englishOnly = !speaksTelugu,
-            memory = memory.relevant(m.goal()).map { it.line }, steps = m.goalSteps.toList(), stepAt = m.stepAt,
-            typed = m.typedGoal, learning = memory.learning, stuck = m.stuckRounds >= STRONGER_AFTER,
-            doneCheck = doneCheck,
-        )
+        /** The screen the moves were planned on: element ids belong to it. */
+        val planned = ready?.early?.screen ?: screen
         var end = RoundEnd.LOOK_AGAIN
         var touched = false
         var lastAct: Move? = null
@@ -1292,8 +1511,12 @@ class Pilot(
                     if (reuse != null) {
                         log("Opening ${reuse.app} from the last answer, without asking the model again")
                         moves.send(reuse)
+                    } else if (ready != null) {
+                        ready.first.forEach { moves.send(it) }
+                        for (move in ready.early.moves) moves.send(move)
                     } else {
-                        planner.plan(request) { moves.send(it) }
+                        gate.asked()
+                        planner.plan(request(m, screen, speaking, beenHere, doneCheck)) { moves.send(it) }
                     }
                     moves.close()
                 } catch (e: CancellationException) {
@@ -1305,6 +1528,12 @@ class Pilot(
             }
             try {
                 for (move in moves) {
+                    if (move is Move.HeardAs) {
+                        goBy(m, move.guess)
+                        continue
+                    }
+                    // Moves without a word on which guess: the picked one stands, as it always has.
+                    m.guesses = emptyList()
                     if (timing.firstMoveAt == null) timing.firstMoveAt = now()
                     log("Plan: ${MoveCodec.encode(move)}")
                     awaitGate()
@@ -1371,9 +1600,14 @@ class Pilot(
                             m.wantLook = true
                             break
                         }
+                        is Move.HeardAs -> Unit
                         is Move.Remember -> learn(m, move)
                         is Move.Forget -> forget(m, move)
                         else -> {
+                            if (ready?.early?.misspells(move) == true) {
+                                log("The early plan spelled \u201C${(move as? Move.Type)?.text ?: (move as? Move.Search)?.query}\u201D its own way, so planning again")
+                                break
+                            }
                             var act: Move = move
                             var base = screen
                             if (touched && dependsOnLayout(move)) {
@@ -1382,10 +1616,12 @@ class Pilot(
                                 } catch (e: PhoneException) {
                                     null
                                 } ?: break
-                                if (fresh.fingerprint != screen.fingerprint) {
-                                    act = Anchor.follow(move, screen, fresh) ?: break
+                                if (fresh.fingerprint != planned.fingerprint) {
+                                    act = Anchor.follow(move, planned, fresh) ?: break
                                     base = fresh
                                 }
+                            } else if (planned.contentPrint != screen.contentPrint && dependsOnLayout(move)) {
+                                act = Anchor.follow(move, planned, screen) ?: break
                             }
                             // The model said it was done, then wants the same tap again: the first one
                             // worked, the screen just didn't show it (a camera's shutter). Don't do it twice.
@@ -1411,10 +1647,86 @@ class Pilot(
                 }
             } finally {
                 producer.cancel()
+                ready?.early?.job?.cancel()
             }
         }
         if (speaking && end != RoundEnd.FINISHED) end = RoundEnd.WAIT_FOR_SPEECH
         return end
+    }
+
+    private suspend fun request(m: Mission, screen: Screen, speaking: Boolean, beenHere: String?, doneCheck: Boolean): PlanRequest {
+        // Two guesses and nothing to choose between them: both go to the brain as equals.
+        val two = m.guesses.size > 1 && !speaking
+        val all = if (two) (m.earlier + m.guesses).filter { it.isNotBlank() }.joinToString("\n") else m.goal()
+        return PlanRequest(
+            goal = if (two) m.earlier.filter { it.isNotBlank() }.joinToString("\n") else all,
+            speaking = speaking, history = m.history.toList(), screen = screen,
+            apps = appsFor(all), earlier = m.before, askOnly = m.askOnly,
+            plan = m.plan, beenHere = beenHere, allApps = allAppsIfAsked(all), alsoHeard = if (two) emptyList() else m.alsoHeard,
+            guesses = if (two) m.guesses else emptyList(), englishOnly = !speaksTelugu,
+            memory = memory.relevant(all).map { it.line }, steps = m.goalSteps.toList(), stepAt = m.stepAt,
+            typed = m.typedGoal, learning = memory.learning, stuck = m.stuckRounds >= STRONGER_AFTER,
+            doneCheck = doneCheck,
+        )
+    }
+
+    /** The brain said which of the two guesses it goes by: from here on that one is the task's sentence. */
+    private fun goBy(m: Mission, guess: Int) {
+        val said = m.guesses.getOrNull(guess - 1)
+        if (said != null) {
+            m.alsoHeard = m.guesses.filter { it != said }
+            m.hearing = said
+            log("Went by \u201C$said\u201D, the guess that makes sense here")
+        }
+        m.guesses = emptyList()
+    }
+
+    /** An early plan that may be carried out, with the first of its moves already read. */
+    private class Ready(val early: Early, val first: List<Move>)
+
+    /**
+     * The early plan, when it still fits now that the sentence is known: it went by the right
+     * words, and the screen it was planned on is still there. Null when anything about that is
+     * unclear; then this round plans again, as if there had been no early plan.
+     */
+    private suspend fun takeEarly(e: Early, m: Mission, screen: Screen, fits: Boolean): Ready? {
+        fun no(why: String): Ready? {
+            dropEarly(e, "$why, so planning again", misfit = true)
+            return null
+        }
+        val planned = e.screen ?: return no("it wasn't ready")
+        if (!fits || screen.jpeg != null) return no("this step needs a closer look")
+        if (screen.pkg != planned.pkg) return no("another app came to the front")
+        val sameLayout = screen.fingerprint == planned.fingerprint
+        // Gemini's words match only some of the guesses: the plan has to say it went by one of those.
+        var unsure = e.checked && e.right.size < e.lines.size
+        while (true) {
+            val limit = e.answeredAt + (if (unsure) EARLY_GUESS_WAIT_MS else EARLY_MOVE_WAIT_MS) - now()
+            val next = (if (limit > 0) withTimeoutOrNull(limit) { e.moves.receiveCatching() } else e.moves.tryReceive().takeUnless { it.isFailure && !it.isClosed })
+                ?: return no("it was too slow")
+            val move = next.getOrNull() ?: return no(next.exceptionOrNull()?.message?.take(80) ?: "it had no moves")
+            if (move is Move.HeardAs) {
+                e.by = move.guess - 1
+                if (e.checked && move.guess - 1 !in e.right) return no("it went by the other guess")
+                unsure = false
+                continue
+            }
+            if (unsure) return no("it didn't say which guess it went by")
+            if (e.misspells(move)) return no("Gemini spelled the words another way")
+            if (!sameLayout && move !is Move.Launch && move !is Move.Search && move !is Move.Home) return no("the screen changed")
+            if (dependsOnLayout(move) && planned.contentPrint != screen.contentPrint && Anchor.follow(move, planned, screen) == null) {
+                return no("what it wanted to tap changed")
+            }
+            gate.kept()
+            if (!e.checked) e.by?.let { goBy(m, it + 1) }
+            m.guesses = emptyList()
+            val saved = (minOf(e.firstMoveAt ?: e.answeredAt, e.answeredAt) - e.startedAt).coerceAtLeast(0)
+            log(
+                "Early plan used: " + (if (e.checked) "Gemini heard the same words" else "Gemini gave no words, so the phone's stand") +
+                    ". Gemini took ${secs(e.answeredAt - e.startedAt)}, saved about ${secs(saved)}"
+            )
+            return Ready(e, listOf(move))
+        }
     }
 
     private val shutterWords = listOf("shutter", "capture", "take photo", "take picture", "take a photo", "take a picture", "record")

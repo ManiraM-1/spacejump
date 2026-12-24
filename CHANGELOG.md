@@ -3,6 +3,41 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Listening and thinking at the same time · 24 December 2026 (not released)
+
+### Faster start
+- With a Google key saved, Gemini checks what you said (about 1.8 s) and only then did the brain
+  start thinking (another 1 to 2 s). Now the brain starts on the phone's own words while Gemini is
+  still listening. If Gemini heard the same words, the plan is ready and used at once. If not, it's
+  thrown away and the brain plans again from Gemini's words.
+- Nothing is tapped, typed, opened or said until Gemini has answered or failed. If Gemini says the
+  words weren't meant for SpaceJump, the plan is dropped without a word.
+- A plan is used only when the words match, it was made from the right guess, and the screen is
+  still the one it was made for. When any of that is unclear, the brain plans again.
+- On the free brain, Gemini's hearing and the thinking use the same free Google key. If Google slows
+  down or its free limit is reached, or if one minute already has many requests, SpaceJump goes back
+  to listening first and thinking after, as in build 90. The same happens for a while after three
+  early plans in a row were thrown away. It's never done with a costly main model, and never while a
+  task is already running.
+- To plan early, the brain gets the phone's guess and the list of what's on screen before Gemini has
+  said whether the words were meant for SpaceJump. An early plan that's thrown away costs one more
+  AI request.
+- The session log says when the brain started early, whether that plan was used, and the time saved.
+
+### Better Telugu
+- Two speech models on the phone write down each sentence, one for English and one for Telugu.
+  Gemini used to get only one of the two as a hint, and copied its mistakes. Now it gets both as
+  equals. Without a Google key, the brain gets both and says which one it went by. No word lists.
+
+### Other languages
+- Hindi, Tamil and Kannada were heard by the English speech model once the on-device models were
+  downloaded, so they came out as nonsense. They now always use the phone's own recognizer. "Phone
+  default" uses the on-device models only when the phone is set to English or Telugu.
+
+### Stop means stop
+- "Stop", "no" or "wait", or the Stop button, now also takes back a sentence that Gemini is still
+  checking. Before, that sentence could start after the stop.
+
 ## Fewer AI calls while you're still talking · 24 December 2026 (not released)
 
 On top of the TalkBack test build.

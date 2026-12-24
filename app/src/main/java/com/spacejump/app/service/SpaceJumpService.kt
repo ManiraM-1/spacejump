@@ -460,7 +460,10 @@ class SpaceJumpService : AccessibilityService() {
         val barStyle = com.spacejump.app.ui.BarStyle.of(settings.barStyle)
         val statusOverlay = StatusOverlay(
             this,
-            onStop = { pilot?.stop() },
+            onStop = {
+                speech?.dropWaiting()
+                pilot?.stop()
+            },
             onCancel = { pilot?.cancelCountdown() },
             onApprove = { pilot?.approve() },
             onResume = { pilot?.resume() },
@@ -514,6 +517,16 @@ class SpaceJumpService : AccessibilityService() {
             askFirst = settings.askFirst,
             memory = MemoryStore.of(this),
             onGoalEnd = { title, lines -> notifyResult(title, lines) },
+            gate = com.spacejump.app.agent.EarlyGate(
+                // The free brain and Gemini's hearing are both on the user's one Google key.
+                sharedKey = brains.main.provider == com.spacejump.app.model.Provider.GEMINI,
+                never = if (brains.main.provider == com.spacejump.app.model.Provider.OPENROUTER && com.spacejump.app.ui.Names.costly(brains.main.model)) {
+                    "your main model is a costly one, and planning twice would cost twice"
+                } else {
+                    null
+                },
+                clock = { SystemClock.elapsedRealtime() },
+            ),
         )
         pilot = agent
         stepReader = StepReader()
@@ -571,11 +584,16 @@ class SpaceJumpService : AccessibilityService() {
             statusOverlay.updateHeard(text)
             agent.onHeard(text, final = false)
         }
-        val useModels = SpeechModels.inUse(this)
+        // The models know only English and Telugu. For any other language the phone's own recognizer
+        // listens, whether they're downloaded or not.
+        val modelLanguage = SpeechModels.languageFor(settings.language)
+        val useModels = SpeechModels.inUse(this, settings.language)
         SessionBus.add(
             if (useModels) {
                 "Listening with the on-device speech models: " +
                     listOfNotNull(SttEngine.englishEntry(this)?.label, SttEngine.teluguEntry(this)?.label).joinToString(" and ")
+            } else if (modelLanguage == null) {
+                "Listening with the phone's recognizer: the on-device speech models know only English and Telugu, not ${com.spacejump.app.ui.Names.language(settings.language)}"
             } else {
                 "Listening with the phone's recognizer. Download the on-device speech models in Settings to use them instead"
             }
@@ -590,20 +608,22 @@ class SpaceJumpService : AccessibilityService() {
                 else "Only the on-device model hears you. Add a free Google AI Studio key in Settings so Gemini hears you better"
             )
         }
-        val listener: Listening = if (useModels) ModelListener(
+        val listener: Listening = if (useModels && modelLanguage != null) ModelListener(
             context = this,
-            language = settings.language,
+            language = modelLanguage,
             ear = ear,
             englishOnly = settings.language == "en-IN",
             onPartial = onPartialWords,
-            onFinal = { text, others ->
+            onFinal = { text, others, secondEar ->
                 if (text.isNotBlank()) {
                     heardSpeech()
                     SessionBus.heard.value = text
                     statusOverlay.updateHeard(text)
                 }
-                agent.onHeard(text, final = true, alsoHeard = others)
+                agent.onHeard(text, final = true, alsoHeard = others, ear = secondEar)
             },
+            onWaiting = { sentence, lines, mayPlan -> agent.onGuess(sentence, lines, mayPlan) },
+            onUnheard = { sentence -> agent.onUnheard(sentence) },
             onProblem = { problem ->
                 SessionBus.add(problem)
                 statusOverlay.update(AgentStatus(com.spacejump.app.agent.Phase.ERROR, "Speech", problem))

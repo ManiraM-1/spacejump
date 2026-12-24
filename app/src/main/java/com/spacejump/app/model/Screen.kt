@@ -98,6 +98,11 @@ data class PlanRequest(
     val allApps: List<String> = emptyList(),
     /** The speech recognizer's other guesses for the latest sentence. */
     val alsoHeard: List<String> = emptyList(),
+    /**
+     * The latest sentence as each of the phone's two speech models wrote it, when nothing better is
+     * known: the brain works out which one was said. [goal] then holds only what came before it.
+     */
+    val guesses: List<String> = emptyList(),
     /** The phone can't speak Telugu, so replies must be in English. */
     val englishOnly: Boolean = false,
     /** What the user told SpaceJump before that bears on this goal, in plain lines. */

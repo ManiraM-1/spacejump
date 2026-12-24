@@ -1,6 +1,7 @@
 package com.spacejump.app.stt
 
 import android.content.Context
+import com.spacejump.app.agent.SpeechLanguage
 import com.spacejump.app.stt.core.ModelCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,21 +29,32 @@ object SpeechModels {
     private var job: Job? = null
     @Volatile private var stop = false
 
-    /** The models a session in [language] needs: English always, Telugu unless English only was chosen. */
-    fun wanted(language: String): List<ModelCatalog.Entry> =
-        if (language.startsWith("en")) listOf(ModelCatalog.ENGLISH_BASE) else listOf(ModelCatalog.ENGLISH_BASE, ModelCatalog.TELUGU)
+    /** The language the models listen in for the user's [setting]; null when they don't know it. */
+    fun languageFor(setting: String): String? =
+        SpeechLanguage.forModels(setting, java.util.Locale.getDefault().language)
+
+    /**
+     * The models a session in [language] needs: English always, Telugu unless English only was
+     * chosen, and none for a language they don't know.
+     */
+    fun wanted(language: String): List<ModelCatalog.Entry> {
+        val listen = languageFor(language) ?: return emptyList()
+        return if (listen.startsWith("en")) listOf(ModelCatalog.ENGLISH_BASE) else listOf(ModelCatalog.ENGLISH_BASE, ModelCatalog.TELUGU)
+    }
 
     fun missing(context: Context, language: String): List<ModelCatalog.Entry> {
         val store = ModelStore(context)
-        return (wanted(language) + ModelCatalog.VAD).filter { !store.isReady(it) }
+        val wanted = wanted(language)
+        if (wanted.isEmpty()) return emptyList()
+        return (wanted + ModelCatalog.VAD).filter { !store.isReady(it) }
     }
 
     /** MB still to download, the voice detector included. */
     fun missingMb(context: Context, language: String): Int = missing(context, language).sumOf { it.sizeMb }
 
-    /** Sessions will listen with the models: they're on the phone and the switch is on. */
-    fun inUse(context: Context): Boolean =
-        SttPrefs(context).useModels && (SttEngine.englishEntry(context) != null || SttEngine.teluguEntry(context) != null)
+    /** Sessions in [language] will listen with the models: they know it, they're on the phone and the switch is on. */
+    fun inUse(context: Context, language: String): Boolean =
+        languageFor(language) != null && SttPrefs(context).useModels && (SttEngine.englishEntry(context) != null || SttEngine.teluguEntry(context) != null)
 
     val downloading: Boolean get() = job?.isActive == true
 

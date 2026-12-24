@@ -16,8 +16,8 @@ import java.util.concurrent.TimeUnit
  * Lets Google's Gemini hear a spoken command, with the user's own free Google AI Studio key.
  *
  * The on-device model is quick but gets an Indian accent and words like "biryani" wrong. Gemini
- * hears the same short recording, gets the on-device guess and the names of the apps on the
- * phone, and writes down what was said. It also says whether the words were meant for the
+ * hears the same short recording, gets the on-device models' guesses and the names of the apps on
+ * the phone, and writes down what was said. It also says whether the words were meant for the
  * assistant at all, so talk in the room doesn't start a task.
  *
  * Blocking: call it off the main thread.
@@ -32,7 +32,8 @@ class GeminiEar(
     enum class Trouble { QUOTA, NETWORK, SLOW, OTHER }
 
     sealed interface Result {
-        data class Heard(val said: String, val forMe: Boolean, val ms: Long) : Result
+        /** [sameAs] is the number of the guess that has the same words, 0 when none does. */
+        data class Heard(val said: String, val forMe: Boolean, val ms: Long, val sameAs: Int = 0) : Result
         data class Failed(val why: String, val kind: Trouble = Trouble.OTHER) : Result
     }
 
@@ -41,7 +42,8 @@ class GeminiEar(
         .build()
     private val baseTimeoutMs = timeoutMs
 
-    fun hear(audio: FloatArray, guess: String, apps: List<String>, englishOnly: Boolean): Result {
+    /** [guesses] are the phone's own versions of the sentence, one per speech model, neither better than the other. */
+    fun hear(audio: FloatArray, guesses: List<String>, apps: List<String>, englishOnly: Boolean): Result {
         if (apiKey.isBlank()) return Result.Failed("no Google key")
         val started = System.nanoTime()
         val body = JSONObject()
@@ -49,7 +51,7 @@ class GeminiEar(
                 "contents", JSONArray().put(
                     JSONObject().put(
                         "parts", JSONArray()
-                            .put(JSONObject().put("text", prompt(guess, apps, englishOnly)))
+                            .put(JSONObject().put("text", prompt(guesses, apps, englishOnly)))
                             .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "audio/wav").put("data", Base64.getEncoder().encodeToString(wav(audio)))))
                     )
                 )
@@ -101,23 +103,37 @@ class GeminiEar(
         const val MAX_TIMEOUT_MS = 6000L
         private const val MAX_APPS = 80
 
-        fun prompt(guess: String, apps: List<String>, englishOnly: Boolean): String = buildString {
+        fun prompt(guesses: List<String>, apps: List<String>, englishOnly: Boolean): String = buildString {
             append("The recording is a short voice command spoken to SpaceJump, an assistant that works the user's Android phone. ")
             append("The speaker has an Indian accent")
             append(if (englishOnly) " and speaks English. " else " and speaks English, Telugu or a mix of both. ")
-            append("A weak on-device recognizer guessed: \"").append(guess.replace("\"", "'")).append("\". It is often wrong; trust what you hear. ")
+            val lines = guesses.map { it.replace("\"", "'") }
+            if (lines.size > 1) {
+                // One model only knows English and the other only Telugu, so each writes nonsense for the
+                // other's words. Both go along as equals: with one alone, its mistakes got copied.
+                append("Two weak on-device recognizers wrote down this same recording, one that knows only English and one that knows only Telugu. ")
+                lines.forEachIndexed { i, line -> append("Guess ").append(i + 1).append(": \"").append(line).append("\". ") }
+                append("Either can be wrong, and both can be; neither is more likely. Trust what you hear. ")
+            } else {
+                append("A weak on-device recognizer guessed: \"").append(lines.firstOrNull().orEmpty()).append("\". It is often wrong; trust what you hear. ")
+            }
             if (apps.isNotEmpty()) append("Apps on the phone: ").append(apps.take(MAX_APPS).joinToString(", ")).append(". ")
             append("Write exactly what was said. English words in English letters, Telugu words in Telugu script, app names as listed. ")
             append("Don't answer or carry out the command, only write it down. ")
             append("Set for_me to false when it's talk in the room, a TV, or words not meant for the assistant. ")
-            append("Reply with JSON only: {\"said\":\"...\",\"for_me\":true}")
+            if (lines.isNotEmpty()) {
+                append("Set same_as to the number of the guess that has the very same words, even if spelled or written in other letters; 0 when any word differs. ")
+                append("Reply with JSON only: {\"said\":\"...\",\"same_as\":0,\"for_me\":true}")
+            } else {
+                append("Reply with JSON only: {\"said\":\"...\",\"for_me\":true}")
+            }
         }
 
         fun parse(body: String, ms: Long): Result = try {
             val text = JSONObject(body).getJSONArray("candidates").getJSONObject(0)
                 .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
             val json = JSONObject(text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
-            Result.Heard(json.optString("said").trim(), json.optBoolean("for_me", true), ms)
+            Result.Heard(json.optString("said").trim(), json.optBoolean("for_me", true), ms, json.optInt("same_as", 0))
         } catch (e: Exception) {
             Result.Failed("couldn't read Gemini's answer")
         }

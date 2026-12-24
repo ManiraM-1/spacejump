@@ -173,7 +173,8 @@ That's it. Go back to the home screen and tap **Talk**.
 
 **On-device speech.** In settings, tap **On-device speech** and then **Download**. SpaceJump
 downloads free English and Telugu speech models once, about 207 MB, best on Wi-Fi. They run
-on your phone. Until the download finishes, your phone's own recognizer is used.
+on your phone. Until the download finishes, your phone's own recognizer is used. For Hindi, Tamil
+and Kannada, it's always used.
 
 **Gemini hears your commands.** With a free Google AI Studio key, Gemini listens to each
 command too. This fixes most mishearing of accents, names and food words.
@@ -355,7 +356,8 @@ flowchart LR
 ```
 
 1. **Listen.** The on-device model turns your voice into text. With a Google key saved,
-   Gemini hears each command too, and its answer is used. Without the on-device models,
+   Gemini hears each command too, and its answer is used. The AI model starts planning while
+   Gemini listens, but nothing happens until Gemini has answered. Without the on-device models,
    Android's recognizer is used. SpaceJump checks for instant commands and simple app
    requests it can handle on the phone.
 2. **Look.** The Accessibility service lists the items it can read and where they are.

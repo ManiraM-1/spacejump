@@ -300,10 +300,10 @@ class SettingsActivity : AppCompatActivity() {
             missing > 0 && state is SpeechModels.State.Failed -> "Try again · ${state.reason.take(30)}"
             // The size is in the download prompt; here the row says why to download.
             missing > 0 -> "Download for faster responses"
-            SpeechModels.inUse(this) -> "On"
+            SpeechModels.inUse(this, language) -> "On"
             else -> "Off · phone recognizer"
         }
-        val ready = missing == 0 && SpeechModels.inUse(this)
+        val ready = missing == 0 && SpeechModels.inUse(this, language)
         return row("On-device speech", value, done = ready) {
             when {
                 SpeechModels.downloading -> MaterialAlertDialogBuilder(this)
@@ -312,6 +312,9 @@ class SettingsActivity : AppCompatActivity() {
                     .setNegativeButton("Keep going", null)
                     .show()
                 missing > 0 -> offerSpeechDownload()
+                // Nothing to switch on for a language the models don't know.
+                SpeechModels.languageFor(language) == null ->
+                    toast("On-device speech knows English and Telugu. For ${Names.language(language)}, the phone's recognizer listens.")
                 else -> {
                     val prefs = SttPrefs(this)
                     prefs.useModels = !prefs.useModels
