@@ -28,6 +28,17 @@ object Echo {
         return others.any { Words.of(it).isNotEmpty() && isOwn(it) }
     }
 
+    /**
+     * Whether [heard], from a sentence that began while SpaceJump was saying [spoken], could be a
+     * badly heard piece of it: every word starts like one of its words. Its question holds the very
+     * words of the answer, so this errs on the side of its own voice.
+     */
+    fun mightBe(heard: String, spoken: String): Boolean {
+        val said = Telugu.words(spoken).map { AppMatch.sound(it) }
+        val words = Telugu.words(heard).map { AppMatch.sound(it) }.filter { it.isNotEmpty() }
+        return words.isNotEmpty() && words.all { w -> said.any { it.commonPrefixWith(w).length >= maxOf(1.0, w.length * SHARE) } }
+    }
+
     /** First words that are always the user speaking, whatever the other versions say. */
     private val kept = setOf("stop", "wait", "cancel", "no", "yes", "hold", "pause", "aagu", "apu", "aapu", "vaddu", "avunu")
 

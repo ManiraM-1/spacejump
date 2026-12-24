@@ -1,5 +1,7 @@
 package com.spacejump.app.model
 
+import com.spacejump.app.agent.Consent
+
 enum class Dir { UP, DOWN, LEFT, RIGHT }
 
 /** What a remembered fact is about. */
@@ -9,10 +11,13 @@ sealed interface Move {
     /** A move that only talks or keeps track: it never touches the phone. */
     sealed interface Talk : Move
 
-    /** [to] is who a sensitive move reaches, as the model read it from the screen. It is only shown to the user. */
-    data class Tap(val id: Int, val sensitive: Boolean = false, val to: String? = null) : Move
-    data class TapAt(val gx: Int, val gy: Int, val sensitive: Boolean = false, val to: String? = null) : Move
-    data class Type(val text: String, val submit: Boolean = false, val sensitive: Boolean = false, val to: String? = null) : Move
+    /**
+     * [to] is who a sensitive move reaches, as the model read it from the screen. [self] is
+     * whether the user meant themselves, as the model understood the whole request.
+     */
+    data class Tap(val id: Int, val sensitive: Boolean = false, val to: String? = null, val self: Boolean = false) : Move
+    data class TapAt(val gx: Int, val gy: Int, val sensitive: Boolean = false, val to: String? = null, val self: Boolean = false) : Move
+    data class Type(val text: String, val submit: Boolean = false, val sensitive: Boolean = false, val to: String? = null, val self: Boolean = false) : Move
     data class Scroll(val dir: Dir) : Move
     data class Launch(val app: String) : Move
     /** Open an app straight on its search results, for apps that support a search link. */
@@ -38,6 +43,8 @@ sealed interface Move {
     data class Forget(val said: String) : Talk
     /** Which of the phone's two guesses of the sentence the model goes by, counted from 1. */
     data class HeardAs(val guess: Int) : Talk
+    /** What the user's answer to a question means. Only ever the reply to a request with [PlanRequest.answer]. */
+    data class Answered(val means: Consent.Meaning) : Talk
     /** The model wants a screenshot with the next screen, to see what the element list doesn't show. */
     data object Look : Talk
 
@@ -57,6 +64,15 @@ sealed interface Move {
             is Type -> to
             else -> null
         }?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
+
+    /** The user wants this to go to themselves, by the model's understanding of the request. */
+    val forSelf: Boolean
+        get() = when (this) {
+            is Tap -> self
+            is TapAt -> self
+            is Type -> self
+            else -> false
+        }
 
     val label: String
         get() = when (this) {
@@ -78,7 +94,7 @@ sealed interface Move {
             is YourTurn -> "Your turn"
             is Remember -> "Remembering"
             is Forget -> "Forgetting"
-            is HeardAs -> "Listening"
+            is HeardAs, is Answered -> "Listening"
             Look -> "Looking"
         }
 }

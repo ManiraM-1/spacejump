@@ -18,6 +18,10 @@ class SecondEar(
     val quotaUsedUp: Boolean = false,
     /** The used-up limit is the day's, not the minute's. */
     val today: Boolean = false,
+    /** What the sentence means as an answer, when SpaceJump was waiting for one and Gemini heard it. */
+    val means: Consent.Meaning? = null,
+    /** The sentence began while SpaceJump was still speaking. */
+    val overVoice: Boolean = false,
 )
 
 /**

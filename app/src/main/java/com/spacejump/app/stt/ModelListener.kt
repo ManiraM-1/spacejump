@@ -39,6 +39,8 @@ class ModelListener(
     private val englishOnly: Boolean = false,
     /** Gemini is listening to this sentence: the phone's guesses, and whether the brain may plan on them. */
     private val onWaiting: (Long, List<String>, Boolean) -> Unit = { _, _, _ -> },
+    /** What SpaceJump is waiting for an answer to, or null. */
+    private val question: () -> com.spacejump.app.agent.Question? = { null },
     /** The sentence that was waiting won't come after all. */
     private val onUnheard: (Long) -> Unit = {},
 ) : Listening {
@@ -59,6 +61,8 @@ class ModelListener(
         /** A sentence taking longer than this to write down counts as slow. */
         const val SLOW_MS = 4000L
         const val SLOW_OR_FAILED_LIMIT = 2
+        /** The voice detector notices a sentence a little after it begins. */
+        const val VOICE_TAIL_MS = 200L
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -90,8 +94,27 @@ class ModelListener(
                 recentSpeech = field
                 recentUntil = SystemClock.elapsedRealtime() + 1200L
             }
+            if (value != null) voiceEndedAt = null
             field = value
+            saying = value
         }
+
+    /** For the mic thread: what is being said, and when the sound itself stopped. */
+    @Volatile private var saying: String? = null
+    @Volatile private var voiceEndedAt: Long? = null
+    /** What SpaceJump was saying when the sentence being spoken now began. Only on the mic thread. */
+    private var startedOver: String? = null
+
+    override fun voiceEnded() {
+        voiceEndedAt = SystemClock.elapsedRealtime()
+    }
+
+    private fun overNow(): String? {
+        val text = saying ?: return null
+        // [speaking] stays set a moment longer for the echo; a quick answer right after the question isn't over it.
+        val ended = voiceEndedAt ?: return text
+        return text.takeIf { SystemClock.elapsedRealtime() - ended < VOICE_TAIL_MS }
+    }
 
     /** Whether these words are SpaceJump's own voice (or TalkBack's, reading for it). */
     private fun soundsLikeMe(text: String, others: List<String>): Boolean {
@@ -114,7 +137,7 @@ class ModelListener(
 
     /** From a finished sentence to the brain, with Gemini's hearing in between where it helps. */
     private val desk = SentenceDesk(
-        hear = ear?.let { e -> { audio, guesses, names -> e.hear(audio, guesses, names, englishOnly) } },
+        hear = ear?.let { e -> { audio, guesses, names, asked -> e.hear(audio, guesses, names, englishOnly, asked?.let { "${it.spoken} (${it.step})" }) } },
         background = { work -> network.execute(work) },
         main = { work -> main.post { if (running) work() } },
         clock = { SystemClock.elapsedRealtime() },
@@ -126,6 +149,7 @@ class ModelListener(
         onUnheard = onUnheard,
         onFinal = onFinal,
         onNote = onNote,
+        question = question,
     )
 
     override fun dropWaiting() = desk.dropWaiting("you pressed Stop")
@@ -182,6 +206,7 @@ class ModelListener(
             Endpointer.Event.VoiceStarted -> {
                 lastPartialAt = SystemClock.elapsedRealtime()
                 partialText = ""
+                startedOver = overNow()
                 main.post { if (running && !muted && speaking == null) onVoice() }
             }
             Endpointer.Event.Dropped -> {
@@ -191,7 +216,8 @@ class ModelListener(
             is Endpointer.Event.Sentence -> {
                 soFar.clear()
                 main.post { if (running) onSpeechEnd() }
-                worker.execute { transcribe(event.audio) }
+                val over = startedOver
+                worker.execute { transcribe(event.audio, over) }
             }
             null -> if (endpointer.speaking) maybePartial()
         }
@@ -226,14 +252,14 @@ class ModelListener(
     }
 
     // Worker thread.
-    private fun transcribe(audio: FloatArray) {
+    private fun transcribe(audio: FloatArray, over: String?) {
         if (!running) return
         val started = SystemClock.elapsedRealtime()
         val heard = try {
             SttEngine.hear(context, language, audio)
         } catch (e: Throwable) {
             trouble("The speech model failed (${e.message})")
-            main.post { if (running) desk.sentence(audio, "", null) }
+            main.post { if (running) desk.sentence(audio, "", null, over = over) }
             return
         }
         val ms = SystemClock.elapsedRealtime() - started
@@ -245,7 +271,7 @@ class ModelListener(
             onNote("$which: \u201C${heard.text.trim()}\u201D ($seconds s of speech, written in $ms ms" +
                 (heard.english?.let { e -> heard.telugu?.let { t -> "; English ${e.ms} ms, Telugu ${t.ms} ms" } } ?: "") + ")" +
                 (heard.other?.let { ", other model heard \u201C$it\u201D" } ?: ""))
-            desk.sentence(audio, heard.text.trim(), heard.other, heard.english?.text, heard.telugu?.text)
+            desk.sentence(audio, heard.text.trim(), heard.other, heard.english?.text, heard.telugu?.text, over)
         }
     }
 

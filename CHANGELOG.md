@@ -3,6 +3,36 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Answers, the right person, and asking out loud · 24 December 2026 (not released)
+
+### Your answer is understood
+- While SpaceJump asks about a step, the question stays open until your answer is clear. Before,
+  anything but an exact yes or no dropped the step and started a new task, which asked again.
+- What the card's buttons say always works, in the card's language, also with "bro" stuck on the end.
+  That and a plain yes or no count at once, with no AI. Anything else is understood by its meaning,
+  from the question, the sound of the answer and both of the phone's lines. There are no new word lists.
+- Only a clear yes lets a step run. An unclear answer is asked for once more, silence is a no, and a
+  correction ("no, to me") changes the same task.
+
+### Asked out loud, in the words on the card
+- The question now has the message and the person in it, and uses the words on the buttons: "Should I
+  send “hi” to Ravi?", or the same in Telugu. It is spoken every time: a question like the one before
+  it used to stay silent, with only the card on screen.
+- SpaceJump's own voice can't answer it. Words that began while it was speaking don't count when they
+  sound like what it was saying.
+
+### The right person
+- In WhatsApp, the name at the top of the open chat decides who the question names, not the plan. If
+  you meant yourself and another chat is open, or you never said that name, SpaceJump goes back
+  before asking.
+- Words for WhatsApp's search are typed there without a question, and never go out as a message in a
+  chat that happens to be open.
+- After three questions without a yes, SpaceJump stops and says what is missing.
+
+### Hearing
+- Gemini gets as long to answer as in build 92. Build 93 waited a second less, and more answers were lost.
+- A question that ends in "is?" no longer waits for more words.
+
 ## Fixes from the first phone test · 24 December 2026 (not released)
 
 ### WhatsApp messages go out after your yes
@@ -29,8 +59,6 @@ Code pushes build and test an APK. Releases are published by hand from `main` on
 ### Thinking while listening comes back
 - One short Google limit used to switch it off for the whole session. Now it rests for a minute, and
   longer each time it happens again. Only the daily limit ends it for the session.
-- A slow answer from Gemini is waited for one second less when the phone has the sentence in both
-  languages, since the brain can pick the right one by itself.
 
 ## Listening and thinking at the same time · 24 December 2026 (not released)
 

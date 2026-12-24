@@ -4,6 +4,7 @@ import android.os.SystemClock
 import com.spacejump.app.memory.Fact
 import com.spacejump.app.memory.Memory
 import com.spacejump.app.memory.Recall
+import com.spacejump.app.model.AnswerCheck
 import com.spacejump.app.model.Anchor
 import com.spacejump.app.model.Brief
 import com.spacejump.app.model.Dir
@@ -13,6 +14,7 @@ import com.spacejump.app.model.PlanRequest
 import com.spacejump.app.model.Planner
 import com.spacejump.app.model.PlannerException
 import com.spacejump.app.model.Screen
+import com.spacejump.app.phone.PaymentPolicy
 import com.spacejump.app.phone.PhoneControl
 import com.spacejump.app.phone.PhoneException
 import kotlinx.coroutines.CancellationException
@@ -112,6 +114,20 @@ class Pilot(
         /** Once Gemini has answered, how long an early plan may take to say which guess it went by, and to give its first move. */
         const val EARLY_GUESS_WAIT_MS = 800L
         const val EARLY_MOVE_WAIT_MS = 2500L
+        /** An answer read as a yes from the phone's written lines alone waits this long for Gemini, who hears the sound of it. */
+        const val YES_WAIT_MS = 2000L
+        /** The longest an answer's meaning may take before it counts as unclear. */
+        const val MEANING_WAIT_MS = 4000L
+        /** Questions about a send in one task without a yes, before SpaceJump says what is missing and waits. */
+        const val MAX_ASKS = 3
+        /** The same for sends that were stopped before asking: the wrong chat, or not a message at all. */
+        const val MAX_WRONG_SENDS = 3
+        const val VOICE_TAIL_MS = 600L
+        /** How long a question waits past its end for an answer whose meaning is still being worked out. */
+        const val ANSWER_GRACE_MS = 6000L
+        /** After a tap that opens a text box, how often and how long to look for it. */
+        const val BOX_TRIES = 4
+        const val BOX_WAIT_MS = 200L
 
         private val rememberWords = setOf("remember", "gurtu", "gurthu", "gurtupetuko", "gurthupetuko")
         private val forgetWords = setOf("forget", "marchipo", "marchipondi", "delete", "erase")
@@ -179,6 +195,14 @@ class Pilot(
         var stepAt = 0
         /** When the task handed over to the user and waits for "carry on". */
         var pausedAt: Long? = null
+        /** Questions asked since the last yes. */
+        var asks = 0
+        /** Sends stopped before asking, since the user last spoke. */
+        var wrongSends = 0
+        /** The chat whose name the user didn't say, once the brain was told so. */
+        var unnamed: String? = null
+        /** The step the user has just corrected: it isn't put to them again as it was. */
+        var corrected: String? = null
         /** Things learned during the task, offered to remember once it's done. */
         val proposals = mutableListOf<Fact>()
 
@@ -257,6 +281,22 @@ class Pilot(
     /** Set while a step waits for the user's yes or no. */
     private var asking: CompletableDeferred<Boolean>? = null
     private var asked: Approval? = null
+    /** The step [asked] is about. */
+    private var askedMove: Move? = null
+    private var askUntil = 0L
+    /** The user was already told once that their answer couldn't be made out. */
+    private var toldUnclear = false
+
+    /** An answer that isn't a plain yes or no, while its meaning is worked out from the phone's written lines. */
+    private class Answering(val about: CompletableDeferred<Boolean>, val lines: List<String>, val at: Long) {
+        val meaning = CompletableDeferred<Consent.Meaning>()
+        var job: Job? = null
+    }
+    private val answering = LinkedHashMap<Long, Answering>()
+    /** Sentences already taken as an answer from their written lines, before Gemini was done with them. */
+    private val taken = HashSet<Long>()
+    /** Answers whose meaning is being waited for: the question's time doesn't run out meanwhile. */
+    private var weighing = 0
     private var lastStatus: AgentStatus? = null
     private var linger: Job? = null
     private val speechTick = MutableStateFlow(0L)
@@ -330,11 +370,12 @@ class Pilot(
     private var lastSaid = ""
     private var lastSaidAt = 0L
 
-    private fun say(text: String) {
+    /** [always]: a question is asked out loud each time, also when it is the same as the one before. */
+    private fun say(text: String, always: Boolean = false) {
         val t = text.trim()
         if (!talking || t.isEmpty()) return
         // The same message again a few seconds later is noise: say it once.
-        if (t == lastSaid || (Echo.sameMessage(t, lastSaid) && now() - lastSaidAt < REPEAT_QUIET_MS)) return
+        if (!always && (Echo.sameMessage(t, lastSaid) && now() - lastSaidAt < REPEAT_QUIET_MS)) return
         lastSaid = t
         lastSaidAt = now()
         speak(t)
@@ -387,6 +428,11 @@ class Pilot(
         val first = beingChecked.isEmpty()
         beingChecked.add(sentence)
         gate.asked()
+        asking?.let { about ->
+            // Not a new task: the answer to what SpaceJump has just asked.
+            if (mayPlan && lines.isNotEmpty()) weigh(sentence, lines, about)
+            return
+        }
         val why = when {
             !mayPlan || lines.isEmpty() -> return
             !first || early != null -> "an earlier sentence is still being checked"
@@ -419,6 +465,8 @@ class Pilot(
     /** The sentence Gemini was listening to won't come: it wasn't meant for SpaceJump, or it was taken back. */
     fun onUnheard(sentence: Long) {
         beingChecked.remove(sentence)
+        taken.remove(sentence)
+        answering.remove(sentence)?.job?.cancel()
         early?.takeIf { it.sentence == sentence }?.let {
             early = null
             it.job?.cancel()
@@ -508,6 +556,15 @@ class Pilot(
         if (ear != null && beingChecked.remove(ear.sentence)) {
             gate.heard(ear, together = early?.sentence == ear.sentence)?.let(log)
         }
+        if (ear != null && taken.remove(ear.sentence)) {
+            log("Already answered: Gemini's words for it (\u201C$text\u201D) came later")
+            return
+        }
+        val answer = ear?.let { answering.remove(it.sentence) }
+        if (asking != null) {
+            if (answered(text.trim(), alsoHeard, ear, answer)) return
+        }
+        answer?.job?.cancel()
         offered = checkEarly(text, ear)
         nextGuesses = if (ear != null && !ear.answered && ear.lines.size > 1) ear.lines else emptyList()
         hear(text, final = true, alsoHeard)
@@ -525,8 +582,7 @@ class Pilot(
         }
         if (asking != null) {
             // Only a whole sentence answers: "yes" can't be judged from its first sound.
-            if (!final || heard.isEmpty()) return
-            if (answerAsk(heard, typed = false)) return
+            return
         } else if (countingDown) {
             abandonCountdown()
         }
@@ -589,7 +645,7 @@ class Pilot(
         dropEarly(early, "a typed command came first")
         early = null
         if (asking != null) {
-            if (answerAsk(typed, typed = true)) return
+            if (answered(typed, emptyList(), null, null, typed = true)) return
         } else if (countingDown) {
             abandonCountdown()
         }
@@ -638,38 +694,183 @@ class Pilot(
         }
     }
 
+    /** What is being asked, for whoever has to make sense of the answer. Null when nothing is. */
+    val question: Question? get() = asked?.takeIf { asking != null }?.let { Question(it.question, it.about, it.yesLabel, it.lines.noLabel) }
+
+    private var saying: String? = null
+    private var quietSince = -1_000_000L
+
+    /** SpaceJump's voice says [text] now, or has gone quiet. */
+    fun voice(text: String?) {
+        if (text == null) quietSince = now()
+        saying = text
+    }
+
+    /** The step in plain English, with who it reaches. */
+    private val Approval.about: String
+        get() = summary + (to?.let { ", to $it" } ?: "") + (app?.let { ", in $it" } ?: "")
+
     /**
-     * The user answered a step that waits for their yes. True when the sentence was the answer;
-     * false when it was something else, which drops the step and is handled as a new request.
+     * The user said or typed something while a step waits for their yes. The question stays open
+     * until the meaning is known. False when it is another command altogether, which drops the step.
      */
-    private fun answerAsk(heard: String, typed: Boolean): Boolean {
+    private fun answered(text: String, others: List<String>, ear: SecondEar?, by: Answering?, typed: Boolean = false): Boolean {
         val waiting = asking ?: return false
-        when (Consent.parse(heard)) {
-            Consent.Answer.YES -> {
-                // The question never holds a yes word, so this only catches a garbled echo of it.
-                if (!typed && Echo.isEcho(heard, lastSaid)) {
-                    log("Ignored, it sounded like my own voice: $heard")
-                    return true
-                }
-                log("${if (typed) "Typed" else "Heard"}: $heard (yes)")
-                waiting.complete(true)
+        val heard = if (typed) text else shortCommand(text)
+        if (heard.isEmpty()) return true
+        // An answer to an earlier question can take this one back, but never approve it.
+        val late = by != null && by.about !== waiting
+        val others = if (ear?.answered == true) emptyList() else others
+        val question = question ?: return false
+        // The phone's own recognizer can't tell when a sentence began, so what comes right after the voice counts as over it.
+        val over = !typed && (ear?.overVoice ?: (saying != null || now() - quietSince < VOICE_TAIL_MS))
+        if (over && Echo.mightBe(heard, lastSaid)) {
+            log("Ignored, it could be my own voice asking: $heard")
+            return true
+        }
+        val plain = question.settles(heard) ?: Consent.Answer.NO.takeIf { others.any { question.settles(it) == Consent.Answer.NO } }
+        val sure = when (plain) {
+            Consent.Answer.YES -> Consent.Meaning.YES
+            Consent.Answer.NO -> Consent.Meaning.NO
+            null -> null
+        }
+        val lines = ear?.lines?.ifEmpty { null } ?: (listOf(heard) + others)
+        when {
+            sure != null -> {
+                by?.job?.cancel()
+                meant(sure, heard, lines, waiting, late, typed)
             }
-            Consent.Answer.NO -> {
-                log("${if (typed) "Typed" else "Heard"}: $heard (no)")
-                waiting.complete(false)
-            }
-            null -> {
-                // An offer to remember just goes away; a waiting step is dropped like the countdown.
-                if (asked?.risk == Risk.REMEMBER) {
-                    waiting.complete(false)
-                } else {
-                    abandonCountdown()
-                }
+            QuickCommand.match(heard) != null || FastPath.parse(heard) != null -> {
+                by?.job?.cancel()
+                abandonCountdown()
                 return false
+            }
+            ShortWords.onlyFiller(heard) -> log("Ignored: $heard")
+            ear?.means != null -> {
+                by?.job?.cancel()
+                meant(ear.means.unlessOver(over), heard, listOf(heard), waiting, late, typed)
+            }
+            else -> {
+                val a = by ?: weigh(--typedAnswers, lines, waiting)
+                a.job?.takeIf { by != null }?.cancel()
+                weighing++
+                scope.launch {
+                    try {
+                        val left = a.at + MEANING_WAIT_MS - now()
+                        val meaning = withTimeoutOrNull(left.coerceAtLeast(1)) { a.meaning.await() } ?: Consent.Meaning.UNCLEAR
+                        if (asking === waiting) meant(meaning.unlessOver(over), heard, lines, waiting, late, typed)
+                    } finally {
+                        weighing--
+                    }
+                }
             }
         }
         return true
     }
+
+    /** A yes that had to be worked out from words said over SpaceJump's own voice isn't sure enough. */
+    private fun Consent.Meaning.unlessOver(over: Boolean) = if (over && this == Consent.Meaning.YES) Consent.Meaning.UNCLEAR else this
+
+    /** Numbers for answers that came without one of their own, apart from the listener's. */
+    private var typedAnswers = 0L
+
+    /**
+     * Asks the brain what an answer means, from the lines the phone wrote down. When a sentence is
+     * still with Gemini, a no counts at once and a yes after [YES_WAIT_MS], so a slow answer from
+     * Google doesn't leave the question hanging.
+     */
+    private fun weigh(sentence: Long, lines: List<String>, about: CompletableDeferred<Boolean>): Answering {
+        val a = Answering(about, lines, now())
+        val approval = asked
+        scope.launch {
+            val meaning = try {
+                meaningOf(lines, approval)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                log("Couldn't work out the answer from the phone's words: ${e.message?.take(80)}")
+                Consent.Meaning.UNCLEAR
+            }
+            a.meaning.complete(meaning)
+        }
+        if (sentence > 0) {
+            answering[sentence] = a
+            a.job = scope.launch {
+                val meaning = a.meaning.await()
+                if (meaning != Consent.Meaning.NO && meaning != Consent.Meaning.YES) return@launch
+                if (meaning == Consent.Meaning.YES) delay((a.at + YES_WAIT_MS - now()).coerceAtLeast(0))
+                if (asking !== about || answering.remove(sentence) == null) return@launch
+                beingChecked.remove(sentence)
+                taken.add(sentence)
+                meant(meaning, lines.joinToString(" / "), lines, about, late = false, typed = false)
+            }
+        }
+        return a
+    }
+
+    private suspend fun meaningOf(lines: List<String>, approval: Approval?): Consent.Meaning {
+        approval ?: return Consent.Meaning.UNCLEAR
+        val nothing = Screen(0, 0, emptyList(), "", "", keyboard = false, jpeg = null, takenAt = 0)
+        val request = PlanRequest("", speaking = false, history = emptyList(), screen = nothing, answer = AnswerCheck(approval.question, approval.about, lines))
+        var meaning = Consent.Meaning.UNCLEAR
+        gate.asked()
+        planner.plan(request) { if (it is Move.Answered) meaning = it.means }
+        return meaning
+    }
+
+    /** Acts on what the answer means. Only a yes to this very question lets the step run. */
+    private fun meant(
+        meaning: Consent.Meaning, heard: String, lines: List<String>, waiting: CompletableDeferred<Boolean>, late: Boolean, typed: Boolean,
+    ) {
+        val how = if (typed) "Typed" else "Heard"
+        when (meaning) {
+            Consent.Meaning.YES -> when {
+                late -> log("Ignored, it answered an earlier question: $heard")
+                else -> {
+                    log("$how: $heard (yes)")
+                    waiting.complete(true)
+                }
+            }
+            Consent.Meaning.NO -> {
+                log("$how: $heard (no)")
+                waiting.complete(false)
+            }
+            Consent.Meaning.CHANGE -> {
+                log("$how: $heard (not that: a change)")
+                correct(heard, lines, waiting, typed)
+            }
+            Consent.Meaning.UNCLEAR -> {
+                log("$how: $heard (not clear, still waiting for an answer)")
+                if (late || toldUnclear) return
+                toldUnclear = true
+                askUntil = now() + askTimeoutMs
+                asked?.let { say(it.lines.didntCatch(it.yesLabel), always = true) }
+            }
+        }
+    }
+
+    /** The user wants the step done another way: it's dropped, and their words go on as a correction of the same task. */
+    private fun correct(heard: String, lines: List<String>, waiting: CompletableDeferred<Boolean>, typed: Boolean) {
+        val m = mission
+        val move = askedMove
+        val step = asked?.let(::stepKey)
+        if (asked?.risk == Risk.REMEMBER || m == null || move == null) {
+            waiting.complete(false)
+        } else {
+            m.history.add(move to "not done: the user corrected it, do what their LATEST words say")
+            abandonCountdown()
+        }
+        linger?.cancel()
+        linger = null
+        live = null
+        nextAlso = lines.filter { !Words.same(it, heard) }.take(3)
+        sentence(heard, heard, null, typed)
+        if (m != null && mission === m) m.corrected = step
+        tick()
+    }
+
+    /** What a step does and to whom, to tell whether it is the same one again. */
+    private fun stepKey(a: Approval) = "${a.summary} ${a.to.orEmpty()}"
 
     private fun heardLine(text: String, l: Lines, typed: Boolean = false) {
         val what = if (typed) "Typed" else "Heard"
@@ -857,6 +1058,9 @@ class Pilot(
             current.pausedAt = null
             current.typedGoal = typed
             current.noteShown = null
+            current.wrongSends = 0
+            current.unnamed = null
+            current.corrected = null
             current.lines = linesFor(heard, current.lines)
             current
         } else {
@@ -941,6 +1145,7 @@ class Pilot(
     private fun abandonCountdown() {
         asking = null
         asked = null
+        askedMove = null
         countingDown = false
         running = null
         mission?.endedAt = now()
@@ -1369,7 +1574,11 @@ class Pilot(
             // after a message. That can be "done", not a circle, so the model is asked once before giving up.
             var doneCheck = false
             if (before != null && before.size >= MAX_VISITS - 1) {
-                if (doneChecked || !lastStepWorked(m)) throw m.gaveUp("I kept coming back to the same screen")
+                if (doneChecked || !lastStepWorked(m)) {
+                    // Stopped short of a message it had wrong: say what is missing rather than that it gave up.
+                    if (m.wrongSends > 0) throw m.handBack { whatsMissing(Risk.SEND) }
+                    throw m.gaveUp("I kept coming back to the same screen")
+                }
                 doneChecked = true
                 doneCheck = true
                 log("Same screen after a step that worked: asking whether the task is done")
@@ -1657,7 +1866,7 @@ class Pilot(
                             m.wantLook = true
                             break
                         }
-                        is Move.HeardAs -> Unit
+                        is Move.HeardAs, is Move.Answered -> Unit
                         is Move.Remember -> learn(m, move)
                         is Move.Forget -> forget(m, move)
                         else -> {
@@ -1677,6 +1886,10 @@ class Pilot(
                                     act = Anchor.follow(move, planned, fresh) ?: break
                                     base = fresh
                                 }
+                            } else if (touched && move is Move.Type && !Guard.paymentAction(move, screen)) {
+                                // The tap before it may have opened another box: whether this is a search
+                                // or a message, and to whom, depends on the screen as it is now.
+                                base = withBox(screen.pkg) ?: screen
                             } else if (planned.contentPrint != screen.contentPrint && dependsOnLayout(move)) {
                                 act = Anchor.follow(move, planned, screen) ?: break
                             }
@@ -1827,7 +2040,63 @@ class Pilot(
         return after.samePlace(before)
     }
 
-    private suspend fun carryOut(move: Move, m: Mission, screen: Screen, budget: Budget): Boolean {
+    /** The screen now, waiting a moment for a chat app's page with its text box to open. Null when it can't be read. */
+    private suspend fun withBox(from: String): Screen? {
+        var fresh: Screen? = null
+        for (n in 1..BOX_TRIES) {
+            fresh = try {
+                phone.capture(includeImage = false)
+            } catch (e: PhoneException) {
+                return null
+            }
+            if (!Guard.isChatApp(from) || fresh.elements.any { it.editable }) break
+            delay(BOX_WAIT_MS)
+        }
+        return fresh
+    }
+
+    /** A send that must not go ahead as planned: the brain hears why, and after a few the user hears what is missing. */
+    private fun wrongSend(m: Mission, move: Move, why: String): Boolean {
+        remember(m, move, "refused: $why")
+        log("Refused: $why")
+        if (++m.wrongSends >= MAX_WRONG_SENDS) {
+            m.wrongSends = 0
+            throw m.handBack { whatsMissing(Risk.SEND) }
+        }
+        return false
+    }
+
+    /**
+     * Who a message really goes to is whose chat is open. Gives the question that person's name, or
+     * returns why it can't be asked at all.
+     */
+    private fun addressed(a: Approval, move: Move, screen: Screen, m: Mission): Pair<Approval?, String> {
+        if (a.risk != Risk.SEND || screen.pkg !in PaymentPolicy.chatFirst || Guard.messageBox(screen) == null) return a to ""
+        val chat = Chat.of(screen)
+        if (chat == null) {
+            log("Couldn't read whose chat is open. The top of the screen has: ${Chat.describeHeader(screen)}")
+            return a to ""
+        }
+        if (chat.own) return a.copy(to = m.lines.ownChat) to ""
+        val name = chat.title
+        if (move.forSelf && (chat.marksKnown || m.unnamed != name)) {
+            m.unnamed = name
+            return null to "the message is for the user themselves, but this chat reads \"$name\". Go back and open their own chat"
+        }
+        val said = (listOf(m.goal()) + m.alsoHeard + memory.relevant(m.goal()).map { it.means }).joinToString("\n")
+        if (Chat.named(name, said)) return a.copy(to = name) to ""
+        if (m.unnamed != name) {
+            m.unnamed = name
+            return null to "this is the chat with \"$name\", a name the user didn't say. If they meant themselves, open their own chat; " +
+                "if they meant someone else, open that chat; if you can't tell, reply asking who. Only if you're sure it is \"$name\", do it again"
+        }
+        return a.copy(to = name, unsure = true) to ""
+    }
+
+    private suspend fun carryOut(step: Move, m: Mission, screen: Screen, budget: Budget): Boolean {
+        // WhatsApp's search finds chats while typing: its Enter key isn't needed.
+        val finding = step is Move.Type && step.submit && screen.pkg in PaymentPolicy.chatFirst && Chat.searching(screen)
+        val move = if (finding) (step as Move.Type).copy(submit = false) else step
         Guard.forbidden(move, screen, selfPkg)?.let {
             remember(m, move, "refused: $it")
             log("Refused: $it")
@@ -1872,7 +2141,35 @@ class Pilot(
             return false
         }
         val typedHere = m.typed?.takeIf { m.typedIn == screen.pkg }
-        Guard.review(move, screen, typedHere)?.let { confirm(it.copy(lines = m.lines)) }
+        if (move is Move.Type && Chat.searching(screen) && move.markedSensitive) {
+            return wrongSend(m, move, "this is the search box, so nothing typed here is a message. Open the chat first")
+        }
+        if (move is Move.Type && move.submit && !move.markedSensitive && move.recipient == null &&
+            screen.pkg in PaymentPolicy.chatFirst && Guard.messageBox(screen) != null
+        ) {
+            // Meant for a search, most likely: here it would go out as a message.
+            return wrongSend(
+                m, move,
+                "this box writes a message to \"${Chat.of(screen)?.title ?: "whoever this chat is with"}\", it doesn't search. To find a chat, go back and use search. To send this as a message, say so with sensitive and to",
+            )
+        }
+        Guard.review(move, screen, typedHere)?.let { review ->
+            val (approval, why) = addressed(review.copy(lines = m.lines), move, screen, m)
+            if (approval == null) return wrongSend(m, move, why)
+            if (m.corrected == stepKey(approval)) {
+                return wrongSend(m, move, "the user has just corrected exactly this step. Read their LATEST words again")
+            }
+            if (m.asks >= MAX_ASKS) {
+                m.asks = 0
+                log("Asked $MAX_ASKS times without a yes, so I stopped")
+                throw m.handBack { whatsMissing(approval.risk) }
+            }
+            m.asks++
+            askedMove = move
+            confirm(approval)
+            m.asks = 0
+            m.wrongSends = 0
+        }
         if (budget.moves >= MAX_MOVES) throw m.gaveUp("Stopped after $MAX_MOVES moves")
         if (budget.total >= MAX_GOAL_MOVES) throw m.gaveUp("Stopped after $MAX_GOAL_MOVES moves in all")
         budget.moves++
@@ -1907,7 +2204,7 @@ class Pilot(
                 if (mission === m) m.stepsShown.add((if (m.lines.telugu) "$detail $step" else "$step $detail").trim())
                 onStep(step, detail)
             }
-            if (move is Move.Type && move.submit) phone.waitChange(screen.fingerprint, SUBMIT_WAIT_MS)
+            if (move is Move.Type && (move.submit || finding)) phone.waitChange(screen.fingerprint, SUBMIT_WAIT_MS)
             true
         } catch (e: PhoneException) {
             remember(m, move, "failed$what: ${e.message}")
@@ -2015,15 +2312,27 @@ class Pilot(
         val answer = CompletableDeferred<Boolean>()
         asking = answer
         asked = approval
-        say(approval.question)
-        log("Asking: ${approval.summary}")
+        toldUnclear = false
+        askUntil = now() + timeoutMs
+        say(approval.question, always = true)
+        log("Asking: ${approval.summary}" + if (talking) ", out loud: ${approval.question}" else ", on the card only: you asked me to be quiet")
         show(AgentStatus(Phase.CONFIRMING, approval.title, approval.where.orEmpty(), approval = approval), approval.lines)
         return try {
-            withTimeoutOrNull(timeoutMs) { answer.await() }
+            var yes: Boolean? = null
+            val latest = now() + timeoutMs * 2 + ANSWER_GRACE_MS
+            while (yes == null) {
+                val left = askUntil - now()
+                // An answer that was given in time still counts, though its meaning takes a moment.
+                val pending = weighing > 0 || beingChecked.isNotEmpty()
+                if (left <= 0 && !(pending && now() < latest)) break
+                yes = withTimeoutOrNull(if (left > 0) left else 100) { answer.await() }
+            }
+            yes
         } finally {
             if (asking === answer) {
                 asking = null
                 asked = null
+                askedMove = null
             }
         }
     }

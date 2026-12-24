@@ -30,7 +30,9 @@ object AppNotes {
         ),
         Note(
             "WhatsApp", setOf("com.whatsapp", "com.whatsapp.w4b"), setOf("whatsapp"),
-            "The search icon is at the top of the Chats list. Open the right chat by its exact name; when two look alike, ask. " +
+            "The search icon is at the top of the Chats list. Typing in search only finds chats, it sends nothing. " +
+                "Open the right chat by its exact name; when two look alike, ask. Before typing a message, check the name at the top is who the user asked for; if it isn't, go back. " +
+                "A message for the user themselves goes to their own chat, marked (You): if it isn't in the list, tap New chat, where it's at the top as \"Message yourself\". " +
                 "The message box is at the bottom and the send arrow appears after typing. Sending and calling wait for the user's yes.",
         ),
     )

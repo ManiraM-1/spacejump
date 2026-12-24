@@ -490,8 +490,9 @@ class SpaceJumpService : AccessibilityService() {
             },
             onVoices = { telugu ->
                 pilot?.speaksTelugu = telugu
-                if (!telugu) SessionBus.add("This phone has no Telugu voice, so replies are in English")
+                SessionBus.add(if (telugu) "Telugu voice ready" else "This phone has no Telugu voice, so replies are in English")
             },
+            onEnded = { speech?.voiceEnded() },
         )
         speaker = voice
 
@@ -629,6 +630,7 @@ class SpaceJumpService : AccessibilityService() {
             },
             onWaiting = { sentence, lines, mayPlan -> agent.onGuess(sentence, lines, mayPlan) },
             onUnheard = { sentence -> agent.onUnheard(sentence) },
+            question = { agent.question },
             onProblem = { problem ->
                 SessionBus.add(problem)
                 statusOverlay.update(AgentStatus(com.spacejump.app.agent.Phase.ERROR, "Speech", problem))
@@ -801,6 +803,7 @@ class SpaceJumpService : AccessibilityService() {
     /** SpaceJump started or stopped talking. TalkBack waits for it to finish. */
     private fun spoke(text: String?) {
         speakingNow = text
+        pilot?.voice(text)
         if (text != null) {
             lastSaid = text
             lastSaidAt = SystemClock.elapsedRealtime()

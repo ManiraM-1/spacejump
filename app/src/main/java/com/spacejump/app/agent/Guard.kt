@@ -71,6 +71,8 @@ object Guard {
         "గూగుల్ పే", "ఫోన్‌పే", "పేటీఎం",
     ).map { Words.of(it) }
 
+    fun isChatApp(pkg: String): Boolean = pkg in chatApps
+
     private fun labels(e: Element) = Words.of(e.name) + listOf("|") + Words.of(e.ref)
 
     fun paymentScreen(elements: List<Element>): Boolean = elements.any { e ->
@@ -105,6 +107,10 @@ object Guard {
         if (screen.elements.any { it !== box && it.role != "text" && paymentTarget(it) }) return null
         return box
     }
+
+    /** The message box is named in a language this app knows. */
+    fun namesItsBox(screen: Screen): Boolean =
+        messageBox(screen)?.let { Words.of(it.name.substringBefore(": ")) in messageBoxNames } == true
 
     fun paymentAction(move: Move, screen: Screen): Boolean {
         if (paymentScreen(screen.elements)) return true
@@ -147,6 +153,8 @@ object Guard {
         return when (move) {
             is Move.Type -> {
                 if (!move.submit && !move.markedSensitive) return null
+                // Words in a chat app's search box find a chat; they aren't sent to anyone.
+                if (Chat.searching(screen)) return null
                 if (!move.markedSensitive && !sendsOnSubmit(screen)) return null
                 Approval(Risk.SEND, move.text, to, app, move.text)
             }

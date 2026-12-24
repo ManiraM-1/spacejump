@@ -7,9 +7,25 @@ package com.spacejump.app.agent
 object Consent {
     enum class Answer { YES, NO }
 
+    /**
+     * What an answer that isn't a plain yes or no means, worked out from the question and the sound
+     * of it rather than from a list of words. Only [YES] lets a step run.
+     */
+    enum class Meaning {
+        YES, NO,
+        /** They want it done another way, or something else. */
+        CHANGE,
+        UNCLEAR;
+
+        companion object {
+            fun of(word: String): Meaning = values().firstOrNull { it.name.equals(word.trim(), ignoreCase = true) } ?: UNCLEAR
+        }
+    }
+
     private const val MAX_WORDS = 5
 
-    private val fillers = setOf("please", "hey", "um", "uh", "spacejump", "bro", "ra", "andi", "just")
+    /** Said to be friendly or to think: they never change what an answer means. */
+    internal val fillers = setOf("please", "hey", "um", "uh", "spacejump", "bro", "ra", "andi", "just")
 
     private val yes = phrases(
         "yes", "yeah", "yep", "yup", "ya", "yea", "sure", "ok", "okay", "confirm", "confirmed", "correct",

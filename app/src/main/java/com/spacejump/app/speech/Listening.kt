@@ -13,6 +13,8 @@ interface Listening {
     var muted: Boolean
     /** TalkBack just read [text] out for SpaceJump: the mic may hear it, so it isn't taken as words to act on. */
     fun readOut(text: String) {}
+    /** The sound of SpaceJump's voice has just stopped ([speaking] clears a moment later). */
+    fun voiceEnded() {}
     /** Forgets sentences already said that are still being checked: the user pressed Stop. */
     fun dropWaiting() {}
     fun start()

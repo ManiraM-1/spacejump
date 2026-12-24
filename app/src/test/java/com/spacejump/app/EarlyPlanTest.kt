@@ -104,7 +104,7 @@ class EarlyPlanTest {
         )
         private val waits = ArrayDeque<Long>()
         val desk = SentenceDesk(
-            hear = if (!gemini) null else { _, guesses, _ ->
+            hear = if (!gemini) null else { _, guesses, _, _ ->
                 guessesSent.add(guesses)
                 left.removeFirst().also { waits.addLast(it.ms) }.result
             },

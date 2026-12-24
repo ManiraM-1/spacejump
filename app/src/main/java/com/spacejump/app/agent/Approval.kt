@@ -15,6 +15,8 @@ data class Approval(
     val app: String? = null,
     /** The message itself, when the step sends one. */
     val body: String? = null,
+    /** The user didn't say this name: the question makes sure it's the right person. */
+    val unsure: Boolean = false,
     /** The language of the task the step belongs to. */
     val lines: Lines = EnglishLines,
 ) {
@@ -41,8 +43,9 @@ data class Approval(
     val shown: String get() = lines.askSummary(this)
 
     /**
-     * What SpaceJump says out loud. It holds no word that could count as a yes, so the
-     * microphone hearing SpaceJump's own voice can never approve the step.
+     * What SpaceJump says out loud, with the message, the person and the words on the buttons.
+     * Its own voice can't approve the step: words that began while it was speaking count as a yes
+     * only when they are nothing like the words it was saying (see [Echo.mightBe]).
      */
     val question: String get() = lines.askQuestion(this)
 }

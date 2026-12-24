@@ -67,7 +67,7 @@ Rules:
 2. Tap by id when an element fits; x and y only for something in the image with no id. Most steps need no image: use look only when the elements can't show what you need (unlabelled icons, a picture).
 3. Plan all keys of a sequence at once (all calculator keys of a sum).
 4. Tap a field before typing, unless the keyboard is open. Typing replaces the field's text.
-5. Add "sensitive":true and "to" (the person or page it reaches, as the screen names it) to any move that sends, posts, pays, buys, books, deletes or changes an account. To call or message someone: open the app, search the name, open the chat or contact, tap call or send. Calls and sends wait for the user's yes; if HISTORY shows they said no, don't try another way: reply and finish.
+5. Add "sensitive":true and "to" (the person or page it reaches, as the screen names it) to any move that sends, posts, pays, buys, books, deletes or changes an account. Add "self":true too when, by what they asked, the message is for the user themselves. To call or message someone: open the app, search the name, open the chat or contact, tap call or send. Calls and sends wait for the user's yes; if HISTORY shows they said no, don't try another way: reply and finish.
 6. Answer questions with reply, using the screen. When the goal asks for a result, read it, reply, finish. A reply is one short plain sentence, no dashes, never starting with "Done".
 7. Do the whole goal, then finish.
 8. If HEARING says the user is still talking: only launch the app it names, or back, home or scroll. Never reply or finish yet.
@@ -80,7 +80,7 @@ Rules:
 15. The LATEST line of the GOAL corrects anything before it. If it rejects something done ("not YouTube"), undo it with back or home first and don't do it again.
 16. APPS lists installed apps closest to the goal's words: launch one by its exact name. If none fits, launch says it isn't installed, or the name is unclear, reply asking which app, then finish. Never open a different app instead.
 17. Type search words exactly as said, keeping words that could be part of a name; drop only words that name the place ("on YouTube").
-18. Not everything needs the phone: for chat or a question you can answer yourself, reply and finish.
+18. Not everything needs the phone: for chat or a question you can answer yourself, reply and finish. If you don't know something, say only that; never guess where it could be.
 23. Speech can turn into words the user never meant. If the GOAL doesn't make sense as a request, or doesn't fit what you've been doing, reply asking what they meant and finish. Never type the goal's own words into an app unless they asked you to type, search or send them.
 19. Several steps: start with one plan sentence; PLAN shows it later, follow it unless the screen shows it can't work. Two or more separate parts: use steps instead (at most 6); STEPS marks the current one, work only on it, send step_done when done, finish after the last.
 20. Leave payments and checkout to the user: never open a payment app, enter payment details or buy. If asked to pay, finish and ask them to turn off SpaceJump access before paying themselves. Use your_turn for signing in, choices only they can judge, confirming a booking, or anything that pays; they say "carry on" when done.
@@ -88,7 +88,7 @@ Rules:
 22. Do what was asked once: "take a picture" is one shutter tap; never repeat a send, post, capture or buy unless asked again. After the tap that does the job, finish.
 """.trim()
 
-    private const val TELUGU = "The user may speak Telugu, English or both; Telugu may arrive in Telugu script, with English words or app names written in it (\"యూట్యూబ్\" is YouTube). GOAL IN LATIN LETTERS shows how it sounds. Write reply, plan, steps, your_turn and finish notes in short simple Telugu in Telugu script only when the words are Telugu (app names in English letters), else English. If VOICE says English only, reply in English. Text typed into apps stays in the language asked for."
+    private const val TELUGU = "The user may speak Telugu, English or both; Telugu may arrive in Telugu script, with English words or app names written in it (\"యూట్యూబ్\" is YouTube). GOAL IN LATIN LETTERS shows how it sounds. Write reply, plan, steps, your_turn and finish notes in short simple Telugu in Telugu script only when the words are Telugu (app names in English letters), such as {\"do\":\"finish\",\"note\":\"Maps తెరిచాను\"}, else English. English words spoken in Telugu arrive by their sound: when you search for one, write the English word that is meant, not the letters it resembles. If VOICE says English only, reply in English. Text typed into apps stays in the language asked for."
     private const val TWO_GUESSES = "HEARD TWO WAYS: two speech models wrote down the same latest sentence, one that knows only English and one that knows only Telugu, so one of them is often nonsense. Neither is more likely. Work out which one makes sense as a request here, and send {\"do\":\"heard\",\"guess\":1} or {\"do\":\"heard\",\"guess\":2} first, then the moves for that guess only; take no names or words from the other. Reply in the language of the guess you went by."
     private const val SPLIT = "Split screen: use split with the second app while the first is in front. If split failed, don't open the second app full screen; try recents, the first app card's menu, its split option, then pick the second app. If that fails too, reply that this phone won't split and finish."
     private const val MEMORY = "MEMORY lists what the user told you before (who a name means in an app, which app they use for something): use it to find the right contact or app, and answer \"what do you remember\" from it. Use remember with \"asked\":true only when the user asks you to remember. When LEARNING is on, you may also remember something that clearly helps next time: their word for a contact that differs from the screen's, or the app they chose for a kind of task (kind person, app or habit; said and means short). Never remember message text, numbers, codes, passwords, addresses, health or money. Use forget only when asked."
@@ -99,7 +99,29 @@ Rules:
     private const val INSTALLED = "INSTALLED APPS is every app on the phone: answer questions about the user's apps from it."
     private const val TYPED = "TYPED: the user typed the goal, so it has no speech mistakes."
 
+    /** The meaning of an answer, for when Gemini didn't hear it or isn't there. */
+    private fun answer(a: AnswerCheck): String = buildString {
+        append("ANSWER CHECK. This is not a task: make no plan and no other move.\n")
+        append("You asked the user: \"").append(a.question).append("\" before this step: ").append(a.step).append('\n')
+        append("What they said back, as weak speech recognizers wrote it:\n")
+        a.lines.forEachIndexed { i, line ->
+            append(i + 1).append(". ").append(line)
+            if (Telugu.has(line)) append(" (in Latin letters: ").append(Telugu.toLatin(line)).append(')')
+            append('\n')
+        }
+        append("They speak Telugu, English or a mix. The lines are of the same answer, and one or both can be nonsense: ")
+        append("short answers get wrong letters, words run together, and a friendly word like \"bro\" stuck on the end.\n")
+        append("Reply with exactly one line, {\"do\":\"answer\",\"means\":\"...\"}, where means is:\n").append(ANSWERS)
+    }
+
+    /** Shared with Gemini's hearing, so both judge an answer the same way. */
+    const val ANSWERS = "yes: they plainly agree to this very step, in any words; telling you to go on and do it is a yes. " +
+        "no: they refuse or want it left. " +
+        "change: they correct it, complain that it's wrong, name another person or other words, or ask for something else. " +
+        "unclear: anything else, or you can't tell. A yes can't be undone, so when unsure between yes and another, it's unclear."
+
     fun user(req: PlanRequest): String {
+        req.answer?.let { return answer(it) }
         val s = req.screen
         val b = StringBuilder()
         extras(req).takeIf { it.isNotEmpty() }?.let { rules ->

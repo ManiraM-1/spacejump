@@ -22,6 +22,8 @@ class Speaker(
     private val onSpeaking: (String?) -> Unit,
     /** Called once the voices are known: whether the phone can speak Telugu. */
     private val onVoices: (teluguVoice: Boolean) -> Unit = {},
+    /** The sound has just stopped; [onSpeaking] with null follows once its echo is gone. */
+    private val onEnded: () -> Unit = {},
 ) {
     private var english: Locale = Locale.getDefault()
     private var telugu: Locale? = null
@@ -70,6 +72,7 @@ class Speaker(
     private fun finished() {
         main.post {
             if (active > 0 && --active == 0) {
+                onEnded()
                 // The microphone can still catch the end of the sound for a moment.
                 main.postDelayed({ if (active == 0) onSpeaking(null) }, ECHO_TAIL_MS)
             }

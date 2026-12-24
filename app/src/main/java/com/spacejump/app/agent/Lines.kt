@@ -3,6 +3,9 @@ package com.spacejump.app.agent
 import com.spacejump.app.model.Dir
 import com.spacejump.app.model.Move
 
+/** The most of a message that is read out in the question before it is sent. */
+private const val SPOKEN_BODY = 80
+
 /**
  * Everything SpaceJump itself says and shows about a task, in the language the task was asked in.
  * The brain writes its own replies; these are the app's lines around them: the step it is on, the
@@ -120,7 +123,13 @@ interface Lines {
     /** The step in a few words, for the card after it and the countdown. */
     fun askSummary(a: Approval): String
     fun toWhom(where: String): String
-    val sayYesOrNo: String
+    /** The answer couldn't be made out; [yes] is what the card's button says. */
+    fun didntCatch(yes: String): String
+    /** The user's own chat, "Message yourself". */
+    val ownChat: String
+    /** The same step kept coming back without a yes: what is missing, in one line. */
+    fun whatsMissing(risk: Risk): String
+    fun sayYesOrNo(yes: String): String
     fun tapYesOrNo(yes: String): String
     /** Over the running countdown; [what] is [askSummary]. */
     fun goingAhead(what: String, seconds: Int): String
@@ -283,17 +292,29 @@ object EnglishLines : Lines {
     }
     override val noLabel = "No"
     override fun askQuestion(a: Approval) = when (a.risk) {
-        Risk.SEND -> if (a.to != null) "Ready to message ${a.to}. Should I?" else "The message is ready. Should I?"
-        Risk.POST -> "Ready to post this. Should I?"
-        Risk.CALL -> if (a.to != null) "Ready to ring ${a.to}. Should I?" else "Ready to start the call. Should I?"
-        Risk.REMEMBER -> "Should I keep that in mind for next time?"
+        Risk.SEND -> {
+            val message = a.body?.let { "\u201C${it.take(SPOKEN_BODY)}\u201D" } ?: "this message"
+            when {
+                a.unsure -> "This is the chat with ${a.to}, but I didn't hear you say that name. Should I send $message there?"
+                a.to != null -> "Should I send $message to ${a.to}?"
+                else -> "Should I send $message?"
+            }
+        }
+        Risk.POST -> "Should I post this?"
+        Risk.CALL -> if (a.to != null) "Should I call ${a.to}?" else "Should I start this call?"
+        Risk.REMEMBER -> "Should I remember this for next time?"
         Risk.MONEY -> "This step may spend money. Should I?"
         Risk.DESTROY -> "This can't be undone. Should I?"
         Risk.SENSITIVE -> "This step needs your word. Should I?"
     }
     override fun askSummary(a: Approval) = a.summary
     override fun toWhom(where: String) = "To $where"
-    override val sayYesOrNo = "Say \u201Cyes\u201D or \u201Cno\u201D"
+    override fun didntCatch(yes: String) = "I didn't catch that. Say \u201C$yes\u201D or \u201CNo\u201D, or tap the card."
+    override val ownChat = "your own chat"
+    override fun whatsMissing(risk: Risk) =
+        if (risk == Risk.SEND) "I still don't know who this message is for, so nothing was sent. Tell me the person's name and the message."
+        else "I still don't have a clear answer from you, so I didn't do it. Tell me what you'd like instead."
+    override fun sayYesOrNo(yes: String) = "Say \u201C${yes.lowercase()}\u201D or \u201Cno\u201D"
     override fun tapYesOrNo(yes: String) = "The mic is muted: tap No or $yes"
     override fun goingAhead(what: String, seconds: Int) =
         (if (what.startsWith("Send")) "Sending in " else "Going ahead in ") + seconds
@@ -335,7 +356,7 @@ object TeluguLines : Lines {
         is Move.YourTurn -> yourTurn
         is Move.Remember -> "గుర్తు పెట్టుకుంటున్నాను"
         is Move.Forget -> "మర్చిపోతున్నాను"
-        is Move.HeardAs -> "వింటున్నాను"
+        is Move.HeardAs, is Move.Answered -> "వింటున్నాను"
         Move.Look -> "స్క్రీన్ చూస్తున్నాను"
     }
 
@@ -465,8 +486,8 @@ object TeluguLines : Lines {
 
     override fun askTitle(a: Approval) = when (a.risk) {
         Risk.SEND -> "ఈ మెసేజ్ పంపాలా?"
-        Risk.POST -> "ఇది పోస్ట్ చేయాలా?"
-        Risk.CALL -> "ఈ కాల్ చేయాలా?"
+        Risk.POST -> "ఇది పోస్ట్ చెయ్యాలా?"
+        Risk.CALL -> "ఈ కాల్ చెయ్యాలా?"
         Risk.REMEMBER -> "ఇది గుర్తు పెట్టుకోవాలా?"
         Risk.MONEY, Risk.DESTROY, Risk.SENSITIVE -> "\u201C${a.target.take(30)}\u201D నొక్కాలా?"
     }
@@ -480,18 +501,25 @@ object TeluguLines : Lines {
         Risk.POST -> "పోస్ట్ చెయ్యి"
         Risk.CALL -> "కాల్ చెయ్యి"
         Risk.REMEMBER -> "గుర్తు పెట్టుకో"
-        else -> "అవును"
+        else -> "చెయ్యి"
     }
     override val noLabel = "వద్దు"
-    // Like the English ones, these hold no word that counts as a yes (see [Approval.question]).
+    // Asked the way people ask it, with the words on the buttons (see [Approval.question]).
     override fun askQuestion(a: Approval) = when (a.risk) {
-        Risk.SEND -> if (a.to != null) "${a.to} కి మెసేజ్ రెడీగా ఉంది. ముందుకు వెళ్లనా?" else "మెసేజ్ రెడీగా ఉంది. ముందుకు వెళ్లనా?"
-        Risk.POST -> "పోస్ట్ రెడీగా ఉంది. ముందుకు వెళ్లనా?"
-        Risk.CALL -> if (a.to != null) "${a.to} కి కాల్ రెడీగా ఉంది. ముందుకు వెళ్లనా?" else "కాల్ రెడీగా ఉంది. ముందుకు వెళ్లనా?"
-        Risk.REMEMBER -> "ఇది తర్వాతి కోసం మనసులో ఉంచుకోనా?"
-        Risk.MONEY -> "దీనికి డబ్బు ఖర్చు కావచ్చు. ముందుకు వెళ్లనా?"
-        Risk.DESTROY -> "దీన్ని మళ్లీ వెనక్కి తీసుకోలేరు. ముందుకు వెళ్లనా?"
-        Risk.SENSITIVE -> "ఈ స్టెప్‌కి మీ మాట కావాలి. ముందుకు వెళ్లనా?"
+        Risk.SEND -> {
+            val message = a.body?.let { "\u201C${it.take(SPOKEN_BODY)}\u201D అని" } ?: "ఈ మెసేజ్"
+            when {
+                a.unsure -> "ఇది ${a.to} చాట్, కానీ ఆ పేరు మీరు చెప్పినట్టు వినిపించలేదు. $message ఇక్కడ పంపాలా, వద్దా?"
+                a.to != null -> "${a.to} కి $message పంపాలా, వద్దా?"
+                else -> "$message పంపాలా, వద్దా?"
+            }
+        }
+        Risk.POST -> "ఇది పోస్ట్ చెయ్యాలా, వద్దా?"
+        Risk.CALL -> if (a.to != null) "${a.to} కి కాల్ చెయ్యాలా, వద్దా?" else "ఈ కాల్ చెయ్యాలా, వద్దా?"
+        Risk.REMEMBER -> "ఇది గుర్తు పెట్టుకోవాలా, వద్దా?"
+        Risk.MONEY -> "దీనికి డబ్బు ఖర్చు కావచ్చు. చెయ్యాలా, వద్దా?"
+        Risk.DESTROY -> "దీన్ని మళ్లీ వెనక్కి తీసుకోలేరు. చెయ్యాలా, వద్దా?"
+        Risk.SENSITIVE -> "ఇది మీరు చెబితేనే చేస్తాను. చెయ్యాలా, వద్దా?"
     }
     override fun askSummary(a: Approval) = when {
         a.risk == Risk.REMEMBER -> "గుర్తు: ${a.body.orEmpty().take(60)}"
@@ -500,7 +528,12 @@ object TeluguLines : Lines {
     }
     private const val SENDING = " పంపడం"
     override fun toWhom(where: String) = "ఎవరికి: $where"
-    override val sayYesOrNo = "\u201Cఅవును\u201D లేదా \u201Cవద్దు\u201D అనండి"
+    override fun didntCatch(yes: String) = "మీ జవాబు అర్థం కాలేదు. \u201C$yes\u201D లేదా \u201C$noLabel\u201D అనండి, లేదా కార్డ్ మీద నొక్కండి."
+    override val ownChat = "మీ సొంత చాట్"
+    override fun whatsMissing(risk: Risk) =
+        if (risk == Risk.SEND) "మెసేజ్ ఎవరికో నాకు ఇంకా తెలియలేదు, అందుకే ఏమీ పంపలేదు. ఆ మనిషి పేరు, మెసేజ్ చెప్పండి."
+        else "మీ జవాబు నాకు స్పష్టంగా తెలియలేదు, అందుకే ఆ పని చేయలేదు. బదులుగా ఏం చేయాలో చెప్పండి."
+    override fun sayYesOrNo(yes: String) = "\u201C$yes\u201D లేదా \u201C$noLabel\u201D అనండి"
     override fun tapYesOrNo(yes: String) = "మైక్ ఆఫ్‌లో ఉంది: $noLabel లేదా $yes నొక్కండి"
     override fun goingAhead(what: String, seconds: Int) =
         if (what.endsWith(SENDING)) "$seconds సెకన్లలో పంపుతాను" else "$seconds సెకన్లలో చేస్తాను"

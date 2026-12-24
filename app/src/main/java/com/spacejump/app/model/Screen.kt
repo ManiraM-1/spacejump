@@ -118,7 +118,12 @@ data class PlanRequest(
     val stuck: Boolean = false,
     /** The last step worked but left the screen looking the same: is the request already done? */
     val doneCheck: Boolean = false,
+    /** Not a task: only what the user's answer to a question means. Everything else here is then left out. */
+    val answer: AnswerCheck? = null,
 )
+
+/** SpaceJump asked [question] before doing [step], and the user's answer was written down as [lines]. */
+data class AnswerCheck(val question: String, val step: String, val lines: List<String>)
 
 /** Tiny brightness pictures of screens and how far apart two of them are. */
 object Looks {

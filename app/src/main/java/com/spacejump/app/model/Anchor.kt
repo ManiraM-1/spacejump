@@ -18,7 +18,7 @@ object Anchor {
             is Move.Tap -> {
                 val old = before.element(move.id) ?: return null
                 val found = find(old, before, now) ?: return null
-                Move.Tap(found.id, move.sensitive)
+                Move.Tap(found.id, move.sensitive, move.to, move.self)
             }
             is Move.TapAt -> {
                 val x = before.px(move.gx)

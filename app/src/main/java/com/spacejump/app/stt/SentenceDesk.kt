@@ -1,7 +1,9 @@
 package com.spacejump.app.stt
 
 import com.spacejump.app.agent.Consent
+import com.spacejump.app.agent.Echo
 import com.spacejump.app.agent.FastPath
+import com.spacejump.app.agent.Question
 import com.spacejump.app.agent.QuickCommand
 import com.spacejump.app.agent.SameWords
 import com.spacejump.app.agent.SecondEar
@@ -19,7 +21,7 @@ import com.spacejump.app.stt.core.GeminiEar
  */
 class SentenceDesk(
     /** Null when there's no Google key. */
-    private val hear: ((FloatArray, List<String>, List<String>) -> GeminiEar.Result)?,
+    private val hear: ((FloatArray, List<String>, List<String>, Question?) -> GeminiEar.Result)?,
     private val background: (() -> Unit) -> Unit,
     private val main: (() -> Unit) -> Unit,
     private val clock: () -> Long,
@@ -35,6 +37,8 @@ class SentenceDesk(
     private val onUnheard: (Long) -> Unit,
     private val onFinal: (String, List<String>, SecondEar?) -> Unit,
     private val onNote: (String) -> Unit,
+    /** What SpaceJump is waiting for an answer to, so Gemini can hear the sentence as that answer. */
+    private val question: () -> Question? = { null },
 ) {
     companion object {
         /** After a used-up free allowance or no internet, Gemini rests a while. */
@@ -55,27 +59,44 @@ class SentenceDesk(
      * One finished sentence: [text] is the words of the model that was picked, [other] the other
      * model's. [english] and [telugu] are the same two by model.
      */
-    fun sentence(audio: FloatArray, text: String, other: String?, english: String? = null, telugu: String? = null) {
+    fun sentence(audio: FloatArray, text: String, other: String?, english: String? = null, telugu: String? = null,
+        /** What SpaceJump was saying when this sentence began, or null when it was quiet. */
+        over: String? = null,
+    ) {
         val lines = guesses(english, telugu).ifEmpty { guesses(text, other) }
+        val asked = question()
+        if (asked != null) {
+            val both = listOfNotNull(text.takeIf { it.isNotBlank() }, other?.takeIf { it.isNotBlank() })
+            if (over != null && both.any { Echo.mightBe(it, over) }) {
+                onNote("Ignored, it could be my own voice asking: $text")
+                return
+            }
+            // The phone's own words settle it, in either language's line: no need to ask anyone.
+            both.firstOrNull { asked.settles(it) == Consent.Answer.NO || asked.button(it) != null }?.let { answer ->
+                deliver(answer, both - answer, SecondEar(++count, both, overVoice = over != null))
+                return
+            }
+        }
         if (audio.size < MIN_EAR_SAMPLES || quick(text)) {
             if (waiting.isNotEmpty() && QuickCommand.match(text) in takesBack && !muted() && !soundsLikeMe(text, listOfNotNull(other))) {
                 dropWaiting("you said \u201C${text.trim()}\u201D")
             }
-            deliver(text, listOfNotNull(other), null)
+            deliver(text, listOfNotNull(other), if (asked != null) SecondEar(++count, lines, overVoice = over != null) else null)
             return
         }
         val id = ++count
         val hear = hear?.takeIf { clock() >= restUntil }
         if (hear == null) {
-            deliver(text, listOfNotNull(other), SecondEar(id, lines))
+            deliver(text, listOfNotNull(other), SecondEar(id, lines, overVoice = over != null))
             return
         }
         waiting[id] = text
-        onWaiting(id, lines, !muted() && !soundsLikeMe(text, listOfNotNull(other)))
+        // Words said over the question need Gemini's ear: what the phone wrote may be the question itself.
+        onWaiting(id, lines, (asked == null || over == null) && !muted() && !soundsLikeMe(text, listOfNotNull(other)))
         val names = apps()
         background {
-            val result = hear(audio, lines, names)
-            main { answered(id, text, other, lines, result) }
+            val result = hear(audio, lines, names, asked)
+            main { answered(id, text, other, lines, result, over != null) }
         }
     }
 
@@ -88,7 +109,7 @@ class SentenceDesk(
         }
     }
 
-    private fun answered(id: Long, text: String, other: String?, lines: List<String>, result: GeminiEar.Result) {
+    private fun answered(id: Long, text: String, other: String?, lines: List<String>, result: GeminiEar.Result, overVoice: Boolean) {
         // Taken back while Gemini was listening: its words come too late.
         if (waiting.remove(id) == null) return
         when (result) {
@@ -101,10 +122,10 @@ class SentenceDesk(
                         onUnheard(id)
                         onFinal("", emptyList(), null)
                     }
-                    result.said.isBlank() -> deliver(text, listOfNotNull(other), SecondEar(id, lines, ms = result.ms))
+                    result.said.isBlank() -> deliver(text, listOfNotNull(other), SecondEar(id, lines, ms = result.ms, overVoice = overVoice))
                     else -> deliver(
                         result.said, listOfNotNull(text.takeIf { it.isNotBlank() }, other),
-                        SecondEar(id, lines, answered = true, sameAs = result.sameAs, ms = result.ms),
+                        SecondEar(id, lines, answered = true, sameAs = result.sameAs, ms = result.ms, means = result.means, overVoice = overVoice),
                     )
                 }
             }
@@ -126,7 +147,7 @@ class SentenceDesk(
                     SecondEar(
                         id, lines,
                         slow = result.kind == GeminiEar.Trouble.SLOW, quotaUsedUp = result.kind == GeminiEar.Trouble.QUOTA,
-                        today = result.today,
+                        today = result.today, overVoice = overVoice,
                     ),
                 )
             }

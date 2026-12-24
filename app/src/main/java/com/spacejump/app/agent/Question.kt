@@ -1,0 +1,40 @@
+package com.spacejump.app.agent
+
+/**
+ * A step that waits for the user's yes, as whoever makes sense of the answer needs it: what was
+ * [spoken], which [step] it is about in plain English, and what the card's two buttons say.
+ */
+class Question(val spoken: String, val step: String, private val yes: String, private val no: String) {
+
+    /**
+     * The answer, when the phone's own words already settle it: a plain yes or no, or what one of
+     * the card's buttons says, in whatever language the card is. Null when it takes more than that.
+     */
+    fun settles(heard: String): Consent.Answer? = Consent.parse(heard) ?: button(heard)
+
+    /** The words on the card said back, also with a friendly word stuck on the end ("పంపబ్రో"). */
+    fun button(heard: String): Consent.Answer? = when {
+        says(no, heard) -> Consent.Answer.NO
+        says(yes, heard) -> Consent.Answer.YES
+        else -> null
+    }
+
+    private fun says(label: String, heard: String): Boolean {
+        val want = stem(Telugu.words(label))
+        if (want.length < MIN_STEM) return false
+        val words = Telugu.words(heard).filter { it !in Consent.fillers }
+        if (stem(words) == want) return true
+        val last = words.lastOrNull() ?: return false
+        return Consent.fillers.any { f -> f.length >= 2 && last.length > f.length && last.endsWith(f) && stem(words.dropLast(1) + last.dropLast(f.length)) == want }
+    }
+
+    /**
+     * The words run together, without the last vowel, which speech models often get wrong. All else
+     * has to be the same: Telugu makes "don't send" out of "send" by adding to its end.
+     */
+    private fun stem(words: List<String>) = words.joinToString("").trimEnd('a', 'e', 'i', 'o', 'u')
+
+    private companion object {
+        const val MIN_STEM = 3
+    }
+}

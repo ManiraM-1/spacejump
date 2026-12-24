@@ -474,7 +474,7 @@ class StatusOverlay(
         cardList.visibility = View.GONE
         styleButton(no, a.lines.noLabel, fill = "#2E2715", ink = "#E9E2C2", stroke = AMBER_LINE)
         styleButton(yes, a.yesLabel, fill = AMBER, ink = "#1E1A10", stroke = null)
-        hint.text = if (muted) a.lines.tapYesOrNo(a.yesLabel) else a.lines.sayYesOrNo
+        hint.text = if (muted) a.lines.tapYesOrNo(a.yesLabel) else a.lines.sayYesOrNo(a.yesLabel)
     }
 
     private fun showYourTurn(box: LinearLayout, status: AgentStatus) {

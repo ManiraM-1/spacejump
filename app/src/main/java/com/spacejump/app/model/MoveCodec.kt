@@ -1,5 +1,6 @@
 package com.spacejump.app.model
 
+import com.spacejump.app.agent.Consent
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,14 +15,15 @@ object MoveCodec {
         val kind = (o.optString("do").ifEmpty { o.optString("action") }).trim().lowercase()
         val sensitive = o.optBoolean("sensitive", false)
         val to = o.optString("to").trim().take(40).ifEmpty { null }
+        val self = o.optBoolean("self", false)
         return when (kind) {
             "tap" -> when {
-                o.has("id") -> o.optInt("id", -1).takeIf { it > 0 }?.let { Move.Tap(it, sensitive, to) }
-                o.has("x") && o.has("y") -> Move.TapAt(grid(o.optDouble("x")), grid(o.optDouble("y")), sensitive, to)
+                o.has("id") -> o.optInt("id", -1).takeIf { it > 0 }?.let { Move.Tap(it, sensitive, to, self) }
+                o.has("x") && o.has("y") -> Move.TapAt(grid(o.optDouble("x")), grid(o.optDouble("y")), sensitive, to, self)
                 else -> null
             }
             "type" -> o.optString("text").takeIf { o.has("text") }
-                ?.let { Move.Type(it, o.optBoolean("submit", false), sensitive, to) }
+                ?.let { Move.Type(it, o.optBoolean("submit", false), sensitive, to, self) }
             "scroll" -> when (o.optString("dir").lowercase()) {
                 "up" -> Move.Scroll(Dir.UP)
                 "down" -> Move.Scroll(Dir.DOWN)
@@ -41,6 +43,7 @@ object MoveCodec {
             "recents", "recent" -> Move.Recents
             "look", "screenshot" -> Move.Look
             "heard" -> o.optInt("guess", o.optInt("line", 0)).takeIf { it > 0 }?.let { Move.HeardAs(it) }
+            "answer" -> Move.Answered(Consent.Meaning.of(o.optString("means")))
             "pause", "wait" -> Move.Pause(o.optLong("ms", 800L).coerceIn(0L, 5000L))
             "plan", "note" -> o.optString("text").trim().takeIf { it.isNotEmpty() }?.let { Move.Plan(it) }
             "reply", "say" -> o.optString("text").trim().takeIf { it.isNotEmpty() }?.let { Move.Reply(it) }
@@ -96,6 +99,7 @@ object MoveCodec {
             Move.Recents -> o.put("do", "recents")
             Move.Look -> o.put("do", "look")
             is Move.HeardAs -> o.put("do", "heard").put("guess", move.guess)
+            is Move.Answered -> o.put("do", "answer").put("means", move.means.name.lowercase())
             is Move.Pause -> o.put("do", "pause").put("ms", move.ms)
             is Move.Plan -> o.put("do", "plan").put("text", move.text)
             is Move.Reply -> o.put("do", "reply").put("text", move.text)
@@ -112,6 +116,7 @@ object MoveCodec {
         }
         if (move.markedSensitive) o.put("sensitive", true)
         move.recipient?.let { o.put("to", it) }
+        if (move.forSelf) o.put("self", true)
         return o.toString()
     }
 

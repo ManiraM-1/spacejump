@@ -1,5 +1,7 @@
 package com.spacejump.app.stt.core
 
+import com.spacejump.app.agent.Consent
+import com.spacejump.app.model.Brief
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -32,8 +34,8 @@ class GeminiEar(
     enum class Trouble { QUOTA, NETWORK, SLOW, OTHER }
 
     sealed interface Result {
-        /** [sameAs] is the number of the guess that has the same words, 0 when none does. */
-        data class Heard(val said: String, val forMe: Boolean, val ms: Long, val sameAs: Int = 0) : Result
+        /** [sameAs] is the number of the guess that has the same words, 0 when none does. [means]: only for an answer to a question. */
+        data class Heard(val said: String, val forMe: Boolean, val ms: Long, val sameAs: Int = 0, val means: Consent.Meaning? = null) : Result
         /** [today]: the allowance that is used up is the day's, so it won't be back in a minute. */
         data class Failed(val why: String, val kind: Trouble = Trouble.OTHER, val today: Boolean = false) : Result
     }
@@ -44,7 +46,11 @@ class GeminiEar(
     private val baseTimeoutMs = timeoutMs
 
     /** [guesses] are the phone's own versions of the sentence, one per speech model, neither better than the other. */
-    fun hear(audio: FloatArray, guesses: List<String>, apps: List<String>, englishOnly: Boolean): Result {
+    fun hear(
+        audio: FloatArray, guesses: List<String>, apps: List<String>, englishOnly: Boolean,
+        /** What SpaceJump had just asked, when the recording is the answer to it. */
+        question: String? = null,
+    ): Result {
         if (apiKey.isBlank()) return Result.Failed("no Google key")
         val started = System.nanoTime()
         val body = JSONObject()
@@ -52,14 +58,14 @@ class GeminiEar(
                 "contents", JSONArray().put(
                     JSONObject().put(
                         "parts", JSONArray()
-                            .put(JSONObject().put("text", prompt(guesses, apps, englishOnly)))
+                            .put(JSONObject().put("text", prompt(guesses, apps, englishOnly, question)))
                             .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "audio/wav").put("data", Base64.getEncoder().encodeToString(wav(audio)))))
                     )
                 )
             )
             .put("generationConfig", JSONObject().put("temperature", 0).put("maxOutputTokens", 200).put("responseMimeType", "application/json"))
         // Longer sentences take longer to send and hear: half a second more per second of speech.
-        val limit = limitMs(audio.size, guesses.size)
+        val limit = (baseTimeoutMs + audio.size / 16_000.0 * 500).toLong().coerceAtMost(MAX_TIMEOUT_MS)
         val request = Request.Builder().url(url)
             .header("x-goog-api-key", apiKey)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
@@ -74,7 +80,7 @@ class GeminiEar(
                     val kind = if (response.code == 429 || why?.contains("quota", true) == true || why?.contains("exhausted", true) == true) Trouble.QUOTA else Trouble.OTHER
                     return Result.Failed("HTTP ${response.code}${why?.takeIf { it.isNotBlank() }?.let { ": ${it.take(80)}" } ?: ""}", kind, today = kind == Trouble.QUOTA && perDay(text))
                 }
-                parse(text, (System.nanoTime() - started) / 1_000_000)
+                parse(text, (System.nanoTime() - started) / 1_000_000, answering = question != null)
             }
         } catch (e: java.net.UnknownHostException) {
             Result.Failed("no internet", Trouble.NETWORK)
@@ -86,15 +92,6 @@ class GeminiEar(
             Result.Failed(e.message?.take(80) ?: e.javaClass.simpleName)
         }
     }
-
-    /**
-     * How long to wait for an answer. Gemini usually takes under two seconds. When the phone wrote
-     * the sentence down in both languages, the brain can pick the right one by itself, so a slow
-     * answer isn't worth as long a wait as when there is only one guess to fall back on.
-     */
-    internal fun limitMs(samples: Int, guesses: Int): Long =
-        ((if (guesses > 1) minOf(baseTimeoutMs, TWO_GUESSES_TIMEOUT_MS) else baseTimeoutMs) + samples / 16_000.0 * 500)
-            .toLong().coerceAtMost(MAX_TIMEOUT_MS)
 
     companion object {
         /** Google names the day's limit in its answer ("GenerateRequestsPerDay..."). */
@@ -113,12 +110,12 @@ class GeminiEar(
         const val NETWORK_FAILS_TO_REST = 3
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
         const val TIMEOUT_MS = 3500L
-        const val TWO_GUESSES_TIMEOUT_MS = 2500L
         const val MAX_TIMEOUT_MS = 6000L
         private const val MAX_APPS = 80
 
-        fun prompt(guesses: List<String>, apps: List<String>, englishOnly: Boolean): String = buildString {
-            append("The recording is a short voice command spoken to SpaceJump, an assistant that works the user's Android phone. ")
+        fun prompt(guesses: List<String>, apps: List<String>, englishOnly: Boolean, question: String? = null): String = buildString {
+            if (question == null) append("The recording is a short voice command spoken to SpaceJump, an assistant that works the user's Android phone. ")
+            else append("SpaceJump, an assistant that works the user's Android phone, had just asked the user: \"").append(question.replace("\"", "'")).append("\". The recording is their answer, often only a word or two. ")
             append("The speaker has an Indian accent")
             append(if (englishOnly) " and speaks English. " else " and speaks English, Telugu or a mix of both. ")
             val lines = guesses.map { it.replace("\"", "'") }
@@ -131,11 +128,14 @@ class GeminiEar(
             } else {
                 append("A weak on-device recognizer guessed: \"").append(lines.firstOrNull().orEmpty()).append("\". It is often wrong; trust what you hear. ")
             }
-            if (apps.isNotEmpty()) append("Apps on the phone: ").append(apps.take(MAX_APPS).joinToString(", ")).append(". ")
+            if (apps.isNotEmpty() && question == null) append("Apps on the phone: ").append(apps.take(MAX_APPS).joinToString(", ")).append(". ")
             append("Write exactly what was said. English words in English letters, Telugu words in Telugu script, app names as listed. ")
             append("Don't answer or carry out the command, only write it down. ")
             append("Set for_me to false when it's talk in the room, a TV, or words not meant for the assistant. ")
-            if (lines.isNotEmpty()) {
+            if (question != null) {
+                append("Set means to what the answer means. ").append(Brief.ANSWERS)
+                append(" Reply with JSON only: {\"said\":\"...\",\"means\":\"unclear\",\"for_me\":true}")
+            } else if (lines.isNotEmpty()) {
                 append("Set same_as to the number of the guess that has the very same words, even if spelled or written in other letters; 0 when any word differs. ")
                 append("Reply with JSON only: {\"said\":\"...\",\"same_as\":0,\"for_me\":true}")
             } else {
@@ -143,11 +143,11 @@ class GeminiEar(
             }
         }
 
-        fun parse(body: String, ms: Long): Result = try {
+        fun parse(body: String, ms: Long, answering: Boolean = false): Result = try {
             val text = JSONObject(body).getJSONArray("candidates").getJSONObject(0)
                 .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
             val json = JSONObject(text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
-            Result.Heard(json.optString("said").trim(), json.optBoolean("for_me", true), ms, json.optInt("same_as", 0))
+            Result.Heard(json.optString("said").trim(), json.optBoolean("for_me", true), ms, json.optInt("same_as", 0), if (answering) Consent.Meaning.of(json.optString("means")) else null)
         } catch (e: Exception) {
             Result.Failed("couldn't read Gemini's answer")
         }

@@ -32,6 +32,8 @@ object Utterance {
         if (words.isEmpty()) return false
         val last = words.last()
         if (last !in needsMore) return false
+        // "So you know what my name is?" ends on "is", but the question mark says it's whole.
+        if (words.size >= 4 && text.trimEnd().endsWith("?")) return false
         if (words.size >= 3 && words.first() in questionStarts && last in prepositions) return false
         return true
     }
