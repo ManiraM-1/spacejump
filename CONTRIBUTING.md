@@ -18,8 +18,8 @@ Thanks for wanting to help. Bug reports, ideas, fixes and new features are all w
 2. Fork this repository and clone your fork.
 3. Open the folder in Android Studio and let Gradle sync.
 4. Connect an Android 11+ phone with **USB debugging** on, and press **Run**.
-5. On the phone, turn on SpaceJump in Accessibility settings and save an
-   [OpenRouter](https://openrouter.ai/keys) key in the app.
+5. On the phone, turn on SpaceJump in Accessibility settings and save a free
+   [Google AI Studio](https://aistudio.google.com) key in the app.
 
 Run the unit tests with:
 
@@ -74,5 +74,6 @@ audio consumption, delayed replies and idle timing. Check actual speaker pickup 
 - **No secrets in code.** API keys and signing keys never go into the repository.
 - Be kind. See the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-By contributing, you agree that your contributions are licensed under the
-[Apache License 2.0](LICENSE).
+By contributing, you agree that your contribution is licensed under the
+[GNU AGPL, version 3](LICENSE), and that ManiraM-1 may also license it under other terms as part of
+SpaceJump.

@@ -10,7 +10,7 @@
   <a href="https://github.com/ManiraM-1/spacejump/releases/latest"><img alt="Download the latest APK" src="https://img.shields.io/badge/download-latest%20APK-9BEA2E?style=for-the-badge&logo=android&logoColor=white"></a>
   <a href="https://github.com/ManiraM-1/spacejump/actions/workflows/build-apk.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/ManiraM-1/spacejump/build-apk.yml?branch=main&label=build&style=for-the-badge"></a>
   <img alt="Android 11 or newer" src="https://img.shields.io/badge/android-11%2B-3FB045?style=for-the-badge&logo=android&logoColor=white">
-  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-232552?style=for-the-badge"></a>
+  <a href="LICENSE"><img alt="License: AGPL 3.0" src="https://img.shields.io/badge/license-AGPL%203.0-232552?style=for-the-badge"></a>
 </p>
 
 <h3 align="center">Say what you want. Watch your phone do it.</h3>
@@ -48,6 +48,7 @@ phone. No computer and no cable needed.
 
 Open that link **on your phone**, scroll to **Assets**, and tap the file named
 `SpaceJump-<number>.apk`. This page always has the latest published build.
+
 Check the [changelog](CHANGELOG.md) for what changed. Items under **Unreleased**
 are on the main branch and may be newer than the APK on the Releases page.
 
@@ -55,17 +56,15 @@ are on the main branch and may be newer than the APK on the Releases page.
 
 - An Android phone with **Android 11 or newer**. Check it in **Settings → About phone →
   Android version**.
-- An **OpenRouter account with a little credit**. The AI model runs there, and you pay
-  OpenRouter directly for what you use. [Getting started](#getting-started) shows how to get one.
-- Optional: a **free Google AI Studio key**, so Gemini hears your commands. See
-  [Hear you better](#hear-you-better-optional).
+- A **Google account**, for a free AI key. No card, no payment. If you prefer a paid model, you
+  can use OpenRouter or DeepSeek instead.
 
 ---
 
 ## Getting started
 
-Setup takes about five minutes and has four parts: install the app, get an OpenRouter key,
-give SpaceJump the permissions it needs, and save the key in the app.
+Setup takes about five minutes and has three parts: install the app, add a free Google key,
+and give SpaceJump the permissions it needs.
 
 ### 1. Install the app
 
@@ -81,34 +80,24 @@ give SpaceJump the permissions it needs, and save the key in the app.
 > **Updating later:** download the newer APK and install it over the old one. Your settings
 > and key stay.
 
-### 2. Get an OpenRouter API key
+### 2. Get your free Google key
 
-**What it is:** SpaceJump doesn't run its own AI servers. It uses AI models through
-[OpenRouter](https://openrouter.ai), a service that gives one account access to many models.
-An **API key** is a long password that lets the app use your OpenRouter account. You pay
-OpenRouter directly for what the app uses. SpaceJump never sees your payment details.
+**What it is:** SpaceJump doesn't run its own AI servers. It uses Google's free Gemini model with a
+key of your own. A key is a long password that lets the app use the model.
 
-**Do I need to pay?** Yes, a little. The default models are paid models, so your account
-needs credit before SpaceJump can work. They're cheap: the main model is listed at about
-3 US cents per million tokens (pieces of words) it reads and 60 cents per million it writes.
-OpenRouter adds a small card fee on top of the credit you buy. Current prices are on each
-model's page at [openrouter.ai/models](https://openrouter.ai/models).
+1. In SpaceJump, open **⚙ settings** and tap **AI brain**. Choose **Free**.
+2. Tap **Open Google AI Studio** and sign in.
+3. Tap **Get API key**, then **Create API key**, and copy it.
+4. Go back to SpaceJump, tap **Paste**, then **Turn on**.
 
-**Steps:**
+Google sets a daily free limit. On the free plan, Google may use what's sent, like your commands
+and what's on screen, to improve its products, and people may read it.
 
-1. Go to **[openrouter.ai](https://openrouter.ai)** and sign in. Google sign-in works, or you
-   can create an account with your email address.
-2. Open **[openrouter.ai/settings/credits](https://openrouter.ai/settings/credits)** and add
-   credit with a card. A small amount is enough to start.
-3. Open **[openrouter.ai/keys](https://openrouter.ai/keys)** and create a new key.
-4. Give it a name you'll recognise, such as `SpaceJump`. Setting a **credit limit** is a good
-   idea: if the key is ever misused, it can't spend more than that.
-5. Create it, then **copy the key straight away**. It starts with `sk-or-v1-`, and
-   OpenRouter shows the whole key **only once**. If you lose it, delete it and create a new one.
+**Prefer a paid model?** Choose **Paid** under **AI brain** and add a key from
+[OpenRouter](https://openrouter.ai/keys) or DeepSeek. You pay them directly for what you use.
 
-**Keep the key private.** Anyone who has it can spend your credit. Don't share it in chats,
-screenshots or code. If you think someone has seen it, delete it at
-[openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) and create a new one.
+**Keep your key private.** Don't share it in chats or screenshots. If someone has seen it, delete
+it where you made it and create a new one.
 
 ### 3. Give SpaceJump its permissions
 
@@ -163,15 +152,6 @@ is running, or for its name if you turn on [Wake by name](#give-it-a-name).
 The first time you tap **Talk**, Android asks to allow notifications. Tap **Allow**. The
 notification is what lets SpaceJump keep listening while you use other apps.
 
-### 4. Save your key in the app
-
-1. In the same **Setup** list, tap **OpenRouter key**.
-2. Paste the key you copied and tap **Save**.
-3. The row now shows **Saved** and the last four characters of your key.
-
-The key is encrypted with your phone's Android Keystore and is only ever sent to OpenRouter.
-To change it later, tap **OpenRouter key** again. **Remove** deletes it from the phone.
-
 That's it. Go back to the home screen and tap **Talk**.
 
 ### Hear you better (optional)
@@ -181,29 +161,18 @@ downloads free English and Telugu speech models once, about 207 MB, best on Wi-F
 on your phone. Until the download finishes, your phone's own recognizer is used. For Hindi, Tamil
 and Kannada, it's always used.
 
-**Gemini hears your commands.** With a free Google AI Studio key, Gemini listens to each
-command too. This fixes most mishearing of accents, names and food words.
+**Gemini hears your commands.** With a Google key saved, the recording of each spoken command goes
+to Google too. This fixes most mishearing of accents, names and food words.
 
-1. Go to **[aistudio.google.com](https://aistudio.google.com)** and sign in with Google.
-2. Tap **Get API key**, then **Create API key**, then copy it. New keys start with `AQ.`.
-3. In SpaceJump's settings, tap **Free Google AI brain**, paste the key and tap **Save and turn on**.
+### Choose a paid model (optional)
 
-With a key saved, the recording of each spoken command is sent to Google. On the free tier,
-Google may use what it receives to improve its products. Your OpenRouter models still do the
-thinking.
+With **Paid** chosen under **AI brain**, tap **Main** or **Backup** under **Models** to change the
+defaults. The main model is DeepSeek V4.1 Flash. The backup is the free Google brain, if you saved a
+Google key. With an OpenRouter key you can also pick another model from the list, or choose
+**Custom model ID…** and type any [OpenRouter model](https://openrouter.ai/models) ID that accepts
+images. The list shows roughly what each one costs.
 
-### Choose models (optional)
-
-The defaults work out of the box:
-
-| | Model | Why |
-|---|---|---|
-| Main | `deepseek/deepseek-v4.1-flash-1214` | Very fast, so it reacts while you're still talking |
-| Backup | `openai/gpt-6.1-terra` | Used automatically if the main model fails |
-
-To change them, open settings and tap **Main** or **Backup** under **Models**. Pick one from the
-list, or choose **Custom model ID…** and type any [OpenRouter model](https://openrouter.ai/models)
-ID that accepts images.
+### Choose your language (optional)
 
 Under **Settings → Models → Speech language**, choose **Auto: English and Telugu** to
 switch between languages. Auto starts in English and uses the words it hears to choose
@@ -324,7 +293,7 @@ Try an instant command like "go back". Requests that need the AI still need inte
 
 Run through this once after setup:
 
-- [ ] In SpaceJump's settings, **Setup** shows **Accessibility: On**, **Microphone: Allowed** and **OpenRouter key: Saved**, each with a tick, and the home screen no longer shows the **Finish setup** card.
+- [ ] In SpaceJump's settings, **Setup** shows **Accessibility: On**, **Microphone: Allowed** and **AI brain: Free · Google**, each with a tick, and the home screen no longer shows the **Finish setup** card.
 - [ ] Tapping **Talk** sends the app to the background, and the **status pill** appears at the top.
 - [ ] While you speak, the pill shows your words in quotes.
 - [ ] Say **"open the calculator and work out 20 times 4"**. The calculator opens and shows **80**.
@@ -341,12 +310,13 @@ what was heard, what the AI replied, and any error.
 |---|---|
 | Accessibility switch is greyed out or won't turn on | Follow **Settings → Allow restricted settings** in SpaceJump, or see [Is the switch greyed out?](#is-the-switch-greyed-out-or-does-it-say-restricted-setting) |
 | "Turn on SpaceJump in Accessibility settings first" | Accessibility was switched off. Tap the card on the home screen to see why, then turn it back on. If your phone keeps closing SpaceJump, follow **Settings → Help → Keep SpaceJump on**. |
-| "Add your OpenRouter API key first" | Paste the key and tap **Save key**. |
-| **Model Error** with "HTTP 402" | Your OpenRouter credit has run out. Add credit. |
+| "Free · add a Google key" | Open **Settings → AI brain** and paste your key. |
+| It says the free limit is reached | Google's daily free limit is used up. Wait, or add a paid key as a backup. |
+| **Model Error** with "HTTP 402" (paid) | Your credit has run out. Add credit. |
 | **Model Error** with "HTTP 401" | The key is wrong or was deleted. Create a new one and save it. |
 | **Model Error** with "HTTP 404" or "no endpoints" | That model ID isn't available. Pick another, or reset to the defaults. |
 | It doesn't hear me | Check the microphone permission. If on-device speech isn't downloaded, SpaceJump uses the phone's recognizer, and some phones need the **Google** app installed and up to date for it. |
-| It mishears me | Add a free Google AI Studio key so Gemini hears your commands. See [Hear you better](#hear-you-better-optional). In **Settings → Help → Session log**, each command shows "Gemini heard: …", or why Gemini couldn't hear it. |
+| It mishears me | Add a Google key so Gemini hears your commands. See [Hear you better](#hear-you-better-optional). In **Settings → Help → Session log**, each command shows "Gemini heard: …", or why Gemini couldn't hear it. |
 | An app ignores SpaceJump's taps | [Open an issue](https://github.com/ManiraM-1/spacejump/issues/new/choose) with the app's name and what you asked SpaceJump to do. |
 | It beeps each time it starts listening | That's Android's speech recognizer. Some phones let you turn the sound off in the Google app's voice settings. |
 | It doesn't hear me without internet | Offline listening needs a supported phone and a downloaded speech pack. Open **Settings**, search for **offline speech recognition** (on some phones it is under **Google → Voice**), and download your language. |
@@ -366,7 +336,7 @@ what was heard, what the AI replied, and any error.
 flowchart LR
     A[You speak] --> B[On-device speech,<br/>Gemini or the phone's recognizer]
     B -->|words as you say them| C[Agent loop]
-    C -->|on-screen items +<br/>optional screenshot| D[Vision model<br/>on OpenRouter]
+    C -->|on-screen items +<br/>optional screenshot| D[AI brain<br/>Google, OpenRouter or DeepSeek]
     D -->|actions, streamed<br/>one line at a time| C
     C -->|tap, type, swipe,<br/>open, back, home| E[Accessibility<br/>service]
     E --> F[Your phone]
@@ -382,7 +352,7 @@ flowchart LR
    If there's little text, the last step didn't work, or the model asks to look, it also
    takes a small screenshot.
 3. **Decide.** For tasks that need the AI, SpaceJump sends your request, the list and any
-   screenshot to the model through OpenRouter. It streams back moves as small JSON objects:
+   screenshot to the AI brain you chose. It streams back moves as small JSON objects:
 
    ```json
    {"do":"launch","app":"Calculator"}
@@ -436,22 +406,29 @@ Each task is limited to 30 moves and 20 rounds, so it can't run away.
 - **To stop listening**, tap **Stop** in the notification or on SpaceJump's home screen.
   Saying "stop" or tapping **Stop** on the pill stops the current task and keeps listening.
 - **What leaves your phone.** During a session, SpaceJump can send your words, the phone's
-  other guesses, on-screen items and screenshots to OpenRouter and your chosen model provider.
-  With a Google AI Studio key saved, the recording of each spoken command also goes to
-  Google. Stop the session before opening anything private.
+  other guesses, on-screen items and screenshots to the AI you chose: Google, or OpenRouter or
+  DeepSeek with a paid key. With a Google key saved, the recording of each spoken command also
+  goes to Google. Stop the session before opening anything private.
 
-- **Your keys** are stored encrypted on your phone. The OpenRouter key is only sent to
-  OpenRouter, and the Google key only to Google.
-- **No accounts, no analytics, no servers of our own.** SpaceJump talks to OpenRouter, to
-  Google if you saved a Google key, and once to Hugging Face and GitHub to download the
+- **Your keys** are stored encrypted on your phone. Each key is only sent to the
+  service it belongs to.
+- **No accounts, no analytics, no servers of our own.** SpaceJump talks to the AI
+  you chose, and once to Hugging Face and GitHub to download the
   speech models and the part that hears its name.
 
 ---
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE). Parts made by others are listed in
-[THIRD_PARTY.md](THIRD_PARTY.md).
+Copyright (C) 2026 ManiraM-1. SpaceJump is open source under the
+[GNU Affero General Public License, version 3](LICENSE). You can use, change and share it. If you
+share your own version, or let people use it over a network, you must give them its source code
+under the same license and keep the copyright notices.
+
+The SpaceJump name, logo and little pilot are not covered by that license. See
+[NAME_AND_ART.md](NAME_AND_ART.md). Parts made by others keep their own licenses, listed in
+[THIRD_PARTY.md](THIRD_PARTY.md). Versions already published under the Apache License 2.0 stay
+under it.
 
 SpaceJump is experimental. It acts on your phone for you, so keep an eye on it, especially in
 apps where a wrong tap matters.
