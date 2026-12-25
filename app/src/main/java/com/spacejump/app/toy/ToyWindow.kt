@@ -31,7 +31,9 @@ internal class ToyWindow(private val context: Context, private val onBroken: (St
     private var picture: ToyView? = null
     private var grip: View? = null
     private val pictureAt = params(dp(WIDE_DP), dp(TALL_DP), WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        .apply { title = "Little pilot, picture" }
     private val gripAt = params(dp(GRIP_WIDE_DP), dp(GRIP_TALL_DP), WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+        .apply { title = "Little pilot, touch" }
     private var place = ToyPlace(1, 1, 0, 0, density)
 
     /** Where the pilot stands: the middle of its feet, in pixels. */

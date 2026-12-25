@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Path
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLExt
@@ -15,6 +16,7 @@ import com.spacejump.app.phone.AccessibilityPhone
 import com.spacejump.app.phone.PaymentApps
 import com.spacejump.app.service.SpaceJumpService
 import kotlinx.coroutines.runBlocking
+import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -45,19 +47,45 @@ class ToyCheck : BroadcastReceiver() {
                 done.finish()
             }
             else -> Thread {
-                runCatching { if (what == "shot") shot(service, out) else draw(context, out) }.onFailure { Log.e(TAG, "$what failed", it) }
+                runCatching {
+                    when (what) {
+                        "shot" -> shot(service, out)
+                        "touch" -> touch(service, word)
+                        else -> draw(context, out)
+                    }
+                }.onFailure { Log.e(TAG, "$what failed", it) }
                 done.finish()
             }.start()
         }
     }
 
-    /** The picture the AI would get now. */
+    private fun phone(service: SpaceJumpService?) =
+        SpaceJumpService::class.java.getDeclaredField("phone").apply { isAccessible = true }.get(service) as AccessibilityPhone
+
+    /** The picture and the screen text the AI would get now. */
     private fun shot(service: SpaceJumpService?, out: File) {
-        val phone = SpaceJumpService::class.java.getDeclaredField("phone").apply { isAccessible = true }.get(service) as AccessibilityPhone
-        val started = System.nanoTime()
-        val jpeg = runBlocking { phone.screenshot() }
-        File(out, "ai-sees.jpg").writeBytes(checkNotNull(jpeg))
-        Log.i(TAG, "shot took ${(System.nanoTime() - started) / 1_000_000} ms")
+        val phone = phone(service)
+        val screen = runBlocking { phone.capture(includeImage = true) }
+        File(out, "ai-sees.jpg").writeBytes(checkNotNull(screen.jpeg))
+        Log.i(TAG, "the AI reads ${screen.pkgs}: ${screen.elements.joinToString(" | ") { it.name }}")
+        val took = List(6) {
+            val started = System.nanoTime()
+            runBlocking { phone.screenshot() }
+            val ms = (System.nanoTime() - started) / 1_000_000
+            Thread.sleep(400)
+            ms
+        }
+        Log.i(TAG, "pictures took $took ms")
+    }
+
+    /** SpaceJump's own finger, the way it touches the screen in a task. */
+    private fun touch(service: SpaceJumpService?, at: String) {
+        val (x, y) = at.split(',').map { it.toFloat() }
+        val phone = phone(service)
+        val path = Path().apply { moveTo(x, y) }
+        val stroke = AccessibilityPhone::class.java.declaredMethods.first { it.name == "stroke" }.apply { isAccessible = true }
+        runBlocking { suspendCoroutineUninterceptedOrReturn<Any?> { stroke.invoke(phone, path, 60L, it) } }
+        Log.i(TAG, "touched $at")
     }
 
     /** The moves of the approved pictures, drawn by the app's own renderer. */
