@@ -103,11 +103,13 @@ object KeepOn {
         lastOff: String?,
         exits: List<OffReason.Exit>,
         now: Long,
+        restricted: String? = null,
     ): String = buildString {
         appendLine("SpaceJump $appVersion")
         appendLine("Phone: $maker $model, Android $android (API $sdk)")
         appendLine("Accessibility switch: ${if (switchOn) "on" else "off"}")
         appendLine("Battery: ${if (batteryUnrestricted) "unrestricted" else "optimized"}")
+        if (restricted != null) appendLine("Restricted settings: $restricted")
         appendLine("Last switch-off: ${lastOff ?: "none recorded"}")
         if (exits.isEmpty()) appendLine("App exits: none recorded")
         exits.sortedByDescending { it.at }.take(5).forEach { e ->

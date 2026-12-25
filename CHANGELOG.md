@@ -11,6 +11,18 @@ Code pushes build and test an APK. Releases are published by hand from `main` on
   something to do about that very task. If any of these fails, nothing is said and nothing changes.
 - Every send is still asked about. With Wake by name off, everything stays as it was.
 
+## Privacy in one box, and help when the phone blocks the switch · 25 December 2026 (not released)
+
+- **Settings > Privacy** replaces the long paragraph. It opens a box with what can be sent, what stays
+  on the phone, payments and banking, what happens with no session running, and what you control.
+- **Settings > Allow restricted settings** appears under Accessibility on Android 13 and newer when
+  SpaceJump was installed from a file and its switch is off. Three steps, each with a button that opens
+  the right Android screen, and the next one is lit when you come back. Android lets only the user lift
+  the block and doesn't tell an app whether it's there, so the row goes away once the switch has been
+  turned on since the last install or update.
+- The "access is off" message mentions these steps when they may be needed, and **Copy report** says how
+  SpaceJump was installed and whether the block may apply.
+
 ## Videos don't wake it, and talk isn't a yes · 25 December 2026 (not released)
 
 - A reel woke it: talk that never stops is cut into pieces of ten seconds, and the start of each piece

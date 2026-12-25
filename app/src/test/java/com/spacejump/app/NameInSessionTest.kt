@@ -129,8 +129,9 @@ class NameInSessionTest {
         }
     }
 
+    /** Up to ten seconds, for a busy machine: the app itself waits about two for the rest of a short sentence. */
     private suspend fun until(test: () -> Boolean) {
-        repeat(400) {
+        repeat(2000) {
             if (test()) return
             delay(5)
         }

@@ -138,15 +138,20 @@ Turn on **only SpaceJump**. Leave everything else on that page, such as TalkBack
 
 #### Is the switch greyed out, or does it say "Restricted setting"?
 
-Android 13 and newer block Accessibility for apps installed from an APK file until you allow
-it once:
+Android 13 and newer can block Accessibility for apps installed from an APK file until you allow
+it. When that may be the case, SpaceJump's settings show **Allow restricted settings** under
+Accessibility, with these steps and a button for each:
 
-1. Go to **Settings → Apps → SpaceJump**.
-2. Tap the **⋮** menu in the top-right corner and choose **Allow restricted settings**.
-   Confirm with your PIN or fingerprint.
-   *If the menu doesn't show that option, try turning the Accessibility switch on once first,
-   then come back to the menu.*
+1. Open **Accessibility**, tap **SpaceJump** and try its switch, even if it looks grey. If it turns
+   on, you're done. If your phone blocks it, close the message.
+2. Go to **Settings → Apps → SpaceJump**, tap the **⋮** menu in the top-right corner and choose
+   **Allow restricted settings**. Confirm with your PIN or fingerprint if your phone asks.
+   *The menu shows that line only after your phone has blocked the switch once.*
 3. Go back to Accessibility and turn SpaceJump on.
+
+Only you can allow this. SpaceJump can't do it for you, and Android doesn't tell it whether it's
+done. After you install an update from an APK, your phone may block the switch again the next time
+it's off. The same steps help.
 
 #### Microphone
 
@@ -334,7 +339,7 @@ what was heard, what the AI replied, and any error.
 
 | Problem | Fix |
 |---|---|
-| Accessibility switch is greyed out | See [Is the switch greyed out?](#is-the-switch-greyed-out-or-does-it-say-restricted-setting) |
+| Accessibility switch is greyed out or won't turn on | Follow **Settings → Allow restricted settings** in SpaceJump, or see [Is the switch greyed out?](#is-the-switch-greyed-out-or-does-it-say-restricted-setting) |
 | "Turn on SpaceJump in Accessibility settings first" | Accessibility was switched off. Tap the card on the home screen to see why, then turn it back on. If your phone keeps closing SpaceJump, follow **Settings → Help → Keep SpaceJump on**. |
 | "Add your OpenRouter API key first" | Paste the key and tap **Save key**. |
 | **Model Error** with "HTTP 402" | Your OpenRouter credit has run out. Add credit. |

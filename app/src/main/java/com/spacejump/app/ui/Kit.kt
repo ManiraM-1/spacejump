@@ -180,6 +180,11 @@ class Kit(val context: Context, width: Int = usableWidth(context)) {
         layoutParams = box(60, 60).apply { marginEnd = px(35) }
     }
 
+    /** A mark before a row's title, as wide as the setup marks. */
+    fun leadMark(kind: Mark.Kind, hex: String): View = Mark(context, kind, hex, unit * 0.62f).apply {
+        layoutParams = box(60, 60).apply { marginEnd = px(35) }
+    }
+
     /** A row with a switch. */
     fun switchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit): View = line().apply {
         background = pressable(shape(PANEL, 36))
@@ -399,8 +404,14 @@ class Kit(val context: Context, width: Int = usableWidth(context)) {
 
     // ---- dialogs ----
 
-    /** A question's box: title, a line under it, [body], and the two buttons. */
-    fun dialogBox(title: String, sub: String?, body: List<View>, no: String, yes: String, onNo: () -> Unit, onYes: () -> Unit, danger: Boolean = false): View {
+    /**
+     * A question's box: title, a line under it, [body], and the two buttons. Something to read has one
+     * button: leave [no] or [yes] out. [long]: more than fits, so its edges fade where it goes on.
+     */
+    fun dialogBox(
+        title: String, sub: String?, body: List<View>, no: String?, yes: String?, onNo: () -> Unit, onYes: () -> Unit,
+        danger: Boolean = false, long: Boolean = false,
+    ): View {
         val box = column().apply {
             background = shape(DIALOG, 48)
             setPadding(px(56), px(54), px(56), px(34))
@@ -409,15 +420,25 @@ class Kit(val context: Context, width: Int = usableWidth(context)) {
         content.addView(text(title, 50, TEXT, Weight.SEMIBOLD))
         if (sub != null) content.addView(text(sub, 30, SECONDARY, pitch = 42), wide(19))
         body.forEach { content.addView(it) }
-        box.addView(ScrollView(context).apply { addView(content) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1f))
+        // The scroll bar of a long one runs in the margin, beside the words.
+        val aside = if (long) px(30) else 0
+        box.clipToPadding = !long
+        box.addView(ScrollView(context).apply {
+            addView(content)
+            if (long) {
+                isVerticalFadingEdgeEnabled = true
+                setFadingEdgeLength(px(90))
+                scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
+                setPaddingRelative(0, 0, aside, 0)
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1f).apply { marginEnd = -aside })
         box.addView(line().apply {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            addView(link(no, LIME, 32, 92, onNo))
-            addView(
-                if (danger) button(yes, STOP, ERROR, onClick = onYes) else button(yes, onClick = onYes),
+            if (no != null) addView(link(no, LIME, 32, 92, onNo))
+            if (yes != null) addView(
+                (if (danger) button(yes, STOP, ERROR, onClick = onYes) else button(yes, onClick = onYes)).apply { minWidth = px(244) },
                 LinearLayout.LayoutParams(WRAP_CONTENT, px(92)).apply { marginStart = px(33) },
             )
-            (getChildAt(1) as TextView).minWidth = px(244)
         }, wide(34))
         return box
     }
@@ -433,10 +454,65 @@ class Kit(val context: Context, width: Int = usableWidth(context)) {
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(36); marginEnd = px(14); bottomMargin = px(34) })
     }
 
-    /** Shows [box] over the page, where the picture has it. */
-    fun show(box: View, typing: Boolean = false): Dialog = Dialog(context).apply {
+    /** The colours of an [infoCard]: what stays, what goes out, what to be careful with, and the rest. */
+    enum class Tone(val ink: String, val fill: String, val edge: String) {
+        SAFE(LIME, GREEN, GREEN_LINE),
+        OUT(AMBER, AMBER_CARD, AMBER_LINE),
+        CARE(ERROR, STOP, STOP_LINE),
+        PLAIN("#C9CBE0", PANEL, LINE),
+    }
+
+    /** A card in something to read: a mark and a heading in its colour, and its points set in under the heading. */
+    fun infoCard(kind: Mark.Kind, title: String, points: List<Pair<String, String>>, tone: Tone): View = column().apply {
+        background = shape(tone.fill, 36, tone.edge, 2)
+        setPadding(px(36), px(36), px(32), px(26))
+        addView(line().apply {
+            addView(Mark(context, kind, tone.ink, unit * 0.62f), box(48, 56))
+            addView(text(title, 37, tone.ink, Weight.SEMIBOLD).apply {
+                if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(24) })
+        })
+        points.forEachIndexed { i, (head, body) ->
+            addView(text(head, 32, TEXT, Weight.SEMIBOLD), wide(if (i == 0) 28 else 24).apply { marginStart = px(72) })
+            addView(text(body, 29, "#C8CADA", pitch = 41), wide(9).apply { marginStart = px(72) })
+        }
+    }
+
+    /** A numbered step with its own button. The one that comes [next] is lit. */
+    fun step(number: Int, title: String, body: String, button: String, next: Boolean, first: Boolean, onClick: () -> Unit): View = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = wide(if (first) 44 else 40)
+        addView(text("$number", 32, if (next) INK else SECONDARY, Weight.BOLD).apply {
+            gravity = Gravity.CENTER
+            background = if (next) shape(LIME, 32) else shape(PANEL, 32, LINE, 3)
+        }, box(64, 64))
+        addView(column().apply {
+            addView(text(title, 35, TEXT, Weight.SEMIBOLD), wide(10))
+            addView(text(body, 29, "#C8CADA", pitch = 41), wide(12))
+            addView(
+                button(button, if (next) LIME else LINE, if (next) INK else TEXT, 84, onClick),
+                LinearLayout.LayoutParams(WRAP_CONTENT, px(84)).apply { topMargin = px(14) },
+            )
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(28) })
+    }
+
+    /** How tall a dialog may be, from where it starts to the bottom of the usable screen. */
+    private fun room(): Int {
+        val metrics = context.getSystemService(WindowManager::class.java).currentWindowMetrics
+        val bars = metrics.windowInsets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars())
+        return metrics.bounds.height() - maxOf(px(208), bars.top) - bars.bottom
+    }
+
+    /** Shows [box] over the page, where the picture has it. A [long] one ends at the bottom of the screen and scrolls. */
+    fun show(box: View, typing: Boolean = false, long: Boolean = false): Dialog = Dialog(context).apply {
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        setContentView(FrameLayout(context).apply {
+        val most = if (long) room() else Int.MAX_VALUE
+        setContentView(object : FrameLayout(context) {
+            override fun onMeasure(width: Int, height: Int) {
+                val size = View.MeasureSpec.getSize(height)
+                super.onMeasure(width, if (most < size) View.MeasureSpec.makeMeasureSpec(most, View.MeasureSpec.AT_MOST) else height)
+            }
+        }.apply {
             setPadding(px(38), 0, px(38), px(24))
             addView(box, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
             setOnClickListener { cancel() }
@@ -482,6 +558,7 @@ class Kit(val context: Context, width: Int = usableWidth(context)) {
         const val GREEN_INK = "#C8E2CE"
         const val ERROR = "#FF8A8A"
         const val STOP = "#2A1620"
+        const val STOP_LINE = "#5A2A38"
         const val AMBER = "#FFD54F"
         const val AMBER_CARD = "#1E1A10"
         const val AMBER_DIM = "#2E2710"
@@ -497,7 +574,7 @@ class Kit(val context: Context, width: Int = usableWidth(context)) {
 
 /** The small drawn marks, in the pictures' own strokes. */
 class Mark(context: Context, private val kind: Kind, hex: String, private val unit: Float) : View(context) {
-    enum class Kind { BACK, CHEVRON, TICK, LOCK, VOICE }
+    enum class Kind { BACK, CHEVRON, TICK, LOCK, VOICE, OUT, SHIELD, EYE }
 
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -525,6 +602,34 @@ class Mark(context: Context, private val kind: Kind, hex: String, private val un
                 lines(6f, -14f, -9f, -14f, 9f)
                 lines(6f, 0f, -18f, 0f, 18f)
                 lines(6f, 14f, -9f, 14f, 9f)
+            }
+            Kind.OUT -> {
+                lines(8f, -26f, 26f, 24f, -24f)
+                lines(8f, -10f, -26f, 26f, -26f, 26f, 10f)
+            }
+            Kind.SHIELD -> {
+                stroke.strokeWidth = 7f
+                canvas.drawPath(Path().apply {
+                    moveTo(0f, -38f)
+                    lineTo(30f, -26f)
+                    lineTo(30f, 0f)
+                    cubicTo(30f, 20f, 16f, 32f, 0f, 39f)
+                    cubicTo(-16f, 32f, -30f, 20f, -30f, 0f)
+                    lineTo(-30f, -26f)
+                    close()
+                }, stroke)
+                lines(7f, 0f, -14f, 0f, 6f)
+                canvas.drawCircle(0f, 17f, 4.5f, fill)
+            }
+            Kind.EYE -> {
+                stroke.strokeWidth = 7f
+                canvas.drawPath(Path().apply {
+                    moveTo(-36f, 0f)
+                    quadTo(0f, -46f, 36f, 0f)
+                    quadTo(0f, 46f, -36f, 0f)
+                    close()
+                }, stroke)
+                canvas.drawCircle(0f, 0f, 9f, fill)
             }
             Kind.LOCK -> {
                 // The body, 62 wide, and a shackle 40 wide over it.

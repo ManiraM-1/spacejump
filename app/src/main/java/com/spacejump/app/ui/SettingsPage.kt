@@ -14,9 +14,8 @@ class SettingsPage(private val kit: Kit, onBack: () -> Unit) {
     val modelLabel: TextView = keys.first
     val models: LinearLayout = keys.second
     val assistant = section("ASSISTANT", 40).second
-    init {
-        section("PRIVACY", 40).second.addView(kit.paragraph(PRIVACY), kit.wide())
-    }
+    /** One row between ASSISTANT and HELP, with everything about privacy behind it. */
+    val privacy: LinearLayout = LinearLayout(kit.context).apply { orientation = LinearLayout.VERTICAL }.also { page.body.addView(it, kit.wide(40)) }
     val help = section("HELP", 40).second
     val version: TextView = kit.text("", 28, Kit.FAINT).apply { gravity = Gravity.CENTER }.also { page.body.addView(it, kit.wide(56)) }
 
@@ -29,19 +28,18 @@ class SettingsPage(private val kit: Kit, onBack: () -> Unit) {
     }
 
     companion object {
-        const val PRIVACY = "During voice sessions, SpaceJump can send screenshots and screen text to the AI service you chose. " +
-            "Even when idle, it checks app identities locally. Opening an excluded app turns off SpaceJump\u2019s Accessibility service. " +
-            "Recognized payment apps are excluded automatically. Turn it back on manually after leaving the app. " +
-            "Detection can be late or incomplete. For payments, switch off access before opening your bank. " +
-            "What SpaceJump remembers about you stays on this phone, encrypted; only the lines that match a request are sent with it. " +
-            "Your profile stays on this phone too: the AI gets its labels, though it may read a detail that shows on a screen. " +
-            "With Wake by name on, the phone listens for the name itself and sends nothing before it hears it."
-
         /** Adds a row under the ones already there, with the gap the pictures have. */
         fun put(kit: Kit, rows: LinearLayout, row: View) {
             (row.layoutParams as LinearLayout.LayoutParams).topMargin = if (rows.childCount == 0) 0 else kit.px(18)
             rows.addView(row)
         }
+
+        fun privacyRow(kit: Kit, onClick: () -> Unit): View =
+            kit.row("Privacy", "Read", sub = "What stays here and what's sent", lead = kit.leadMark(Mark.Kind.LOCK, Kit.LIME), onClick = onClick)
+
+        /** Next to Accessibility, only while the phone may be blocking the switch. */
+        fun restrictedRow(kit: Kit, onClick: () -> Unit): View =
+            kit.row("Allow restricted settings", "See how", Kit.AMBER, sub = "Only if your phone blocks the switch", lead = kit.setupMark(false), onClick = onClick)
 
         /** The small 3D pilot that stands on the screen during a session. */
         fun toyRow(kit: Kit, on: Boolean, new: Boolean, onClick: () -> Unit): View =

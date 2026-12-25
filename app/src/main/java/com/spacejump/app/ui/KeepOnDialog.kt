@@ -12,20 +12,22 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.spacejump.app.service.AccessRecord
 import com.spacejump.app.service.KeepOn
 import com.spacejump.app.service.OffReason
+import com.spacejump.app.service.RestrictedAccess
 
 /** Says why Accessibility is off, and how to stop the phone from closing SpaceJump fully. */
 object KeepOnDialog {
 
     /** Why the switch is off, with a button to turn it back on. Adds the phone steps when they help. */
     fun showOff(activity: Activity, reason: OffReason.Explanation) {
+        val blocked = RestrictedAccess.offers(AccessRecord.restricted(activity))
         val message = RichHelp(activity)
             .heading("What happened").para(reason.happened)
-            .heading("What to do").steps(reason.todo)
+            .heading("What to do").steps(reason.todo + if (blocked) listOf(RestrictedGuide.STEP_IN_OFF_DIALOG) else emptyList())
             .build()
         val builder = MaterialAlertDialogBuilder(activity)
             .setTitle("SpaceJump's access is off")
             .setMessage(message)
-            .setPositiveButton("Turn it on") { _, _ -> openAccessibility(activity) }
+            .setPositiveButton("Turn it on") { _, _ -> RestrictedGuide.openAccessibility(activity) }
             .setNegativeButton("Close", null)
         if (reason.phoneClosedIt) builder.setNeutralButton("Keep it on") { _, _ -> showSteps(activity) }
         builder.show()
@@ -87,15 +89,6 @@ object KeepOnDialog {
         }
         Toast.makeText(activity, "Find Autostart in SpaceJump's app info", Toast.LENGTH_LONG).show()
         openAppInfo(activity)
-    }
-
-
-    private fun openAccessibility(activity: Activity) {
-        try {
-            activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        } catch (e: Exception) {
-            Toast.makeText(activity, "Open Settings > Accessibility on your phone", Toast.LENGTH_LONG).show()
-        }
     }
 
     private fun openAppInfo(activity: Activity) {

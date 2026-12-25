@@ -118,8 +118,11 @@ class SettingsActivity : AppCompatActivity() {
         val mic = Setup.micAllowed(this)
         val key = secrets.openRouterKey
         setupRows.put(row("Accessibility", if (accessibility) "On" else "Turn on", done = accessibility) {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            RestrictedGuide.openAccessibility(this)
         })
+        // Read also while the switch is on: it notes a switch that is off, for the next time it's turned on.
+        val blocked = com.spacejump.app.service.RestrictedAccess.offers(com.spacejump.app.service.AccessRecord.restricted(this))
+        if (blocked && !accessibility) setupRows.put(SettingsPage.restrictedRow(kit) { RestrictedGuide.show(this, ::render) })
         setupRows.put(row("Excluded apps", "Choose apps") { chooseExcludedApps() })
         setupRows.put(row("Microphone", if (mic) "Allowed" else "Allow", done = mic) {
             if (mic) openAppSettings() else askMic.launch(Manifest.permission.RECORD_AUDIO)
@@ -239,6 +242,9 @@ class SettingsActivity : AppCompatActivity() {
             startActivity(Intent(this, MemoryActivity::class.java))
         })
 
+        page.privacy.removeAllViews()
+        page.privacy.put(SettingsPage.privacyRow(kit, ::showPrivacy))
+
         helpRows.removeAllViews()
         helpRows.put(row("Session log", "For bug reports") { showLog() })
         helpRows.put(row("Keep SpaceJump on", "If your phone turns it off") { KeepOnDialog.showSteps(this) })
@@ -278,6 +284,11 @@ class SettingsActivity : AppCompatActivity() {
         }
         dialog = kit.show(box)
         dialog?.setOnDismissListener { render() }
+    }
+
+    private fun showPrivacy() {
+        var dialog: Dialog? = null
+        dialog = kit.show(PrivacyBox.box(kit) { dialog?.dismiss() }, long = true)
     }
 
     private fun askAboutToy() {
