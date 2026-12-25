@@ -59,6 +59,7 @@ class RestrictedGuideTest {
         assertTrue(dialog.isShowing)
         assertEquals(0, closed)
         dialog.button("Close").performClick()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
         assertFalse(dialog.isShowing)
         assertEquals(1, closed)
     }
@@ -69,7 +70,11 @@ class RestrictedGuideTest {
         dialog.comeBack()
         assertTrue(dialog.isShowing)
         switch(true)
-        dialog.comeBack()
+        // Android crashes the app if the window goes while it's being told that it has the focus.
+        dialog.window!!.decorView.dispatchWindowFocusChanged(false)
+        dialog.window!!.decorView.dispatchWindowFocusChanged(true)
+        assertTrue(dialog.isShowing)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
         assertFalse(dialog.isShowing)
         assertEquals(1, closed)
     }

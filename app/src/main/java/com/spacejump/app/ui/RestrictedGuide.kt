@@ -54,7 +54,8 @@ object RestrictedGuide {
                 val turnedOn = facts.switchOn && !on
                 on = facts.switchOn
                 if (turnedOn) {
-                    dialog?.dismiss()
+                    // Android is still telling this window about the focus. Taking it away now would crash.
+                    post { dialog?.dismiss() }
                     return
                 }
                 val next = RestrictedAccess.next(facts)

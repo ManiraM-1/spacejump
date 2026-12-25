@@ -10,6 +10,8 @@ Code pushes build and test an APK. Releases are published by hand from `main` on
   find it. Only an install from a store, which Android doesn't block, still hides it.
 - Its steps open while the switch is on too. They close by themselves only when the switch has just been
   turned on.
+- Coming back from Android's settings right after turning the switch on closed the steps at a moment
+  Android doesn't allow, which crashed SpaceJump. It now waits until the window is ready.
 - The orange mark shows only when the block may be what keeps the switch off. Android doesn't tell an
   app whether it's allowed, so SpaceJump never says that it is.
 
