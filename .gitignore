@@ -16,3 +16,5 @@
 /tools/stt-check/build/
 /tools/stt-check/.gradle/
 /tools/stt-check/.kotlin/
+/tools/pay-check/standin/build/
+/tools/pay-check/standin/.gradle/

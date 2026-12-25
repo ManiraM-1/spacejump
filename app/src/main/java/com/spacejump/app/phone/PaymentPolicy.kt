@@ -7,12 +7,24 @@ package com.spacejump.app.phone
  * main job is chatting, so it turns SpaceJump off only on its payment screens (WhatsApp Pay, the
  * UPI PIN pad), which the service checks on every screen change.
  */
-class PaymentPolicy(private val handlers: Set<String>, private val extra: Set<String> = emptySet()) {
+class PaymentPolicy(
+    private val handlers: Set<String>,
+    private val extra: Set<String> = emptySet(),
+    /** The names installed apps show, by package. */
+    private val names: Map<String, String> = emptyMap(),
+) {
+    /** The protected apps' names. Android gives a window its app's name before the app itself answers. */
+    private val titles: Map<String, String> =
+        names.filterKeys(::protects).entries.filter { it.value.isNotBlank() }.associate { it.value.trim().lowercase() to it.key }
+
+    /** The protected app a window with this title belongs to, or null. Only the app's exact name counts. */
+    fun titled(title: CharSequence?): String? = title?.toString()?.trim()?.lowercase()?.let(titles::get)
+
     fun protects(pkg: String?): Boolean =
         (pkg in handlers && pkg !in chatFirst) || pkg in known || pkg in extra || pkg in FinanceApps.known
 
     /** The same policy with one more protected app, found while SpaceJump runs. */
-    fun with(pkg: String) = PaymentPolicy(handlers + pkg, extra)
+    fun with(pkg: String) = PaymentPolicy(handlers + pkg, extra, names)
 
     fun permits(active: String?, windows: List<String?>): Boolean =
         !active.isNullOrBlank() && !protects(active) && windows.isNotEmpty() &&

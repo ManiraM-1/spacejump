@@ -18,19 +18,25 @@ object PaymentApps {
      * Apps that turn SpaceJump off when they open: every app that answers UPI payment links, plus
      * installed apps whose name says they handle money (wallets, banks, brokers, crypto).
      */
-    fun automatic(context: Context): Set<String> {
+    fun automatic(context: Context): Set<String> = automatic(context, names(context))
+
+    /** The name of every app with an icon, by package. */
+    private fun names(context: Context): Map<String, String> = try {
+        val pm = context.packageManager
+        pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .filter { it.activityInfo.packageName != context.packageName }
+            .associate { it.activityInfo.packageName to it.loadLabel(pm)?.toString().orEmpty() }
+    } catch (e: Exception) {
+        // The UPI list and the known list still apply.
+        emptyMap()
+    }
+
+    private fun automatic(context: Context, names: Map<String, String>): Set<String> {
         val pm = context.packageManager
         val found = pm.queryIntentActivities(
             Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay")), PackageManager.MATCH_ALL
         ).mapTo(mutableSetOf()) { it.activityInfo.packageName }
-        try {
-            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-                .filter { it.activityInfo.packageName != context.packageName }
-                .filter { FinanceApps.looksFinancial(it.loadLabel(pm)?.toString()) }
-                .mapTo(found) { it.activityInfo.packageName }
-        } catch (e: Exception) {
-            // The UPI list and the known list still apply.
-        }
+        names.filterValues(FinanceApps::looksFinancial).keys.let(found::addAll)
         return found
     }
 
@@ -42,5 +48,8 @@ object PaymentApps {
         false
     }
 
-    fun policy(context: Context) = PaymentPolicy(automatic(context), extra(context))
+    fun policy(context: Context): PaymentPolicy {
+        val names = names(context)
+        return PaymentPolicy(automatic(context, names), extra(context), names)
+    }
 }

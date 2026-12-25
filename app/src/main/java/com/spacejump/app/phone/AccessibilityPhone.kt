@@ -38,7 +38,7 @@ class AccessibilityPhone(
     private val service: AccessibilityService,
     private val payments: PaymentPolicy,
     private val stopSession: () -> Unit,
-    private val disableAccess: () -> Unit,
+    private val disableAccess: (pkg: String?) -> Unit,
 ) : PhoneControl {
     private var invalid = false
 
@@ -51,10 +51,10 @@ class AccessibilityPhone(
         .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
         .map { it.root?.packageName?.toString() }
 
-    private fun stopForPayment(protectedApp: Boolean = false): Nothing {
+    private fun stopForPayment(protectedApp: Boolean = false, pkg: String? = null): Nothing {
         if (!invalid) {
             invalidate()
-            if (protectedApp) disableAccess() else stopSession()
+            if (protectedApp) disableAccess(pkg) else stopSession()
         }
         throw PhoneException(if (protectedApp) "SpaceJump stopped for an excluded app." else "SpaceJump stopped. Handle payments yourself.")
     }
@@ -62,7 +62,8 @@ class AccessibilityPhone(
     private fun checkWindows() {
         val active = frontPackage()
         val apps = appPackages()
-        if (invalid || payments.protects(active) || apps.any(payments::protects)) stopForPayment(protectedApp = true)
+        val paying = (listOf(active) + apps).firstOrNull(payments::protects)
+        if (invalid || paying != null) stopForPayment(protectedApp = true, pkg = paying)
         if (!payments.permits(active, apps)) {
             throw PhoneException("Cannot verify the active app")
         }
@@ -85,7 +86,7 @@ class AccessibilityPhone(
     }
 
     private fun checkPackage(pkg: String?) {
-        if (payments.protects(pkg)) stopForPayment(protectedApp = true)
+        if (payments.protects(pkg)) stopForPayment(protectedApp = true, pkg = pkg)
         if (pkg.isNullOrBlank()) throw PhoneException("Unknown app")
     }
 

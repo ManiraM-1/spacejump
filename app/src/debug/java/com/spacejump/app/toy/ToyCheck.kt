@@ -38,6 +38,17 @@ class ToyCheck : BroadcastReceiver() {
                 done.finish()
             }
             "stop" -> { service?.stopSession(); done.finish() }
+            // An error on the main thread, or on another one.
+            "crash" -> {
+                val fail = { error("a made-up error") }
+                if (word == "main") android.os.Handler(android.os.Looper.getMainLooper()).post { fail() } else Thread { fail() }.start()
+                done.finish()
+            }
+            "wake" -> {
+                AppSettings(context).wakeByName = word == "on"
+                service?.wakeChanged()
+                done.finish()
+            }
             "exclude" -> {
                 PaymentApps.save(context, setOf(word))
                 service?.reloadPaymentApps()

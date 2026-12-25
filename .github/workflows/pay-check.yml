@@ -14,17 +14,8 @@ permissions:
   contents: read
 
 jobs:
-  emulator:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - api: 34
-            target: default
-          - api: 36
-            target: google_apis
     steps:
       - uses: actions/checkout@v4
 
@@ -41,6 +32,30 @@ jobs:
           ./gradlew assembleDebug -PemulatorAbi=true --stacktrace
           ./gradlew -p tools/pay-check/standin assembleDebug --stacktrace
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pay-check-apps
+          retention-days: 1
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            tools/pay-check/standin/build/outputs/apk/debug/standin-debug.apk
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+        group: [open, session, crash, phone]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pay-check-apps
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -50,11 +65,11 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
-          target: ${{ matrix.target }}
+          target: ${{ matrix.api == 36 && 'google_apis' || 'default' }}
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: bash tools/pay-check/run.sh
+          script: bash tools/pay-check/run.sh ${{ matrix.group }}
 
       - name: Result
         run: '[ "$(cat shots/failed)" = 0 ]'

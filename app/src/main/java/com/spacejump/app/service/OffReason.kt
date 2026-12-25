@@ -9,12 +9,12 @@ import android.app.ApplicationExitInfo
  */
 object OffReason {
 
-    enum class SelfOffWhy { PAYMENT_APP, PAYMENT_SCREEN, EXCLUDED_APP, BEFORE_PAYING }
+    enum class SelfOffWhy { PAYMENT_APP, PAYMENT_SCREEN, EXCLUDED_APP, BEFORE_PAYING, ERROR }
 
     data class SelfOff(val at: Long, val why: SelfOffWhy, val app: String, val seen: String = "")
 
     /** One of Android's records of how SpaceJump's process ended. */
-    data class Exit(val at: Long, val reason: Int, val description: String?)
+    data class Exit(val at: Long, val reason: Int, val description: String?, val status: Int = 0)
 
     data class Explanation(
         /** What happened, in one or two sentences. */
@@ -28,6 +28,34 @@ object OffReason {
     ) {
         /** All of it as plain text. */
         val text: String get() = (listOf(happened) + todo).joinToString(" ")
+    }
+
+    const val BROKEN_NOTICE = "SpaceJump had an error and turned its access off, so it can't stay on when you pay. Tap to turn it back on."
+
+    /** A restart this soon after an error is Android bringing SpaceJump back, not the user. */
+    private const val RESTART_MS = 60_000L
+
+    /** Signals that mean native code broke. A plain kill by the phone isn't an error. */
+    private val errorSignals = setOf(4, 5, 6, 7, 8, 11)
+
+    fun isError(e: Exit): Boolean = when (e.reason) {
+        ApplicationExitInfo.REASON_CRASH,
+        ApplicationExitInfo.REASON_CRASH_NATIVE,
+        ApplicationExitInfo.REASON_ANR,
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> true
+        ApplicationExitInfo.REASON_SIGNALED -> e.status in errorSignals
+        else -> false
+    }
+
+    /**
+     * Whether SpaceJump died from an error moments ago with its switch on. Android starts it again
+     * once, but after a second error it gives up and leaves the switch on with nothing behind it. So
+     * SpaceJump turns the switch off the first time.
+     */
+    fun brokeJustNow(connectedAt: Long, selfOffAt: Long, now: Long, exits: List<Exit>): Boolean {
+        if (connectedAt <= 0L || selfOffAt >= connectedAt) return false
+        val last = exits.filter { it.at >= connectedAt }.maxByOrNull { it.at } ?: return false
+        return isError(last) && now - last.at <= RESTART_MS
     }
 
     private const val TURN_ON = "Tap Turn it on and switch SpaceJump on in Accessibility."
@@ -75,6 +103,11 @@ object OffReason {
             SelfOffWhy.EXCLUDED_APP -> Explanation(
                 "$appTitle opened. You chose $app in Excluded apps, so SpaceJump turned its own access off.",
                 listOf("Finish in $app.", TURN_ON), phoneClosedIt = false, kind = "excluded app opened: $app",
+            )
+            SelfOffWhy.ERROR -> Explanation(
+                "SpaceJump had an error. It turned its own access off, so its switch can't stay on when you open a payment app.",
+                listOf(TURN_ON, "Send the report: Settings > Help > Keep SpaceJump on > Copy report."),
+                phoneClosedIt = false, kind = "turned off after an error",
             )
             SelfOffWhy.BEFORE_PAYING -> Explanation(
                 "You turned SpaceJump's access off before paying.",

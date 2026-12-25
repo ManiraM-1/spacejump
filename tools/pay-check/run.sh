@@ -2,6 +2,7 @@
 # Opens a pretend payment app in every state SpaceJump can be in, on a CI emulator, and measures how
 # long SpaceJump's Accessibility switch stays on. It has to go off by itself every time.
 set -u
+GROUP=${1:?which group: open, session, crash or phone}
 PKG=com.spacejump.app
 SERVICE=$PKG/$PKG.service.SpaceJumpService
 PAY=com.example.standinpay
@@ -36,8 +37,16 @@ pay() {
   log=$(adb logcat -d -s PayCheck | grep PayCheck | sed 's/.*PayCheck *: //' | tr '\n' ';')
   took=$(echo "$log" | grep -o "switch off after [0-9]*" | grep -o "[0-9]*$" | head -1)
   echo "RESULT $name: ${log:-the payment app did not open}"
-  if [ -n "$took" ] && [ "$took" -le "$limit" ]; then ok "$name (${took} ms)"; else bad "$name"; state; adb logcat -d -s SpaceJump:I | tail -8; fi
+  if [ -n "$took" ] && [ "$took" -le "$limit" ]; then ok "$name (${took} ms)"; else bad "$name"; state; adb logcat -d -s SpaceJump:I | tail -25; fi
 }
+
+# stays NAME: an ordinary app opens, and the switch must stay on.
+stays() {
+  sleep 5
+  adb shell settings get secure enabled_accessibility_services | grep -q $PKG && bound && ok "$1" || { bad "$1"; state; adb logcat -d -s SpaceJump:I | tail -8; }
+}
+kill9() { adb shell "kill -9 \$(pidof $PKG)"; }
+segv() { adb shell "kill -SEGV \$(pidof $PKG)"; }
 
 echo "ANDROID $(adb shell getprop ro.build.version.release)"
 adb root >/dev/null 2>&1; sleep 3; adb wait-for-device
@@ -47,54 +56,64 @@ adb shell pm grant $PKG android.permission.RECORD_AUDIO
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
 adb shell am start -W -n $PKG/.ui.MainActivity >/dev/null; sleep 6
 
-switch_on; pay "idle" 1000
-switch_on; pay "idle, payment app starts slowly" 1000 -n $PAY/.PayActivity --ei busy 4000
-switch_on; pay "idle, opened by a UPI link" 1000 -a android.intent.action.VIEW -d "upi://pay?pa=a@b"
-switch_on; pay "idle, a payment sheet over another app" 1000 -n $PAY/.SheetActivity
-switch_on; pay "idle, a payment sheet that starts slowly" 1000 -n $PAY/.SheetActivity --ei busy 4000
-
-switch_on; say say open_settings; sleep 1
-pay "during a session" 1000
-switch_on; say say open_settings; sleep 6
-pay "during a session, payment app starts slowly" 1000 -n $PAY/.PayActivity --ei busy 4000
-switch_on; say say open_settings; sleep 6; say stop; sleep 1
-pay "after a session" 1000
-
-# Switched on again while the payment app is still open in the background.
-switch_on; pay "first time" 1000
-adb shell input keyevent KEYCODE_HOME; sleep 1
-adb shell settings put secure enabled_accessibility_services $SERVICE; sleep 4
-pay "back to a payment app that stayed open" 1000
-
-# The phone kills SpaceJump's process.
-kill9() { adb shell "kill -9 \$(pidof $PKG)"; }
-switch_on; kill9; pay "right after the process was killed" 20000
-switch_on; kill9; sleep 8; echo "8 s after a kill: $(state)"; pay "8 s after the process was killed" 1000
-switch_on; say say open_settings; sleep 6; kill9; sleep 8; pay "8 s after it was killed in a session" 1000
-switch_on; for i in 1 2 3 4; do kill9; sleep 4; done; sleep 4; echo "after 4 kills: $(state)"; pay "after four kills" 20000
-
-# SpaceJump crashes.
-crash() { adb shell am crash $PKG; }
-switch_on; crash; sleep 8; echo "8 s after a crash: $(state)"; pay "8 s after a crash" 1000
-switch_on; crash; sleep 5; crash; sleep 15; echo "15 s after a second crash: $(state)"; pay "after two crashes in a row" 1000
-adb shell am start -W -n $PKG/.ui.MainActivity >/dev/null; sleep 3
-switch_on; adb shell "kill -SEGV \$(pidof $PKG)"; sleep 8; adb shell "kill -SEGV \$(pidof $PKG)"; sleep 15
-echo "after two native crashes: $(state)"; pay "after two native crashes in a row" 1000
-adb shell am start -W -n $PKG/.ui.MainActivity >/dev/null; sleep 3
-
-# An update over the running app.
-switch_on; adb install -r $APK >/dev/null; pay "right after an update" 20000
-switch_on; adb install -r $APK >/dev/null; sleep 10; echo "10 s after an update: $(state)"; pay "10 s after an update" 1000
-
-# The phone froze the process to save battery.
-switch_on; PID=$(adb shell pidof $PKG); adb shell am freeze $PKG 2>&1 | head -2
-echo "frozen: $(state)"; pay "while the phone froze SpaceJump" 20000
-adb shell am unfreeze $PKG >/dev/null 2>&1
-
-# The screen was off for a while and the phone slept.
-switch_on; adb shell input keyevent KEYCODE_SLEEP; adb shell dumpsys deviceidle force-idle >/dev/null; sleep 5
-adb shell dumpsys deviceidle unforce >/dev/null; adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 1
-pay "after the phone slept" 1000
+case $GROUP in
+open)
+  for i in 1 2 3; do switch_on; pay "idle, time $i" 800; done
+  switch_on; pay "idle, payment app starts slowly" 800 -n $PAY/.PayActivity --ei busy 4000
+  switch_on; pay "idle, opened by a UPI link" 800 -a android.intent.action.VIEW -d "upi://pay?pa=a@b"
+  switch_on; pay "idle, a payment sheet over another app" 800 -n $PAY/.SheetActivity
+  switch_on; pay "idle, a payment sheet that starts slowly" 800 -n $PAY/.SheetActivity --ei busy 4000
+  # Switched on again while the payment app is still open in the background.
+  adb shell input keyevent KEYCODE_HOME; sleep 1
+  adb shell settings put secure enabled_accessibility_services $SERVICE; sleep 4
+  pay "back to a payment app that stayed open" 800
+  # Switched on again while the payment app is in front.
+  adb shell settings put secure enabled_accessibility_services $SERVICE; sleep 4
+  adb shell settings get secure enabled_accessibility_services | grep -q $PKG && bad "switched on inside a payment app" || ok "switched on inside a payment app"
+  switch_on; adb shell am start -a android.settings.SETTINGS >/dev/null; stays "Settings opens"
+  adb shell am start -a android.intent.action.VIEW -d content://com.android.contacts/contacts >/dev/null; stays "Contacts opens"
+  ;;
+session)
+  switch_on; say wake on; sleep 2; pay "Wake by name on" 800; say wake off
+  switch_on; say say open_settings; sleep 1; pay "a session is just starting" 800
+  for i in 1 2; do switch_on; say say open_settings; sleep 6; pay "during a session, time $i" 800; done
+  switch_on; say say open_settings; sleep 6; pay "during a session, payment app starts slowly" 800 -n $PAY/.PayActivity --ei busy 4000
+  switch_on; say say open_settings; sleep 6; pay "during a session, a payment sheet that starts slowly" 800 -n $PAY/.SheetActivity --ei busy 4000
+  switch_on; say say open_settings; sleep 6; say stop; sleep 1; pay "after a session" 800
+  switch_on; say say open_settings; sleep 6; stays "a session in Settings"
+  ;;
+crash)
+  switch_on; adb shell am crash $PKG; sleep 8; pay "after a crash" 800
+  switch_on; adb shell am crash $PKG; sleep 5; adb shell am crash $PKG 2>/dev/null; sleep 10; pay "after two crashes in a row" 800
+  switch_on; say say open_settings; sleep 6; say crash main; sleep 3; pay "after an error in a session" 800
+  switch_on; say crash other; sleep 3; pay "after an error on another thread" 800
+  adb shell am start -W -n $PKG/.ui.MainActivity >/dev/null; sleep 3
+  switch_on; adb shell am start -W -n $PKG/.ui.MainActivity >/dev/null; say crash main; sleep 3; pay "after an error with SpaceJump open" 800
+  adb shell am start -W -n $PKG/.ui.MainActivity >/dev/null; sleep 3
+  switch_on; segv; sleep 8; pay "after a native crash" 800
+  adb shell am start -W -n $PKG/.ui.MainActivity >/dev/null; sleep 3
+  switch_on; segv; sleep 8; segv; sleep 12; pay "after two native crashes in a row" 800
+  # Turned on again by hand after an error: it stays on.
+  adb shell am start -W -n $PKG/.ui.MainActivity >/dev/null; sleep 3
+  switch_on; stays "turned on again after an error"
+  ;;
+phone)
+  # The phone kills the process. Android starts it again, a little later each time.
+  switch_on; kill9; pay "right after the process was killed" 20000
+  switch_on; kill9; sleep 8; stays "back by itself after a kill"; pay "after the process was killed" 800
+  switch_on; say say open_settings; sleep 6; kill9; sleep 8; pay "after it was killed in a session" 800
+  switch_on; for i in 1 2 3 4; do kill9; sleep 4; done; pay "right after four kills" 20000
+  # An update over the running app.
+  switch_on; adb install -r $APK >/dev/null; pay "right after an update" 20000
+  switch_on; adb install -r $APK >/dev/null; sleep 8; stays "back by itself after an update"; pay "after an update" 800
+  # The phone froze the process to save battery, or slept.
+  switch_on; adb shell am freeze $PKG 2>&1 | head -2; pay "while the phone froze SpaceJump" 5000
+  adb shell am unfreeze $PKG >/dev/null 2>&1
+  switch_on; adb shell input keyevent KEYCODE_SLEEP; adb shell dumpsys deviceidle force-idle >/dev/null; sleep 5
+  adb shell dumpsys deviceidle unforce >/dev/null; adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 1
+  pay "after the phone slept" 800
+  ;;
+esac
 
 echo "$FAILED" > $OUT/failed
 exit 0

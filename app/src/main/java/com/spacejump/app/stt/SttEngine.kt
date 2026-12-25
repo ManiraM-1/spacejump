@@ -25,6 +25,7 @@ object SttEngine {
     )
 
     private val open = HashMap<String, Recognizer>()
+    private val use = ModelUse()
     /** Runs the Telugu model beside the English one in Auto. */
     private val beside = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "SpaceJump-stt-te").apply { isDaemon = true } }
     /** How long each model took to open, in ms. */
@@ -44,17 +45,31 @@ object SttEngine {
         return r
     }
 
-    @Synchronized
-    fun close(id: String) {
-        open.remove(id)?.close()
-        loadMs.remove(id)
+    /** Runs [work] with a model that can't be closed meanwhile. */
+    fun <T> with(context: Context, entry: ModelCatalog.Entry, work: (Recognizer) -> T): T =
+        use.using { work(get(context, entry)) }
+
+    fun close(id: String) = use.alone {
+        synchronized(this) {
+            open.remove(id)?.close()
+            loadMs.remove(id)
+        }
     }
 
-    @Synchronized
-    fun closeAll() {
-        open.values.forEach { runCatching { it.close() } }
-        open.clear()
-        loadMs.clear()
+    fun closeAll() = use.alone {
+        synchronized(this) {
+            open.values.forEach { runCatching { it.close() } }
+            open.clear()
+            loadMs.clear()
+        }
+    }
+
+    /** A session needs the models from now on, until it calls [letGo]. */
+    fun hold() = use.hold()
+
+    /** A session is done. Gives the memory back, unless a newer session already needs the models. */
+    fun letGo() {
+        if (use.letGo()) closeAll()
     }
 
     /**
@@ -76,11 +91,10 @@ object SttEngine {
     /** Native memory in use now (the models live there), in MB. */
     fun nativeMb(): Long = Debug.getNativeHeapAllocatedSize() / (1024 * 1024)
 
-    fun timed(context: Context, entry: ModelCatalog.Entry, audio: FloatArray): Timed {
-        val r = get(context, entry)
+    fun timed(context: Context, entry: ModelCatalog.Entry, audio: FloatArray): Timed = with(context, entry) { r ->
         val started = SystemClock.elapsedRealtime()
         val heard = r.recognize(audio)
-        return Timed(heard.text, SystemClock.elapsedRealtime() - started, heard.confidence)
+        Timed(heard.text, SystemClock.elapsedRealtime() - started, heard.confidence)
     }
 
     /** The English model the user chose, if it's downloaded. */

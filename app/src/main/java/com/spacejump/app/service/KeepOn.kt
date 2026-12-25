@@ -104,10 +104,11 @@ object KeepOn {
         exits: List<OffReason.Exit>,
         now: Long,
         restricted: String? = null,
+        running: Boolean = true,
     ): String = buildString {
         appendLine("SpaceJump $appVersion")
         appendLine("Phone: $maker $model, Android $android (API $sdk)")
-        appendLine("Accessibility switch: ${if (switchOn) "on" else "off"}")
+        appendLine("Accessibility switch: ${if (!switchOn) "off" else if (running) "on" else "on, but SpaceJump isn't running behind it"}")
         appendLine("Battery: ${if (batteryUnrestricted) "unrestricted" else "optimized"}")
         if (restricted != null) appendLine("Restricted settings: $restricted")
         appendLine("Last switch-off: ${lastOff ?: "none recorded"}")

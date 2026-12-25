@@ -41,6 +41,12 @@ object AccessRecord {
         edit.apply()
     }
 
+    /** Android started SpaceJump again because it had just died from an error. Ask before [connected]. */
+    fun brokeJustNow(context: Context): Boolean {
+        val p = prefs(context)
+        return OffReason.brokeJustNow(p.getLong(CONNECTED_AT, 0L), p.getLong(SELF_OFF_AT, 0L), System.currentTimeMillis(), exits(context))
+    }
+
     /** SpaceJump is sending the user to Android's Accessibility settings. */
     fun tried(context: Context) = prefs(context).edit().putLong(TRIED_AT, System.currentTimeMillis()).apply()
 
@@ -110,7 +116,7 @@ object AccessRecord {
         context.getSystemService(ActivityManager::class.java)
             ?.getHistoricalProcessExitReasons(context.packageName, 0, 10)
             .orEmpty()
-            .map { OffReason.Exit(it.timestamp, it.reason, it.description) }
+            .map { OffReason.Exit(it.timestamp, it.reason, it.description, it.status) }
     } catch (e: Exception) {
         emptyList()
     }
@@ -157,6 +163,7 @@ object AccessRecord {
             sdk = Build.VERSION.SDK_INT,
             batteryUnrestricted = batteryUnrestricted(context),
             switchOn = on,
+            running = SpaceJumpService.instance != null,
             restricted = RestrictedAccess.line(restricted(context)),
             lastOff = if (on) lastOff(context) else explain(context)?.kind,
             exits = exits(context),

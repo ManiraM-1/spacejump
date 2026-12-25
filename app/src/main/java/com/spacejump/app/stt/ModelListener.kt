@@ -181,6 +181,7 @@ class ModelListener(
     fun warm() {
         if (running) return
         running = true
+        SttEngine.hold()
         worker.execute {
             try {
                 val started = SystemClock.elapsedRealtime()
@@ -207,6 +208,7 @@ class ModelListener(
             onNote("Listening with on-device models (${frames.description}, sentences found by $finder)")
         } catch (e: Exception) {
             running = false
+            worker.execute { SttEngine.letGo() }
             main.post { onGiveUp("The microphone couldn't open for the models (${e.message})") }
         }
     }
@@ -271,7 +273,7 @@ class ModelListener(
         worker.execute {
             try {
                 val entry = SttEngine.englishEntry(context) ?: return@execute
-                val text = Repeats.collapse(SttEngine.get(context, entry).transcribe(audio))
+                val text = Repeats.collapse(SttEngine.with(context, entry) { it.transcribe(audio) })
                 if (text.isNotEmpty() && text != partialText) {
                     partialText = text
                     main.post { if (running && !muted && endpointer.speaking && speaking == null) onPartial(text) }
@@ -350,7 +352,7 @@ class ModelListener(
         main.removeCallbacksAndMessages(null)
         network.shutdownNow()
         // Give the memory back once listening ends.
-        worker.execute { SttEngine.closeAll() }
+        worker.execute { SttEngine.letGo() }
         worker.shutdown()
     }
 }
