@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.spacejump.app.agent.Phase
 import com.spacejump.app.agent.Pilot
+import com.spacejump.app.model.Dir
 import com.spacejump.app.model.Move
 import com.spacejump.app.model.PlanRequest
 import com.spacejump.app.model.Planner
@@ -45,7 +46,7 @@ class LandCheck : BroadcastReceiver() {
             if (at(want.first()) != null) return Move.Finish("Done")
             if (s.keyboard) return Move.Type(query, submit = true, left = "the rest")
             want.drop(1).firstNotNullOfOrNull(::at)?.let { return Move.Tap(it.id) }
-            if (s.namedCount >= FULL) return Move.Scroll(Move.Dir.DOWN)
+            if (s.namedCount >= FULL) return Move.Scroll(Dir.DOWN)
             return (at(query) ?: at("Search"))?.let { Move.Tap(it.id) } ?: Move.Back
         }
     }
