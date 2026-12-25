@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.graphics.Path
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -90,7 +91,7 @@ class ToyCheck : BroadcastReceiver() {
 
     /** The moves of the approved pictures, drawn by the app's own renderer. */
     private fun draw(context: Context, out: File) {
-        val side = 1000
+        var side = 1000
         val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         val version = IntArray(2)
         check(EGL14.eglInitialize(display, version, 0, version, 1))
@@ -102,6 +103,8 @@ class ToyCheck : BroadcastReceiver() {
         val count = IntArray(1)
         if (!EGL14.eglChooseConfig(display, wanted, 0, config, 0, 1, count, 0) || count[0] == 0) {
             wanted[15] = 0
+            // Drawn twice as large and made smaller, which smooths the edges the same way.
+            side = 2000
             Log.i(TAG, "no smooth edges here")
             check(EGL14.eglChooseConfig(display, wanted, 0, config, 0, 1, count, 0) && count[0] > 0)
         }
@@ -122,12 +125,14 @@ class ToyCheck : BroadcastReceiver() {
             val pixels = ByteBuffer.allocateDirect(side * side * 4).order(ByteOrder.nativeOrder())
             GLES30.glReadPixels(0, 0, side, side, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels)
             val upside = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(pixels) }
-            val picture = Bitmap.createBitmap(upside, 0, 0, side, side, android.graphics.Matrix().apply { setScale(1f, -1f) }, false)
+            val picture = Bitmap.createBitmap(upside, 0, 0, side, side, Matrix().apply { setScale(1000f / side, -1000f / side) }, true)
             File(out, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
-        val started = System.nanoTime()
-        for (i in 0 until 200) Rig.draw(Moves.dance(i / 60f), figure)
-        Log.i(TAG, "a pose takes ${(System.nanoTime() - started) / 200_000} us, ${figure.count} points, OpenGL error ${GLES30.glGetError()}")
+        repeat(4) {
+            val started = System.nanoTime()
+            for (i in 0 until 300) Rig.draw(Moves.dance(i / 60f), figure)
+            Log.i(TAG, "a pose takes ${(System.nanoTime() - started) / 300_000} us, OpenGL error ${GLES30.glGetError()}")
+        }
         EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
         EGL14.eglDestroySurface(display, surface)
         EGL14.eglDestroyContext(display, gl)

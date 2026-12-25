@@ -68,6 +68,7 @@ internal class ToyWindow(private val context: Context, private val onBroken: (St
         touch.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         touch.setOnTouchListener(Fingers())
         put()
+        aim()
         picture = view
         grip = touch
         wm.addView(view, pictureAt)
@@ -129,16 +130,20 @@ internal class ToyWindow(private val context: Context, private val onBroken: (St
 
     private fun move() {
         put()
-        picture?.takeIf { it.isAttachedToWindow }?.let { runCatching { wm.updateViewLayout(it, pictureAt) } }
+        picture?.let { runCatching { wm.updateViewLayout(it, pictureAt) } }
+    }
+
+    private fun aim() {
+        gripAt.x = (x + strayed - gripAt.width / 2f).roundToInt()
+        gripAt.y = (y - gripAt.height + dp(4f)).roundToInt()
     }
 
     /** The small touch window goes where the pilot now stands. */
     private fun settle() {
-        gripAt.x = (x + strayed - gripAt.width / 2f).roundToInt()
-        gripAt.y = (y - gripAt.height + dp(4f)).roundToInt()
+        aim()
         grip?.let { v ->
             v.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, gripAt.width, gripAt.height))
-            if (v.isAttachedToWindow) runCatching { wm.updateViewLayout(v, gripAt) }
+            runCatching { wm.updateViewLayout(v, gripAt) }
         }
         val unit = UNIT_DP * density
         val left = x / unit
