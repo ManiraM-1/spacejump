@@ -21,13 +21,61 @@ object AccessRecord {
     private const val SELF_OFF_SEEN = "self_off_seen"
     private const val LAST_KIND = "last_kind"
     private const val LAST_AT = "last_at"
+    private const val OFF_SEEN_AT = "off_seen_at"
+    private const val TURNED_ON_AT = "turned_on_at"
+    private const val TRIED_AT = "tried_at"
+    private const val INFO_AT = "info_at"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences("access_record", Context.MODE_PRIVATE)
 
     /** The service was connected: the switch is on. */
     fun connected(context: Context) {
-        prefs(context).edit().putLong(CONNECTED_AT, System.currentTimeMillis()).apply()
+        val now = System.currentTimeMillis()
+        val p = prefs(context)
+        val edit = p.edit().putLong(CONNECTED_AT, now)
+        // Android also reconnects a switch that stayed on, after an update for example. Only a switch
+        // that was off since the last install and is on now shows that nothing blocks it.
+        val off = maxOf(p.getLong(OFF_SEEN_AT, 0L), p.getLong(SELF_OFF_AT, 0L), p.getLong(UNBOUND_AT, 0L))
+        if (off > 0L && off >= installedAt(context)) edit.putLong(TURNED_ON_AT, now)
+        edit.apply()
+    }
+
+    /** SpaceJump is sending the user to Android's Accessibility settings. */
+    fun tried(context: Context) = prefs(context).edit().putLong(TRIED_AT, System.currentTimeMillis()).apply()
+
+    /** SpaceJump is sending the user to its App info, to allow restricted settings. */
+    fun openedInfo(context: Context) = prefs(context).edit().putLong(INFO_AT, System.currentTimeMillis()).apply()
+
+    private fun installedAt(context: Context): Long = try {
+        context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+    } catch (e: Exception) {
+        0L
+    }
+
+    /** How this copy of SpaceJump was installed, as the installer told Android. */
+    private fun source(context: Context): Int = try {
+        if (Build.VERSION.SDK_INT < RestrictedAccess.FIRST_SDK) RestrictedAccess.UNKNOWN
+        else context.packageManager.getInstallSourceInfo(context.packageName).packageSource
+    } catch (e: Exception) {
+        RestrictedAccess.UNKNOWN
+    }
+
+    /** What is known about Android's block on apps installed from a file. Also notes a switch that is off. */
+    fun restricted(context: Context): RestrictedAccess.Facts {
+        val p = prefs(context)
+        val on = switchOn(context)
+        val installed = installedAt(context)
+        if (!on && p.getLong(OFF_SEEN_AT, 0L) <= installed) p.edit().putLong(OFF_SEEN_AT, System.currentTimeMillis()).apply()
+        return RestrictedAccess.Facts(
+            sdk = Build.VERSION.SDK_INT,
+            source = source(context),
+            installedAt = installed,
+            switchOn = on,
+            turnedOnAt = p.getLong(TURNED_ON_AT, 0L),
+            triedAt = p.getLong(TRIED_AT, 0L),
+            infoAt = p.getLong(INFO_AT, 0L),
+        )
     }
 
     /** Android let go of the service while SpaceJump kept running. */
@@ -105,6 +153,7 @@ object AccessRecord {
             sdk = Build.VERSION.SDK_INT,
             batteryUnrestricted = batteryUnrestricted(context),
             switchOn = on,
+            restricted = RestrictedAccess.line(restricted(context)),
             lastOff = if (on) lastOff(context) else explain(context)?.kind,
             exits = exits(context),
             now = System.currentTimeMillis(),
