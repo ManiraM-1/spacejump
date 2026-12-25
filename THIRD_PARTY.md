@@ -1,6 +1,6 @@
 # Third-party parts
 
-SpaceJump itself is under [its own license](LICENSE), all rights reserved. These parts come from others.
+SpaceJump's own code is under the [GNU AGPL, version 3](LICENSE). These parts come from others.
 
 | Part | Where | License |
 |---|---|---|

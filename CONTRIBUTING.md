@@ -1,7 +1,6 @@
 # Contributing to SpaceJump
 
-Thanks for wanting to help. Bug reports and ideas are welcome. The code is
-[all rights reserved](LICENSE), so please ask before you copy or change it.
+Thanks for wanting to help. Bug reports, ideas, fixes and new features are all welcome.
 
 ## Ways to help
 
@@ -11,13 +10,12 @@ Thanks for wanting to help. Bug reports and ideas are welcome. The code is
 - **Suggest a feature:** open an issue with the **Feature request** form.
 - **Ask a question:** use [Discussions](https://github.com/ManiraM-1/spacejump/discussions)
   instead of an issue.
-- **Send a fix or feature:** open an issue first and wait for written permission. Then follow
-  the steps below.
+- **Send a fix or feature:** open a pull request, as described below.
 
 ## Set up the project
 
 1. Install [Android Studio](https://developer.android.com/studio).
-2. Once you have permission, fork this repository and clone your fork.
+2. Fork this repository and clone your fork.
 3. Open the folder in Android Studio and let Gradle sync.
 4. Connect an Android 11+ phone with **USB debugging** on, and press **Run**.
 5. On the phone, turn on SpaceJump in Accessibility settings and save an
@@ -76,5 +74,6 @@ audio consumption, delayed replies and idle timing. Check actual speaker pickup 
 - **No secrets in code.** API keys and signing keys never go into the repository.
 - Be kind. See the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-By contributing, you allow ManiraM-1 to use, change, publish and license your contribution as
-part of SpaceJump, under any terms. SpaceJump itself stays under [its own license](LICENSE).
+By contributing, you agree that your contribution is licensed under the
+[GNU AGPL, version 3](LICENSE), and that ManiraM-1 may also license it under other terms as part of
+SpaceJump.
