@@ -110,6 +110,16 @@ class AccessibilityPhone(
         val size = bounds()
         val (roots, active) = roots(size)
         awaitWindows()
+        try {
+            // The pilot leaves while the screen is read, so the picture after it needn't wait for that.
+            if (includeImage) hidePilot()
+            return read(size, roots, active, includeImage)
+        } finally {
+            showPilot()
+        }
+    }
+
+    private suspend fun read(size: Rect, roots: List<AccessibilityNodeInfo>, active: String, includeImage: Boolean): Screen {
         roots.forEach { checkPackage(it.packageName?.toString()) }
         val reading = withContext(Dispatchers.Default) { ScreenReader(size).read(roots) }
         awaitWindows()
@@ -782,19 +792,35 @@ class AccessibilityPhone(
 
     private class ShotFailed(code: Int) : Exception("Screenshot failed ($code)")
 
+    /** Since when the little pilot is off the screen for a picture, or 0. */
+    @Volatile
+    private var hiddenAt = 0L
+
+    private suspend fun hidePilot() {
+        if (hiddenAt != 0L) return
+        withContext(Dispatchers.Main) { if (unseen?.invoke(true) == true) hiddenAt = SystemClock.elapsedRealtime() }
+    }
+
+    private suspend fun showPilot() {
+        if (hiddenAt != 0L) withContext(Dispatchers.Main + NonCancellable) {
+            hiddenAt = 0L
+            unseen?.invoke(false)
+        }
+    }
+
     private suspend fun shot(size: Rect): Pair<ByteArray, LongArray?>? {
         for (attempt in 1..3) {
             val wait = SHOT_GAP_MS - (SystemClock.elapsedRealtime() - lastShotAt)
             if (wait > 0) delay(wait)
             awaitWindows()
-            val hid = withContext(Dispatchers.Main) { unseen?.invoke(true) } == true
             val bitmap = try {
-                if (hid) delay(UNSEEN_MS)
+                hidePilot()
+                if (hiddenAt != 0L) delay(UNSEEN_MS - (SystemClock.elapsedRealtime() - hiddenAt))
                 grab()
             } catch (e: ShotFailed) {
                 null
             } finally {
-                if (hid) withContext(Dispatchers.Main + NonCancellable) { unseen?.invoke(false) }
+                showPilot()
             }
             lastShotAt = SystemClock.elapsedRealtime()
             if (bitmap != null) {
