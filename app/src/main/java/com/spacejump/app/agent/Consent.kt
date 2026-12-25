@@ -18,7 +18,20 @@ object Consent {
         UNCLEAR;
 
         companion object {
-            fun of(word: String): Meaning = values().firstOrNull { it.name.equals(word.trim(), ignoreCase = true) } ?: UNCLEAR
+            /**
+             * [adds] is what the answer asks for that the step doesn't do yet ("in English"), as read by
+             * whoever judged it. Then it isn't a yes to the step as it stands, whatever the verdict says;
+             * and a yes that comes without that reading isn't sure enough.
+             */
+            fun of(word: String, adds: String?): Meaning {
+                val said = values().firstOrNull { it.name.equals(word.trim(), ignoreCase = true) } ?: UNCLEAR
+                return when {
+                    said != YES -> said
+                    adds == null -> UNCLEAR
+                    adds.isNotBlank() -> CHANGE
+                    else -> YES
+                }
+            }
         }
     }
 
@@ -45,21 +58,31 @@ object Consent {
         "vadu", "vaddu", "kadu", "ledu", "apu", "agu", "vadu vadu", "pampaku", "pampakandi", "cheyaku",
     )
 
-    /** Words that answer yes even with a few more words after them. "Ok" alone is too loose for that. */
+    /** Words that answer yes with another yes after them ("yes, please do it"). "Ok" alone is too loose for that. */
     private val leadingYes = phrases("yes", "yeah", "yep", "yup", "sure", "avunu", "sare", "haan")
 
     private fun phrases(vararg all: String): Set<String> = all.map { p -> Telugu.words(p).joinToString(" ") }.toSet()
 
     fun parse(text: String): Answer? {
         val words = Telugu.words(text).filter { it !in fillers }
-        if (words.isEmpty() || words.size > MAX_WORDS) return null
+        if (words.size > MAX_WORDS) return null
+        return plain(words)
+    }
+
+    /**
+     * Only words that are all understood make a plain answer: "yes, in English" and "no, to Ravi" say
+     * more than yes or no, and what they add must not get lost.
+     */
+    private fun plain(words: List<String>): Answer? {
+        if (words.isEmpty()) return null
         val said = words.joinToString(" ")
         if (said in no) return Answer.NO
         if (said in yes) return Answer.YES
-        // "No, wait" or "yes, send it to her" still lead with the answer.
-        val first = words.first()
-        if (first in no && words.size <= 3) return Answer.NO
-        if (first in leadingYes && words.size <= 4 && words.none { it in no }) return Answer.YES
-        return null
+        val rest = plain(words.drop(1)) ?: return null
+        return when (words.first()) {
+            in no -> Answer.NO.takeIf { it == rest }
+            in leadingYes -> Answer.YES.takeIf { it == rest }
+            else -> null
+        }
     }
 }

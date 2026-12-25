@@ -67,7 +67,7 @@ Rules:
 2. Tap by id when an element fits; x and y only for something in the image with no id. Most steps need no image: use look only when the elements can't show what you need (unlabelled icons, a picture).
 3. Plan all keys of a sequence at once (all calculator keys of a sum).
 4. Tap a field before typing, unless the keyboard is open. Typing replaces the field's text.
-5. Add "sensitive":true and "to" (the person or page it reaches, as the screen names it) to any move that sends, posts, pays, buys, books, deletes or changes an account. Add "self":true too when, by what they asked, the message is for the user themselves. To call or message someone: open the app, search the name, open the chat or contact, tap call or send. Calls and sends wait for the user's yes; if HISTORY shows they said no, don't try another way: reply and finish.
+5. Add "sensitive":true and "to" (the person or page it reaches, as the screen names it) to any move that sends, posts, pays, buys, books, deletes or changes an account. Add "self":true too when, by what they asked, the message is for the user themselves. To call or message someone: open the app, search the name, open the chat or contact, tap call or send. When a send is the last thing they asked for, put finish right after it in the same reply. Calls and sends wait for the user's yes; if HISTORY shows they said no, don't try another way: reply and finish.
 6. Answer questions with reply, using the screen. When the goal asks for a result, read it, reply, finish. A reply is one short plain sentence, no dashes, never starting with "Done".
 7. Do the whole goal, then finish.
 8. If HEARING says the user is still talking: only launch the app it names, or back, home or scroll. Never reply or finish yet.
@@ -112,13 +112,15 @@ Rules:
         if (a.lines.size > 1) append("One recognizer knows only English and one knows only Telugu, so the line in the other language is nonsense: don't read a refusal or a yes into it.\n")
         append("They speak Telugu, English or a mix. The lines are of the same answer, and one or both can be nonsense: ")
         append("short answers get wrong letters, words run together, and a friendly word like \"bro\" stuck on the end.\n")
-        append("Reply with exactly one line, {\"do\":\"answer\",\"means\":\"...\"}, where means is:\n").append(ANSWERS)
+        append("Reply with exactly one line, {\"do\":\"answer\",\"adds\":\"...\",\"means\":\"...\"}.\n").append(ANSWERS)
     }
 
     /** Shared with Gemini's hearing, so both judge an answer the same way. */
-    const val ANSWERS = "yes: they plainly agree to this very step, in any words; telling you to go on and do it is a yes. " +
+    const val ANSWERS = "First adds: what their answer asks for that this step, exactly as it stands, doesn't do: another language, other words, " +
+        "another person, time or app. A few words, or \"\" when it asks for nothing more; telling you to go on and do it adds nothing. " +
+        "Then means, one of these. yes: they plainly agree to this very step as it stands, in any words, and adds is \"\"; telling you to go on and do it is a yes. " +
         "no: they refuse or want it left. " +
-        "change: they correct it, complain that it's wrong, name another person or other words, or ask for something else. " +
+        "change: they correct it, complain that it's wrong, name another person, language or words, or ask for something else, also when they tell you to do it that way. " +
         "unclear: anything else, or you can't tell. A yes can't be undone, so when unsure between yes and another, it's unclear."
 
     fun user(req: PlanRequest): String {

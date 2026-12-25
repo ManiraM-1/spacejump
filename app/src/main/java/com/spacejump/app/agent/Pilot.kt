@@ -119,6 +119,11 @@ class Pilot(
         const val MEANING_WAIT_MS = 4000L
         /** Questions about a send in one task without a yes, before SpaceJump says what is missing and waits. */
         const val MAX_ASKS = 3
+        /** How long a message may take to leave its box, and, once the box is empty, to show in the chat. */
+        const val LEAVES_BOX_MS = 2500L
+        const val SHOWS_MS = 1000L
+        /** How a sent message stands in the history. */
+        const val SENT = "ok, sent"
         /** The same for sends that were stopped before asking: the wrong chat, or not a message at all. */
         const val MAX_WRONG_SENDS = 3
         const val VOICE_TAIL_MS = 600L
@@ -204,6 +209,16 @@ class Pilot(
         var corrected: String? = null
         /** The step the user has said no to: it comes back only when they ask for it after all. */
         var refused: String? = null
+        /** The messages that went out in this task, by [sendKey], as the user hears of them. */
+        val sent = mutableMapOf<String, Pair<String, String>>()
+        /** How many sentences the user had said when the last one went. */
+        var sentAt = -1
+        /** The last act was a send that can't be seen in the chat, so "done" needs a look first. */
+        var unseenSend = false
+        /** The brain tried to send one of [sent] once more, and was told so. */
+        var toldSent = false
+        /** The user means themselves in this task: the brain said so, or they agreed to their own chat. */
+        var toSelf = false
         /** Things learned during the task, offered to remember once it's done. */
         val proposals = mutableListOf<Fact>()
 
@@ -266,6 +281,9 @@ class Pilot(
         var total = 0
     }
 
+    /** The brain keeps sending what has gone out already: the task is done. Both say what went, in English and as the user reads it. */
+    private class AlreadySent(message: String, val shown: String) : Exception(message)
+
     /** The user has to take over. The message is for the log and the brain; [shown] is what the user reads and hears. */
     private class HandBack(message: String, val shown: String) : Exception(message)
 
@@ -291,6 +309,8 @@ class Pilot(
     /** An answer that isn't a plain yes or no, while its meaning is worked out from the phone's written lines. */
     private class Answering(val about: CompletableDeferred<Boolean>, val at: Long) {
         val meaning = CompletableDeferred<Consent.Meaning>()
+        /** The same, for whoever doesn't wait for it. */
+        var read: Consent.Meaning? = null
         var job: Job? = null
     }
     private val answering = LinkedHashMap<Long, Answering>()
@@ -759,7 +779,11 @@ class Pilot(
             ShortWords.onlyFiller(heard) -> log("Ignored: $heard")
             ear?.means != null -> {
                 by?.job?.cancel()
-                meant(ear.means.unlessOver(over), heard, listOf(heard), waiting, late, typed)
+                // The brain read the phone's lines in the meantime. If it found a change in them, a yes isn't
+                // clear enough: the user's words go to the task, and the step as it then is is asked about.
+                val torn = ear.means == Consent.Meaning.YES && by?.read == Consent.Meaning.CHANGE
+                val means = if (torn) Consent.Meaning.CHANGE else ear.means
+                meant(means.unlessOver(over), heard, listOf(heard), waiting, late, typed, sure = !torn)
             }
             else -> {
                 val a = by ?: weigh(--typedAnswers, lines, waiting)
@@ -801,6 +825,7 @@ class Pilot(
                 log("Couldn't work out the answer from the phone's words: ${e.message?.take(80)}")
                 Consent.Meaning.UNCLEAR
             }
+            a.read = meaning
             a.meaning.complete(meaning)
         }
         if (sentence > 0) answering[sentence] = a
@@ -820,6 +845,7 @@ class Pilot(
     /** Acts on what the answer means. Only a yes to this very question lets the step run. */
     private fun meant(
         meaning: Consent.Meaning, heard: String, lines: List<String>, waiting: CompletableDeferred<Boolean>, late: Boolean, typed: Boolean,
+        sure: Boolean = true,
     ) {
         val how = if (typed) "Typed" else "Heard"
         when (meaning) {
@@ -836,7 +862,7 @@ class Pilot(
             }
             Consent.Meaning.CHANGE -> {
                 log("$how: $heard (not that: a change)")
-                correct(heard, lines, waiting, typed)
+                correct(heard, lines, waiting, typed, sure)
             }
             Consent.Meaning.UNCLEAR -> {
                 log("$how: $heard (not clear, still waiting for an answer)")
@@ -848,8 +874,11 @@ class Pilot(
         }
     }
 
-    /** The user wants the step done another way: it's dropped, and their words go on as a correction of the same task. */
-    private fun correct(heard: String, lines: List<String>, waiting: CompletableDeferred<Boolean>, typed: Boolean) {
+    /**
+     * The user wants the step done another way: it's dropped, and their words go on as a correction of
+     * the same task. When that isn't [sure], the very same step may be asked about once more.
+     */
+    private fun correct(heard: String, lines: List<String>, waiting: CompletableDeferred<Boolean>, typed: Boolean, sure: Boolean) {
         val m = mission
         val move = askedMove
         val step = asked?.let(::stepKey)
@@ -864,7 +893,7 @@ class Pilot(
         live = null
         nextAlso = lines.filter { !Words.same(it, heard) }.take(3)
         sentence(heard, heard, null, typed)
-        if (m != null && mission === m) m.corrected = step
+        if (m != null && mission === m && sure) m.corrected = step
         tick()
     }
 
@@ -1058,6 +1087,7 @@ class Pilot(
             current.typedGoal = typed
             current.noteShown = null
             current.wrongSends = 0
+            current.toldSent = false
             current.unnamed = null
             current.corrected = null
             // Two guesses and no word yet on which was said: the task keeps its language until the brain tells.
@@ -1577,6 +1607,12 @@ class Pilot(
                 if (doneChecked || !lastStepWorked(m)) {
                     // Stopped short of a message it had wrong: say what is missing rather than that it gave up.
                     if (m.wrongSends > 0) throw m.handBack { whatsMissing(Risk.SEND) }
+                    // Nothing left but to send the same message once more: it went, so that is the result.
+                    m.sent.values.lastOrNull()?.takeIf { m.toldSent }?.let { (went, shown) ->
+                        m.note = went
+                        m.noteShown = shown
+                        return
+                    }
                     throw m.gaveUp("I kept coming back to the same screen")
                 }
                 doneChecked = true
@@ -1818,7 +1854,8 @@ class Pilot(
                     }
                     when (move) {
                         is Move.Finish -> {
-                            if (needsCheck(lastAct) && !oneShot(lastAct, lastBase) && !m.finishChecked && unchanged(screen)) {
+                            val seenSend = lastAct != null && m.history.lastOrNull { acts(it.first) }?.second?.startsWith("$SENT:") == true
+                            if (needsCheck(lastAct) && !seenSend && !oneShot(lastAct, lastBase) && !m.finishChecked && (m.unseenSend || unchanged(screen))) {
                                 m.finishChecked = true
                                 m.heldFinish = move.note
                                 m.heldAfter = lastAct?.let { it to (lastBase ?: screen) }
@@ -1905,7 +1942,14 @@ class Pilot(
                                 end = RoundEnd.FINISHED
                                 break
                             }
-                            val ok = carryOut(act, m, base, budget)
+                            val ok = try {
+                                carryOut(act, m, base, budget)
+                            } catch (e: AlreadySent) {
+                                m.note = e.message.orEmpty()
+                                m.noteShown = e.shown
+                                end = RoundEnd.FINISHED
+                                break
+                            }
                             touched = true
                             lastAct = act
                             lastBase = base
@@ -2057,6 +2101,65 @@ class Pilot(
         return fresh
     }
 
+    /** A message and whose chat it goes to: the same words to someone else are another message. */
+    private fun sendKey(text: String, move: Move, screen: Screen): String {
+        val chat = Chat.of(screen)?.title ?: move.recipient.orEmpty().lowercase()
+        return Words.of(text).joinToString(" ").ifEmpty { text.trim() } + "\n" + chat
+    }
+
+    /**
+     * Words that the brain sends into an open chat without marking them as a message. They could be
+     * meant for a search, unless the chat is the one the user asked for, nothing has gone out since
+     * they last spoke, and the words aren't that chat's own name. Then they are asked about at once.
+     */
+    private fun plainlyMessage(move: Move, m: Mission, screen: Screen): Boolean {
+        if (m.sentAt == m.earlier.size) return false
+        val chat = Chat.of(screen) ?: return false
+        if (chat.own) return move.forSelf || m.toSelf
+        val said = (listOf(m.goal()) + m.alsoHeard + memory.relevant(m.goal()).map { it.means }).joinToString("\n")
+        return Chat.named(chat.title, said) && !Chat.named(chat.title, (move as? Move.Type)?.text.orEmpty())
+    }
+
+    /** Looks on the live screen whether the message went out, and writes that down for the brain. */
+    private suspend fun delivered(text: String, key: String, move: Move, m: Mission, before: Screen) {
+        val check = Delivery(text, before)
+        val pressed = now()
+        var emptyAt: Long? = null
+        var state = Delivery.State.UNSEEN
+        while (true) {
+            state = try {
+                check.on(phone.capture(includeImage = false))
+            } catch (e: PhoneException) {
+                Delivery.State.UNSEEN
+            }
+            if (state == Delivery.State.SENT) break
+            if (state == Delivery.State.UNSEEN) emptyAt = emptyAt ?: now() else emptyAt = null
+            if (emptyAt?.let { now() - it >= SHOWS_MS } == true || now() - pressed >= LEAVES_BOX_MS) break
+            delay(100)
+        }
+        val chat = Chat.of(before)
+        fun Lines.sent() = if (state == Delivery.State.SENT) sentTo(text, chat?.let { if (it.own) ownChat else it.title }) else sentUnseen(text)
+        when (state) {
+            Delivery.State.SENT -> {
+                log("Sent: the message is in the chat")
+                remember(m, move, "$SENT: the message is in the chat now. Don't send it again; finish if nothing else is left")
+            }
+            Delivery.State.UNSEEN -> {
+                log("Send was pressed and the box is empty, but the message can't be read in the chat (${check.lines} lines read)")
+                m.unseenSend = true
+                remember(m, move, "$SENT as far as can be told: its box is empty, but the message can't be read in the chat. Never send it again; look at the chat and say only what you see")
+            }
+            Delivery.State.IN_BOX -> {
+                log("Not sent: the message is still in its box")
+                remember(m, move, "failed: Send was pressed, but the message is still in its box")
+                throw m.handBack { notSent(text) }
+            }
+        }
+        m.sent[key] = EnglishLines.sent() to m.lines.sent()
+        m.sentAt = m.earlier.size
+        m.toldSent = false
+    }
+
     /** A send that must not go ahead as planned: the brain hears why, and after a few the user hears what is missing. */
     private fun wrongSend(m: Mission, move: Move, why: String): Boolean {
         remember(m, move, "refused: $why")
@@ -2079,8 +2182,12 @@ class Pilot(
             log("Couldn't read whose chat is open. The top of the screen has: ${Chat.describeHeader(screen)}")
             return a to ""
         }
-        if (chat.own) return a.copy(to = m.lines.ownChat) to ""
+        if (chat.own) {
+            if (move.forSelf) m.toSelf = true
+            return a.copy(to = m.lines.ownChat) to ""
+        }
         val name = chat.title
+        if (move.forSelf) m.toSelf = true
         if (move.forSelf && (chat.marksKnown || m.unnamed != name)) {
             m.unnamed = name
             return null to "the message is for the user themselves, but this chat reads \"$name\". Go back and open their own chat"
@@ -2122,9 +2229,27 @@ class Pilot(
             return false
         }
         val lastAct = m.history.lastOrNull { acts(it.first) }
+        val typedHere = m.typed?.takeIf { m.typedIn == screen.pkg }
+        // What a chat's Send would send now: the words typed with this move, or before it.
+        val message = when {
+            Guard.messageBox(screen) == null -> null
+            move is Move.Type -> move.text.takeIf { move.submit }
+            Guard.review(move, screen, typedHere)?.risk == Risk.SEND -> typedHere
+            else -> null
+        }
+        val key = message?.let { sendKey(it, move, screen) }
+        m.sent[key]?.let { (went, shown) ->
+            if (!move.wantedAgain) {
+                if (m.toldSent) throw AlreadySent(went, shown)
+                m.toldSent = true
+                remember(m, move, "refused: this very message went out already. If nothing else is left to do, finish. Only if their LATEST words ask to send it once more, add \"again\":true")
+                log("Refused: this message went out already")
+                return false
+            }
+        }
         // The same search, or the same app opened again: the task is going in circles, so stop and ask.
         val openedJustNow = move is Move.Launch && lastAct?.first == move && lastAct.second.startsWith("ok")
-        if (!openedJustNow) repeatOf(move, m)?.let { again ->
+        if (!openedJustNow && message == null) repeatOf(move, m)?.let { again ->
             val what = EnglishLines.again()
             remember(m, move, "refused: $what was already done in this task")
             log("Going in circles: $what again, so I stopped")
@@ -2142,12 +2267,11 @@ class Pilot(
             log("Refused: ${MoveCodec.encode(move)} did nothing twice")
             return false
         }
-        val typedHere = m.typed?.takeIf { m.typedIn == screen.pkg }
         if (move is Move.Type && Chat.searching(screen) && move.markedSensitive) {
             return wrongSend(m, move, "this is the search box, so nothing typed here is a message. Open the chat first")
         }
         if (move is Move.Type && move.submit && !move.markedSensitive && move.recipient == null &&
-            screen.pkg in PaymentPolicy.chatFirst && Guard.messageBox(screen) != null
+            screen.pkg in PaymentPolicy.chatFirst && Guard.messageBox(screen) != null && !plainlyMessage(move, m, screen)
         ) {
             // Meant for a search, most likely: here it would go out as a message.
             return wrongSend(
@@ -2182,6 +2306,7 @@ class Pilot(
                 throw e
             }
             m.refused = null
+            if (Chat.of(screen)?.own == true) m.toSelf = true
             m.asks = 0
             m.wrongSends = 0
         }
@@ -2193,7 +2318,8 @@ class Pilot(
         val what = targetName(move, screen)
         return try {
             phone.perform(move, screen)
-            remember(m, move, "ok$what")
+            m.unseenSend = false
+            if (message != null && key != null) delivered(message, key, move, m, screen) else remember(m, move, "ok$what")
             when (move) {
                 is Move.Type -> {
                     m.typed = move.text
@@ -2219,7 +2345,7 @@ class Pilot(
                 if (mission === m) m.stepsShown.add((if (m.lines.telugu) "$detail $step" else "$step $detail").trim())
                 onStep(step, detail)
             }
-            if (move is Move.Type && (move.submit || finding)) phone.waitChange(screen.fingerprint, SUBMIT_WAIT_MS)
+            if (move is Move.Type && message == null && (move.submit || finding)) phone.waitChange(screen.fingerprint, SUBMIT_WAIT_MS)
             true
         } catch (e: PhoneException) {
             remember(m, move, "failed$what: ${e.message}")
@@ -2236,7 +2362,7 @@ class Pilot(
     private fun repeatOf(move: Move, m: Mission): (Lines.() -> String)? {
         val query = searched(move)
         if (query != null) {
-            val again = m.history.any { (before, outcome) -> outcome.startsWith("ok") && searched(before) == query }
+            val again = m.history.any { (before, outcome) -> outcome.startsWith("ok") && !outcome.startsWith(SENT) && searched(before) == query }
             return if (again) ({ searchingFor(query) }) else null
         }
         if (move is Move.Launch) {

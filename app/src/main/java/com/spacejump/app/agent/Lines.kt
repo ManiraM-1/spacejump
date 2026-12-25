@@ -129,6 +129,12 @@ interface Lines {
     val ownChat: String
     /** The same step kept coming back without a yes: what is missing, in one line. */
     fun whatsMissing(risk: Risk): String
+    /** The message is in the chat; [to] is whose chat it is, when that's known. */
+    fun sentTo(text: String, to: String?): String
+    /** Send was pressed and the box is empty, but the message can't be read in the chat. */
+    fun sentUnseen(text: String): String
+    /** The message is still in its box after Send. */
+    fun notSent(text: String): String
     fun sayYesOrNo(yes: String): String
     fun tapYesOrNo(yes: String): String
     /** Over the running countdown; [what] is [askSummary]. */
@@ -311,6 +317,9 @@ object EnglishLines : Lines {
     override fun toWhom(where: String) = "To $where"
     override fun didntCatch(yes: String) = "I didn't catch that. Say \u201C$yes\u201D or \u201CNo\u201D, or tap the card."
     override val ownChat = "your own chat"
+    override fun sentTo(text: String, to: String?) = "Sent \u201C${text.take(SPOKEN_BODY)}\u201D" + (to?.let { " to $it" } ?: "") + "."
+    override fun sentUnseen(text: String) = "I pressed Send for \u201C${text.take(SPOKEN_BODY)}\u201D, but I can't see it in the chat. Please check."
+    override fun notSent(text: String) = "\u201C${text.take(SPOKEN_BODY)}\u201D is written in the chat, but it didn't go out. Tap Send yourself, or tell me to try again."
     override fun whatsMissing(risk: Risk) =
         if (risk == Risk.SEND) "I still don't know who this message is for, so nothing was sent. Tell me the person's name and the message."
         else "I still don't have a clear answer from you, so I didn't do it. Tell me what you'd like instead."
@@ -530,6 +539,9 @@ object TeluguLines : Lines {
     override fun toWhom(where: String) = "ఎవరికి: $where"
     override fun didntCatch(yes: String) = "మీ జవాబు అర్థం కాలేదు. \u201C$yes\u201D లేదా \u201C$noLabel\u201D అనండి, లేదా కార్డ్ మీద నొక్కండి."
     override val ownChat = "మీ సొంత చాట్"
+    override fun sentTo(text: String, to: String?) = (to?.let { "$it కి " } ?: "") + "\u201C${text.take(SPOKEN_BODY)}\u201D పంపాను."
+    override fun sentUnseen(text: String) = "\u201C${text.take(SPOKEN_BODY)}\u201D పంపే బటన్ నొక్కాను, కానీ చాట్‌లో కనిపించడం లేదు. ఒకసారి చూడండి."
+    override fun notSent(text: String) = "\u201C${text.take(SPOKEN_BODY)}\u201D చాట్‌లో రాశాను, కానీ అది వెళ్లలేదు. మీరే Send నొక్కండి, లేదా మళ్లీ ప్రయత్నించమని చెప్పండి."
     override fun whatsMissing(risk: Risk) =
         if (risk == Risk.SEND) "మెసేజ్ ఎవరికో నాకు ఇంకా తెలియలేదు, అందుకే ఏమీ పంపలేదు. ఆ మనిషి పేరు, మెసేజ్ చెప్పండి."
         else "మీ జవాబు నాకు స్పష్టంగా తెలియలేదు, అందుకే ఆ పని చేయలేదు. బదులుగా ఏం చేయాలో చెప్పండి."

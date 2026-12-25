@@ -44,7 +44,7 @@ object MoveCodec {
             "recents", "recent" -> Move.Recents
             "look", "screenshot" -> Move.Look
             "heard" -> o.optInt("guess", o.optInt("line", 0)).takeIf { it > 0 }?.let { Move.HeardAs(it) }
-            "answer" -> Move.Answered(Consent.Meaning.of(o.optString("means")))
+            "answer" -> Move.Answered(Consent.Meaning.of(o.optString("means"), if (o.has("adds") && !o.isNull("adds")) o.optString("adds") else null))
             "pause", "wait" -> Move.Pause(o.optLong("ms", 800L).coerceIn(0L, 5000L))
             "plan", "note" -> o.optString("text").trim().takeIf { it.isNotEmpty() }?.let { Move.Plan(it) }
             "reply", "say" -> o.optString("text").trim().takeIf { it.isNotEmpty() }?.let { Move.Reply(it) }
@@ -100,7 +100,7 @@ object MoveCodec {
             Move.Recents -> o.put("do", "recents")
             Move.Look -> o.put("do", "look")
             is Move.HeardAs -> o.put("do", "heard").put("guess", move.guess)
-            is Move.Answered -> o.put("do", "answer").put("means", move.means.name.lowercase())
+            is Move.Answered -> o.put("do", "answer").put("adds", "").put("means", move.means.name.lowercase())
             is Move.Pause -> o.put("do", "pause").put("ms", move.ms)
             is Move.Plan -> o.put("do", "plan").put("text", move.text)
             is Move.Reply -> o.put("do", "reply").put("text", move.text)

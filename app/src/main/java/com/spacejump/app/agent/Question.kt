@@ -21,8 +21,19 @@ class Question(val spoken: String, val step: String, private val yes: String, pr
     /** The words on the card said back, also with a friendly word stuck on the end ("పంపబ్రో"). */
     fun button(heard: String): Consent.Answer? = when {
         says(no, heard) -> Consent.Answer.NO
-        says(yes, heard) -> Consent.Answer.YES
+        says(yes, heard) || yesAndButton(heard) -> Consent.Answer.YES
         else -> null
+    }
+
+    /**
+     * A clear yes, and then one word that sounds like the button's, however it was spelled ("అవును
+     * పంబో"). All its consonants have to be there and no others: a "don't" or another word has more.
+     */
+    private fun yesAndButton(heard: String): Boolean {
+        val words = Telugu.words(heard).filter { it !in Consent.fillers }
+        if (words.size < 2 || Consent.parse(words.dropLast(1).joinToString(" ")) != Consent.Answer.YES) return false
+        val key = ShortWords.soundKey(Telugu.words(yes).singleOrNull() ?: return false)
+        return key.length >= MIN_STEM && ShortWords.soundKey(words.last()) == key
     }
 
     private fun says(label: String, heard: String): Boolean {

@@ -5,6 +5,7 @@ import com.spacejump.app.agent.AppMatch
 import com.spacejump.app.agent.Approval
 import com.spacejump.app.agent.Chat
 import com.spacejump.app.agent.Consent
+import com.spacejump.app.agent.Delivery
 import com.spacejump.app.agent.EnglishLines
 import com.spacejump.app.agent.Phase
 import com.spacejump.app.agent.Pilot
@@ -52,6 +53,13 @@ class WhatsAppSendTest {
     private class WhatsApp(var page: String = "home", val telugu: Boolean = false) : PhoneControl {
         val sent = mutableListOf<Pair<String, String>>()
         val searched = mutableListOf<String>()
+        /** The lines of each chat, oldest first. */
+        val chats = mutableMapOf<String, MutableList<String>>()
+        /** Words left in the message box. */
+        var box = ""
+        /** What pressing Send does: the real thing, nothing at all, or a send whose line never shows. */
+        var sendWorks = true
+        var showsLines = true
         private var shots = 0L
         private fun el(id: Int, role: String, name: String, ref: String, top: Int, left: Int = 0, right: Int = 1000, editable: Boolean = false) =
             Element(id, role, name, ref, left, top, right, top + 90, editable, toggle = false, pkg = if (page == "home") "home" else "com.whatsapp")
@@ -70,8 +78,10 @@ class WhatsAppSendTest {
                 else -> listOf(
                     el(1, "button", "Back", "whatsapp_toolbar_home", 100, right = 100),
                     el(2, "button", page + (if ("(You)" in page) " · Message yourself" else " · online"), "conversation_contact", 100, left = 120, right = 700),
-                    el(3, "button", "Video call", "", 100, left = 720, right = 800), el(5, "button", "Payment", "pay", 1900, right = 100),
-                    el(4, "field", "Message", "entry", 1900, left = 100, right = 800, editable = true),
+                    el(3, "button", "Video call", "", 100, left = 720, right = 800),
+                ) + chats[page].orEmpty().takeLast(8).mapIndexed { i, line -> el(10 + i, "button", "$line · 10:16 AM", "", 400 + i * 150) } + listOf(
+                    el(5, "button", "Payment", "pay", 1900, right = 100),
+                    el(4, "field", if (box.isEmpty()) "Message" else "Message: $box", "entry", 1900, left = 100, right = 800, editable = true),
                 )
             }
             val pkg = if (page == "home") "home" else "com.whatsapp"
@@ -90,7 +100,14 @@ class WhatsAppSendTest {
                 is Move.Type -> if (page == "search") {
                     assertFalse("search needs no Enter", move.submit)
                     searched.add(move.text)
-                } else if (move.submit) sent.add(page to move.text)
+                } else {
+                    box = move.text
+                    if (move.submit && sendWorks) {
+                        sent.add(page to box)
+                        if (showsLines) chats.getOrPut(page) { mutableListOf() }.add(box)
+                        box = ""
+                    }
+                }
                 else -> Unit
             }
         }
@@ -575,6 +592,210 @@ class WhatsAppSendTest {
         }
     }
 
+    // ---- The session of Dec 25, 10:16 ----
+
+    private fun type(text: String, marked: Boolean = true) =
+        if (marked) Move.Type(text, submit = true, sensitive = true, to = "You", self = true) else Move.Type(text, submit = true)
+
+    /** The brain of that session: it never adds a finish to a send, and sends once more when asked what is next. */
+    private fun stubborn(meaning: (List<String>) -> Consent.Meaning? = { null }) = Brain(meaning = meaning) { r ->
+        val latest = (r.goal + "\n" + r.guesses.joinToString("\n")).trim().lines().last()
+        val text = when {
+            "హలో" in latest -> "Hello"
+            "ఇంగ్లీష" in latest -> "Hi"
+            else -> "హాయ్"
+        }
+        val which = if (r.guesses.size > 1) listOf(Move.HeardAs(2)) else emptyList()
+        which + when {
+            r.screen.elements.any { it.ref == "row" } -> listOf(Move.Tap(3))
+            r.screen.pkg == "home" -> listOf(Move.Launch("WhatsApp"))
+            // As in the log, a correction comes back without the marks of a message.
+            else -> listOf(type(text, marked = r.history.none { it.second.startsWith("ok, sent") }))
+        }
+    }
+
+    private fun aloud(text: String) = "మీ సొంత చాట్ కి “$text” అని పంపాలా, వద్దా?"
+
+    @Test fun anAnswerThatChangesTheMessageIsNeverAYesAndASentMessageIsKnownToBeSent() = run(stubborn()) {
+        commandTo(toMe)
+        assertEquals(aloud("హాయ్"), spoken.last())
+        // "Send hi in English." Whoever judges it says yes, and names what it adds.
+        val means = (geminiJson("""{"said":"ఇంగ్లీషులో హాయ్ అని పంపు","adds":"in English","means":"yes","for_me":true,"telugu":true}""")).means
+        gemini.add(Heard("ఇంగ్లీషులో హాయ్ అని పంపు", 150, means, telugu = true))
+        hear("English law high in Pampung", "ఇంగ్లీషులో హ అని పంపు")
+        until("asks about the new words") { asks == 2 && asking }
+        assertTrue("nothing went out on the first question", phone.sent.isEmpty())
+        assertEquals(aloud("Hi"), spoken.last())
+
+        val before = brain.answers.size + geminiCalls
+        hear("I own a bamboo.", "అవును పంబో")
+        until("sent") { phone.sent.isNotEmpty() }
+        assertEquals("that yes needed no AI", before, brain.answers.size + geminiCalls)
+        until("done") { statuses.last().phase == Phase.DONE }
+        assertEquals("మీ సొంత చాట్ కి “Hi” పంపాను.", statuses.last().detail)
+        assertEquals("the brain's second and third try went nowhere", listOf(own to "Hi"), phone.sent)
+        assertTrue(logs.none { "circles" in it })
+
+        gemini.add(Heard("ఆహా కాదు కాదు హలో అని పంపు", 150, telugu = true))
+        hear("Ah, ha, kadigad, ha, lone b", "ఆహా కాదు కాదు హలో అని పంపు")
+        until("asks at once, though the brain left the marks out") { asks == 3 && asking }
+        assertTrue(logs.none { "doesn't search" in it })
+        assertEquals(aloud("Hello"), spoken.last())
+        say("అవును", "Oh, no.")
+        until("sent") { phone.sent.size == 2 }
+        until("done") { statuses.last().phase == Phase.DONE && !pilot.busy }
+        assertEquals(listOf(own to "Hi", own to "Hello"), phone.sent)
+        assertTrue(spoken.toString(), spoken.none { "circles" in it || "మళ్లీ మళ్లీ" in it })
+    }
+
+    private fun geminiJson(json: String) =
+        GeminiEar.parse("""{"candidates":[{"content":{"parts":[{"text":${org.json.JSONObject.quote(json)}}]}}]}""", 5, true) as GeminiEar.Result.Heard
+
+    @Test fun aYesThatAsksForMoreIsAChange() {
+        fun both(adds: String, means: String): Consent.Meaning? {
+            val json = """"adds":$adds,"means":"$means"}"""
+            val ear = geminiJson("{\"said\":\"x\",$json").means
+            assertEquals("both AIs are read alike", Move.Answered(ear!!), MoveCodec.decode("{\"do\":\"answer\",$json"))
+            return ear
+        }
+        assertEquals(Consent.Meaning.YES, both("\"\"", "yes"))
+        assertEquals(Consent.Meaning.CHANGE, both("\"in English\"", "yes"))
+        assertEquals("no word on what it adds: not sure enough", Consent.Meaning.UNCLEAR, both("null", "yes"))
+        assertEquals(Consent.Meaning.NO, both("\"later\"", "no"))
+    }
+
+    @Test fun whenTheOtherAiReadsAChangeItAsksAgainInsteadOfSending() = run(stubborn { Consent.Meaning.CHANGE }) {
+        commandTo(toMe)
+        gemini.add(Heard("ఇంగ్లీషులో హాయ్ అని పంపు", 300, Consent.Meaning.YES, telugu = true))
+        hear("English law high in Pampung", "ఇంగ్లీషులో హ అని పంపు")
+        until("asks again") { asks == 2 && asking }
+        assertTrue(phone.sent.isEmpty())
+        assertEquals(aloud("Hi"), spoken.last())
+        // It was a yes after all: the same question may come once more, and then a plain yes sends.
+        gemini.add(Heard("మరి పంపమని చెప్పా కదా ఇంగ్లీషులో", 300, Consent.Meaning.YES, telugu = true))
+        hear("Marry", "మరి పంపమని చెప్పా కదా ఇంగ్లీషులో")
+        until("asks once more") { asks == 3 && asking }
+        hear("Come to grow.", "పంపు")
+        until("sent") { phone.sent.isNotEmpty() }
+        assertEquals(listOf(own to "Hi"), phone.sent)
+    }
+
+    @Test fun onlyWordsThatAreAllUnderstoodMakeAPlainAnswer() {
+        val te = Question("", "", TeluguLines.yesLabel(Risk.SEND), TeluguLines.noLabel)
+        val en = Question("", "", EnglishLines.yesLabel(Risk.SEND), EnglishLines.noLabel)
+        for (more in listOf(
+            "yes in English", "yes to Ravi", "yes send it to her", "sure, say hello", "no in English", "no to Ravi", "అవును ఇంగ్లీషులో పంపు",
+            "అవును హలో అని పంపు", "avunu Ravi ki pampu", "ఇంగ్లీషులో పంపు", "కాదు హలో అని", "కాదు ఇంగ్లీషులో", "అవును పంపకు", "avunu pampoddu",
+        )) for (q in listOf(te, en)) assertNull(more, q.settles(more))
+        for (yes in listOf("yes", "yes send it", "yes, please do it", "yeah go ahead", "yes yes", "send", "yes send")) assertEquals(yes, Consent.Answer.YES, en.settles(yes))
+        for (yes in listOf("అవును పంబో", "అవును పంపు బ్రో", "sare pampu", "అవును")) assertEquals(yes, Consent.Answer.YES, te.settles(yes))
+        for (no in listOf("no", "no no", "no don't", "వద్దు పంపకు", "వద్దు బ్రో")) assertEquals(no, Consent.Answer.NO, te.settles(no))
+    }
+
+    /** A brain that knows the whole job and says so in one reply. */
+    private fun inOneGo(text: String = "హాయ్") = Brain { r ->
+        when {
+            r.screen.pkg == "home" -> listOf(Move.Launch("WhatsApp"))
+            r.screen.elements.none { it.ref == "entry" } -> listOf(Move.Tap(3))
+            else -> listOf(type(text), Move.Finish("మీకు పంపాను"))
+        }
+    }
+
+    @Test fun aSendWithItsFinishIsDoneWithoutAskingTheAiAgain() = run(inOneGo()) {
+        phone.chats[own] = mutableListOf("హాయ్", "పాలు కొనాలి", "హాయ్")
+        commandTo(toMe)
+        val plans = brain.plans.size
+        val before = System.nanoTime()
+        say("పంపు")
+        until("done") { statuses.last().phase == Phase.DONE }
+        assertTrue("${(System.nanoTime() - before) / 1_000_000} ms", (System.nanoTime() - before) / 1_000_000 < 500)
+        assertEquals("no more AI", plans, brain.plans.size)
+        assertEquals("మీకు పంపాను", statuses.last().detail)
+        assertEquals(1, phone.sent.size)
+        assertTrue(logs.any { it == "Sent: the message is in the chat" })
+    }
+
+    @Test fun aMessageThatStaysInItsBoxIsSaidToBeUnsent() = run(inOneGo(), WhatsApp().apply { sendWorks = false }) {
+        commandTo(toMe)
+        say("పంపు")
+        until("told") { statuses.last().canResume }
+        assertTrue(spoken.last(), "వెళ్లలేదు" in spoken.last())
+        assertTrue("never called done: $spoken", spoken.none { "పంపాను" in it } && logs.none { it.startsWith("Done") })
+        assertEquals(1, asks)
+    }
+
+    @Test fun aSendThatCantBeSeenIsLookedAtOnceAndNeverRepeated() {
+        for (brain in listOf(inOneGo(), stubborn())) run(brain, WhatsApp().apply { showsLines = false }) {
+            commandTo(toMe)
+            val plans = this.brain.plans.size
+            say("పంపు")
+            until("over", 9000) { statuses.last().phase == Phase.DONE }
+            assertTrue("a finish made before the send doesn't count", this.brain.plans.size > plans)
+            assertTrue(this.brain.plans.last().history.any { "Never send it again" in it.second })
+            assertEquals(1, phone.sent.size)
+            assertEquals(1, asks)
+        }
+    }
+
+    @Test fun theSameWordsToTwoPeopleAreTwoMessagesAndTwiceToOneTakesTheUsersWord() {
+        val two = Brain { r ->
+            val gone = r.history.count { it.second.startsWith("ok, sent") }
+            val open = r.screen.elements.firstOrNull { it.ref == "conversation_contact" }?.name.orEmpty()
+            when {
+                gone == 2 -> listOf(Move.Finish("రెండూ పంపాను"))
+                r.screen.pkg == "home" -> listOf(Move.Launch("WhatsApp"))
+                open.isEmpty() -> listOf(Move.Tap(if (gone == 0) 2 else 3))
+                gone == 1 && "Latha" in open -> listOf(Move.Back)
+                else -> listOf(Move.Type("హాయ్", submit = true, sensitive = true, to = open.take(5), self = gone == 1))
+            }
+        }
+        run(two) {
+            commandTo("వాట్సాప్‌లో లతకి, నాకు కూడా హాయ్ పంపు")
+            say("పంపు")
+            until("asks for the second") { asks == 2 && asking }
+            say("పంపు")
+            until("both") { phone.sent.size == 2 }
+            assertEquals(listOf("Latha" to "హాయ్", own to "హాయ్"), phone.sent)
+        }
+        val again = Brain { r ->
+            val once = r.goal.lines().size > 1
+            val gone = r.history.count { it.second.startsWith("ok, sent") }
+            if (gone == (if (once) 2 else 1)) listOf(Move.Finish("పంపాను")) else listOf(type("హాయ్").copy(again = once))
+        }
+        run(again, WhatsApp(page = own)) {
+            commandTo(toMe)
+            say("పంపు")
+            until("done") { statuses.last().phase == Phase.DONE && !pilot.busy }
+            pilot.onTyped("ఇంకోసారి పంపు")
+            until("asks, as always") { asks == 2 && asking }
+            assertEquals(1, phone.sent.size)
+            say("పంపు")
+            until("twice, on two yeses") { phone.sent.size == 2 }
+        }
+    }
+
+    @Test fun whatTheChatShowsDecidesWhetherItWent() {
+        fun chat(box: String, vararg lines: String): Screen {
+            fun el(id: Int, role: String, name: String, ref: String, top: Int, editable: Boolean = false) = Element(id, role, name, ref, 0, top, 900, top + 90, editable, false, "com.whatsapp")
+            val els = listOf(el(1, "button", "Hi Club", "conversation_contact", 60)) + lines.mapIndexed { i, l -> el(2 + i, "button", l, "", 300 + 100 * i) } + el(40, "field", box, "entry", 1900, true)
+            return Screen(1000, 2000, els, "WhatsApp", "com.whatsapp", true, null, 0)
+        }
+        fun state(text: String, before: Screen, after: Screen) = Delivery(text, before).on(after)
+        val sent = Delivery.State.SENT
+        assertEquals(sent, state("Hi", chat("Message", "Hello · 9:00"), chat("Message", "Hello · 9:00", "Hi · 9:01 · Sent")))
+        assertEquals("the same words once more", sent, state("Hi", chat("Message", "Hi · 9:00"), chat("Message", "Hi · 9:00", "Hi · 9:01")))
+        assertEquals("an old Hi is no proof", Delivery.State.UNSEEN, state("Hi", chat("Message", "Hi · 9:00"), chat("Message", "Hi · 9:00")))
+        assertEquals("nor is the name of the chat, or a word with hi in it", Delivery.State.UNSEEN, state("Hi", chat("Message"), chat("Message", "This · 9:00")))
+        assertEquals(Delivery.State.IN_BOX, state("Hi", chat("Message"), chat("Message: Hi")))
+        assertEquals(Delivery.State.IN_BOX, state("Message", chat("Message"), chat("Message: Message")))
+        assertEquals(sent, state("Message", chat("Message"), chat("Message", "Message · 9:01")))
+        assertEquals("tapped Send on words typed before", sent, state("Hi", chat("Message: Hi"), chat("Message", "Hi · 9:01")))
+        assertEquals(sent, state("👍", chat("Message"), chat("Message", "👍 · 9:01")))
+        val long = "I will be there by six, please keep the keys with the watchman and call me when you leave the office today"
+        assertEquals(sent, state(long, chat("Message"), chat("Message", long.take(80))))
+        assertEquals("the chat is gone", Delivery.State.UNSEEN, state("Hi", chat("Message"), Screen(1000, 2000, emptyList(), "", "home", false, null, 0)))
+    }
+
     // ---- Telugu at every stage, whatever letters it arrives in ----
 
     /** One sentence as spoken, as Gemini may write it, next to the English model's nonsense for it. */
@@ -784,7 +1005,7 @@ class WhatsAppSendTest {
         val written = Brief.user(PlanRequest("", false, emptyList(), nothing, answer = AnswerCheck(q, "Send “హాయ్”, to Latha", listOf("పంపుగ్రో", "Omko Gro,"))))
         assertTrue(q in written && "పంపుగ్రో" in written && Brief.ANSWERS in written && written.length < 2000)
         fun parse(json: String, answering: Boolean = true) = GeminiEar.parse("""{"candidates":[{"content":{"parts":[{"text":${org.json.JSONObject.quote(json)}}]}}]}""", 5, answering) as GeminiEar.Result.Heard
-        assertEquals(Consent.Meaning.YES, parse("""{"said":"పంపబ్రో","means":"yes"}""").means)
+        assertEquals(Consent.Meaning.YES, parse("""{"said":"పంపబ్రో","adds":"","means":"yes"}""").means)
         assertEquals("anything odd is unclear", Consent.Meaning.UNCLEAR, parse("""{"said":"x","means":"maybe yes"}""").means)
         assertNull(parse("""{"said":"x","means":"yes"}""", answering = false).means)
         assertEquals(Move.Answered(Consent.Meaning.CHANGE), MoveCodec.decode("""{"do":"answer","means":"change"}"""))

@@ -3,6 +3,19 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## A changed answer is never a yes, and a sent message is known to be sent · 25 December 2026 (not released)
+
+- An answer that asks for anything the step doesn't do yet ("send it in English") is a correction, not
+  a yes, also when it has the button's word in it. SpaceJump asks again with the new message. Whoever
+  judges the answer first names what it adds, and only a yes that adds nothing counts. The same goes
+  for "yes" or "no" with more words after it that SpaceJump doesn't fully understand.
+- After Send, SpaceJump looks for the message in the chat. When it is there, the task can end at once.
+  When it is still in its box, SpaceJump says that it didn't go out. The same message is never sent to
+  the same chat again unless you ask, and then it asks you first.
+- A sent message no longer counts as a search, which ended tasks with "I was going in circles". The
+  same words can go to two people in one task.
+- In a chat you asked for, a message is asked about right away, also when the AI forgets to mark it.
+
 ## Telugu from the first word to the last · 25 December 2026 (not released)
 
 - SpaceJump answers in the language you spoke, not by the letters the words were written in. Gemini

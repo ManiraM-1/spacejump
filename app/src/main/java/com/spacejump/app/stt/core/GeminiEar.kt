@@ -138,8 +138,8 @@ class GeminiEar(
             append("Set for_me to false when it's talk in the room, a TV, or words not meant for the assistant. ")
             val language = if (englishOnly) "" else ",\"telugu\":false"
             if (question != null) {
-                append("Set means to what the answer means. ").append(Brief.ANSWERS)
-                append(" Reply with JSON only: {\"said\":\"...\",\"means\":\"unclear\",\"for_me\":true").append(language).append("}")
+                append("Judge the answer by its sound, for adds and means. ").append(Brief.ANSWERS)
+                append(" Reply with JSON only: {\"said\":\"...\",\"adds\":\"\",\"means\":\"unclear\",\"for_me\":true").append(language).append("}")
             } else if (lines.isNotEmpty()) {
                 append("Set same_as to the number of the guess that has the very same words, even if spelled or written in other letters; 0 when any word differs. ")
                 append("Reply with JSON only: {\"said\":\"...\",\"same_as\":0,\"for_me\":true").append(language).append("}")
@@ -152,7 +152,7 @@ class GeminiEar(
             val text = JSONObject(body).getJSONArray("candidates").getJSONObject(0)
                 .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
             val json = JSONObject(text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
-            Result.Heard(json.optString("said").trim(), json.optBoolean("for_me", true), ms, json.optInt("same_as", 0), if (answering) Consent.Meaning.of(json.optString("means")) else null, json.optBoolean("telugu", false))
+            Result.Heard(json.optString("said").trim(), json.optBoolean("for_me", true), ms, json.optInt("same_as", 0), if (answering) Consent.Meaning.of(json.optString("means"), if (json.has("adds") && !json.isNull("adds")) json.optString("adds") else null) else null, json.optBoolean("telugu", false))
         } catch (e: Exception) {
             Result.Failed("couldn't read Gemini's answer")
         }

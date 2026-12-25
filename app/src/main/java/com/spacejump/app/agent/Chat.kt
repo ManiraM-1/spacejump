@@ -24,7 +24,7 @@ class Chat(
         private val ownMarks = listOf("(you)", "message yourself", "(మీరు)")
 
         /** The part of the screen, from the top, that holds a chat's title line. */
-        private const val HEADER = 0.11
+        internal const val HEADER = 0.11
 
         /** The title line is the widest thing up there; the arrow, the calls and the menu are narrow. */
         private const val TITLE_WIDTH = 0.25
