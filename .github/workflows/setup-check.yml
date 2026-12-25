@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - "feat/privacy-and-restricted"
+      - "exp/setup-check-13"
     paths-ignore:
       - "**.md"
   workflow_dispatch:
@@ -20,7 +21,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [33, 34, 35]
+        include:
+          - { api: 33, target: google_apis }
+          - { api: 34, target: default }
+          - { api: 35, target: default }
     steps:
       - uses: actions/checkout@v4
 
@@ -46,7 +50,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
-          target: default
+          target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_6
           disable-animations: true

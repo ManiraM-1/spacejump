@@ -65,7 +65,15 @@ for i in 1 2 3; do has "Allow it in App info" 1 || has "See how" 1 && break; adb
 has "See how" 1 && ! has "Allow it in App info" 1 && { ok "offered after a try that left the switch off"; $UI tap "Allow restricted settings"; }
 see "Allow it in App info" "back at the steps after the try"
 $UI shot 4-step-two
-$UI tap "Open App info"; sleep 2; $UI tap "More options"; $UI shot 5-app-info-menu
+$UI tap "Open App info"; sleep 2
+if ! $UI tap "More options" --wait 4; then
+  echo "NOTE App info has no menu yet; closing Settings and opening it once more"
+  $UI shot 5-no-menu
+  adb shell am force-stop com.android.settings; sleep 2
+  has "Open App info" 4 || front
+  $UI tap "Open App info"; sleep 3; $UI tap "More options" --wait 6
+fi
+$UI shot 5-app-info-menu
 $UI tap "Allow restricted settings"; sleep 2; $UI shot 6-allowed
 facts "after allowing it"
 adb shell input keyevent KEYCODE_BACK; sleep 2
