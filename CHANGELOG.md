@@ -28,6 +28,14 @@ Code pushes build and test an APK. Releases are published by hand from `main` on
 - When Google can't be reached and both speech models wrote the button's word badly ("పంతో" and "Bamboo"
   for "పంపు"), it is still understood. A refusal always has one more sound and never fits.
 
+## Done when the results show · 25 December 2026 (not released)
+
+- A search that is all you asked for ("show me dosa recipes on YouTube") now ends as soon as its results
+  are on the screen. Before, the AI looked again, and often scrolled or opened something first.
+- The AI says with each search what is still left to do. With more to do ("... and play the first one"),
+  more steps, or results that can't be recognised, it goes on as before.
+- Replayed with the waits of a real session, three such tasks ended 2 to 12 seconds sooner.
+
 ## The little pilot · 25 December 2026 (not released)
 
 - A small 3D pilot stands on the screen while SpaceJump runs. It thinks while a task is on, throws its

@@ -18,11 +18,14 @@ sealed interface Move {
      */
     data class Tap(val id: Int, val sensitive: Boolean = false, val to: String? = null, val self: Boolean = false, val again: Boolean = false) : Move
     data class TapAt(val gx: Int, val gy: Int, val sensitive: Boolean = false, val to: String? = null, val self: Boolean = false, val again: Boolean = false) : Move
-    data class Type(val text: String, val submit: Boolean = false, val sensitive: Boolean = false, val to: String? = null, val self: Boolean = false, val again: Boolean = false) : Move
+    data class Type(
+        val text: String, val submit: Boolean = false, val sensitive: Boolean = false, val to: String? = null, val self: Boolean = false,
+        val again: Boolean = false, val left: String? = null,
+    ) : Move
     data class Scroll(val dir: Dir) : Move
     data class Launch(val app: String) : Move
     /** Open an app straight on its search results, for apps that support a search link. */
-    data class Search(val app: String, val query: String) : Move
+    data class Search(val app: String, val query: String, val left: String? = null) : Move
     data class Split(val app: String) : Move
     data object Back : Move
     data object Home : Move
@@ -73,6 +76,17 @@ sealed interface Move {
             is TapAt -> self
             is Type -> self
             else -> false
+        }
+
+    /**
+     * The words of a search whose results are all the user asked for, by the model's own reading of
+     * the goal: it named nothing that is left to do. Null when there is more, or it didn't say.
+     */
+    val lastSearch: String?
+        get() = when (this) {
+            is Search -> query.takeIf { left?.isBlank() == true }
+            is Type -> text.takeIf { submit && !sensitive && left?.isBlank() == true }
+            else -> null
         }
 
     /** The user asks after all for what they refused, by the model's understanding of their latest words. */

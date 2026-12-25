@@ -30,6 +30,7 @@ object Brief {
         if (req.earlier.isNotEmpty()) extra += EARLIER
         if (req.alsoHeard.isNotEmpty()) extra += ALSO_HEARD
         if (req.afterthought) extra += AFTERTHOUGHT
+        if (req.searched) extra += RESULTS
         if (req.doneCheck) extra += DONE_CHECK
         else if (req.beenHere != null) extra += BEEN_HERE
         if (req.allApps.isNotEmpty()) extra += INSTALLED
@@ -50,7 +51,7 @@ Reply only with JSON objects, one per line, no prose or code fences:
 {"do":"type","text":"hello","submit":true}  type into the focused field; submit presses the keyboard's action key
 {"do":"scroll","dir":"down"}  up, down, left or right
 {"do":"launch","app":"YouTube"}  open an installed app
-{"do":"search","app":"Swiggy","text":"biryani"}  open an app and search in it
+{"do":"search","app":"YouTube","text":"dosa recipe","left":"play the first one"}  open an app and search in it
 {"do":"split","app":"YouTube"}  current app and that app side by side
 {"do":"back"} {"do":"home"} {"do":"recents"}
 {"do":"pause","ms":400}  wait for something visibly loading
@@ -82,7 +83,7 @@ Rules:
 14. Never type passwords, PINs or card numbers: reply asking the user to, then finish.
 15. The LATEST line of the GOAL corrects anything before it. If it rejects something done ("not YouTube"), undo it with back or home first and don't do it again.
 16. APPS lists installed apps closest to the goal's words: launch one by its exact name. If none fits, launch says it isn't installed, or the name is unclear, reply asking which app, then finish. Never open a different app instead.
-17. Type search words exactly as said, keeping words that could be part of a name; drop only words that name the place ("on YouTube").
+17. Type search words exactly as said, keeping words that could be part of a name; drop only words that name the place ("on YouTube"). With every search, also a typed one, add "left": what the goal still asks once results show, like "tell the price"; "" if showing them is all: the app then finishes by itself.
 18. Not everything needs the phone: for chat or a question you can answer yourself, reply and finish. If you don't know something, say only that; never guess where it could be.
 23. Speech can turn into words the user never meant. If the GOAL doesn't make sense as a request, or doesn't fit what you've been doing, reply asking what they meant and finish. Never type the goal's own words into an app unless they asked you to type, search or send them.
 19. Several steps: start with one plan sentence; PLAN shows it later, follow it unless the screen shows it can't work. Two or more separate parts: use steps instead (at most 6); STEPS marks the current one, work only on it, send step_done when done, finish after the last.
@@ -102,6 +103,7 @@ Rules:
     private const val ALSO_HEARD = "ALSO HEARD lists the recognizer's other guesses for the latest sentence. If the goal's words don't fit the screen or apps, use the guess that does; if none fits, reply asking what they meant. Once you have acted on the guess that fits, that guess is the request: go on by it, finish when it is done, and don't ask whether you got it right."
     private const val AFTERTHOUGHT = "AFTERTHOUGHT: the task was over, and then the LATEST words were heard. They may be the user correcting that very task (another language, person, wording, or to do it again another way), or only talk in the room. If they plainly ask for a change to that task, do what they ask now, with the first move that does it. Otherwise answer nothing and send only {\"do\":\"finish\",\"note\":\"\"}."
     private const val DONE_CHECK = "DONE CHECK: the last step worked, but some screens look the same afterwards (a camera after a photo, a chat after a message, a switch). Read the history: if the request is already done, finish now and say so. Only if it plainly isn't done, try one different step, never the same one again."
+    private const val RESULTS = "RESULTS: the last move was a search. When what it found is on this screen and the goal only asks to find, show or see that, finish now: no scrolling, no opening one of them. When only suggestions show, tap the one that fits. Otherwise do what the goal still asks."
     private const val BEEN_HERE = "BEEN HERE: the task was on this exact screen before and what was done didn't help. Try a different way, or reply that you can't and finish."
     private const val INSTALLED = "INSTALLED APPS is every app on the phone: answer questions about the user's apps from it."
     private const val TYPED = "TYPED: the user typed the goal, so it has no speech mistakes. Telugu may be typed in English letters: then write plan, reply, steps, your_turn and finish notes in simple Telugu in Telugu script, unless VOICE says English only."
