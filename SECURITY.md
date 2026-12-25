@@ -28,8 +28,9 @@ Please update before reporting.
 - **AI requests.** SpaceJump can send transcripts, alternate guesses, on-screen items and
   screenshots to OpenRouter and the selected model provider. Keep private information
   out of bug reports, including transcripts and screenshots.
-- **Between sessions**, the enabled Accessibility service checks app identities locally
-  to detect excluded apps. It does not start microphone capture for these checks.
+- **Between sessions**, the enabled Accessibility service checks on the phone which app is open
+  and looks for payment words on the screen, to turn itself off for excluded apps and payment
+  screens. Nothing from these checks is sent, and they don't start microphone capture.
 - **Wake by name** is off by default. While it is on, the microphone is open between sessions
   too, with the screen on and unlocked. The sound is compared on the phone with the pattern of
   the name, kept in memory for seconds and never stored or sent. After the name, a normal

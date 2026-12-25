@@ -3,6 +3,18 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Privacy in one box, and help when the phone blocks the switch · 25 December 2026 (not released)
+
+- **Settings > Privacy** replaces the long paragraph. It opens a box with what can be sent, what stays
+  on the phone, payments and banking, what happens with no session running, and what you control.
+- **Settings > Allow restricted settings** appears under Accessibility on Android 13 and newer when
+  SpaceJump was installed from a file and its switch is off. Three steps, each with a button that opens
+  the right Android screen, and the next one is lit when you come back. Android lets only the user lift
+  the block and doesn't tell an app whether it's there, so the row goes away once the switch has been
+  turned on since the last install or update.
+- The "access is off" message mentions these steps when they may be needed, and **Copy report** says how
+  SpaceJump was installed and whether the block may apply.
+
 ## The little pilot · 25 December 2026 (not released)
 
 - A small 3D pilot stands on the screen while SpaceJump runs. It thinks while a task is on, throws its
