@@ -54,7 +54,7 @@ else
   echo "SpaceJump's own touch: $LIST, then $(front)"
   [ "$(front)" != "$LIST" ] && ok "SpaceJump's own touch goes through the pilot" || bad "SpaceJump's own touch"
   shot live-3-after-own-touch
-  adb shell input keyevent KEYCODE_BACK; sleep 2
+  [ "$(front)" != "$LIST" ] && adb shell input keyevent KEYCODE_BACK; sleep 2
   # 3. Pick it up and put it somewhere else.
   adb shell input swipe $GX $GY $((W / 3)) $((H / 2)) 2500 & HOLD=$!
   sleep 1; shot live-3-carried; wait $HOLD
@@ -62,6 +62,7 @@ else
   read -r NX NY <<< "$(where)"
   echo "and now at $NX $NY"
   [ $((NX < GX - W / 5)) = 1 ] && ok "a drag moves it and it stays there" || bad "a drag moves it"
+  LIST=$(front)
   adb shell input tap $NX $NY; sleep 0.3; shot live-5-tapped
   [ "$(front)" = "$LIST" ] && ok "a tap on the pilot is its own" || bad "a tap on the pilot"
 fi

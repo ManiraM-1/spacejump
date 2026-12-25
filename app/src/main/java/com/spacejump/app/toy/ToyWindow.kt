@@ -30,6 +30,9 @@ internal class ToyWindow(private val context: Context, private val onBroken: (St
     private val moods = MoodWatch()
     private var picture: ToyView? = null
     private var grip: View? = null
+    /** While SpaceJump touches the screen. */
+    private var aside = false
+    private var caughtAt: Pair<Float, Float>? = null
     private val pictureAt = params(dp(WIDE_DP), dp(TALL_DP), WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
         .apply { title = "Little pilot, picture" }
     private val gripAt = params(dp(GRIP_WIDE_DP), dp(GRIP_TALL_DP), WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
@@ -93,8 +96,20 @@ internal class ToyWindow(private val context: Context, private val onBroken: (St
 
     /** Out of the way while SpaceJump touches the screen, like the status bar. */
     fun stepAside(away: Boolean) {
+        aside = away
+        caughtAt = null
         StepAside.set(wm, picture, away)
         StepAside.set(wm, grip, away)
+    }
+
+    /**
+     * True when the touch that was meant for the app at [x], [y] ended up on the pilot, because Android
+     * hadn't moved its window aside yet. Asking forgets it.
+     */
+    fun caught(x: Float, y: Float): Boolean {
+        val at = caughtAt ?: return false
+        caughtAt = null
+        return abs(at.first - x) < 4 && abs(at.second - y) < 4
     }
 
     /** Not in the picture the AI gets. Returns true when there was something to hide. */
@@ -234,8 +249,16 @@ internal class ToyWindow(private val context: Context, private val onBroken: (St
             if (fromX == toX && fromY == toY) settle() else slide.run()
         }
 
+        /** This touch is SpaceJump's own: the pilot doesn't answer to it. */
+        private var notMine = false
+
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouch(v: View, e: MotionEvent): Boolean {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                notMine = aside
+                if (aside) caughtAt = e.rawX to e.rawY
+            }
+            if (notMine) return true
             fingerX = e.rawX
             fingerY = e.rawY
             lastMove = SystemClock.uptimeMillis()

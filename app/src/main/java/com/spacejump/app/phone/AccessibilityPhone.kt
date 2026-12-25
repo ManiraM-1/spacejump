@@ -303,7 +303,7 @@ class AccessibilityPhone(
     }
 
     private suspend fun tap(x: Float, y: Float) {
-        stroke(Path().apply { moveTo(x, y) }, 50)
+        stroke(x, y, x, y, 50)
         delay(60)
     }
 
@@ -311,14 +311,12 @@ class AccessibilityPhone(
         val b = bounds()
         val w = b.width().toFloat()
         val h = b.height().toFloat()
-        val p = Path()
         when (dir) {
-            Dir.DOWN -> { p.moveTo(w / 2, h * 0.75f); p.lineTo(w / 2, h * 0.28f) }
-            Dir.UP -> { p.moveTo(w / 2, h * 0.28f); p.lineTo(w / 2, h * 0.75f) }
-            Dir.RIGHT -> { p.moveTo(w * 0.85f, h / 2); p.lineTo(w * 0.15f, h / 2) }
-            Dir.LEFT -> { p.moveTo(w * 0.15f, h / 2); p.lineTo(w * 0.85f, h / 2) }
+            Dir.DOWN -> stroke(w / 2, h * 0.75f, w / 2, h * 0.28f, 300)
+            Dir.UP -> stroke(w / 2, h * 0.28f, w / 2, h * 0.75f, 300)
+            Dir.RIGHT -> stroke(w * 0.85f, h / 2, w * 0.15f, h / 2, 300)
+            Dir.LEFT -> stroke(w * 0.15f, h / 2, w * 0.85f, h / 2, 300)
         }
-        stroke(p, 300)
         delay(120)
     }
 
@@ -328,7 +326,15 @@ class AccessibilityPhone(
     /** Called with true just before a screenshot and false right after: hides the little pilot. Returns true when it had to. */
     var unseen: ((Boolean) -> Boolean)? = null
 
-    private suspend fun stroke(path: Path, ms: Long) {
+    /** Whether the little pilot got the touch that was meant to land at this place, because Android was slow to move it aside. */
+    var caught: ((Float, Float) -> Boolean)? = null
+
+    /** A finger from one place to another, or a tap when both are the same. */
+    private suspend fun stroke(fromX: Float, fromY: Float, toX: Float, toY: Float, ms: Long) {
+        val path = Path().apply {
+            moveTo(fromX, fromY)
+            if (fromX != toX || fromY != toY) lineTo(toX, toY)
+        }
         awaitWindows()
         val moved = aside
         if (moved != null) {
@@ -336,7 +342,15 @@ class AccessibilityPhone(
             delay(ASIDE_SETTLE_MS)
         }
         val done = try {
-            touch(path, ms)
+            var landed = touch(path, ms)
+            // The app never felt a touch that the pilot caught, so the same touch goes out again.
+            for (wait in CAUGHT_WAITS_MS) {
+                if (withContext(Dispatchers.Main) { caught?.invoke(fromX, fromY) } != true) break
+                delay(wait)
+                awaitWindows()
+                landed = touch(path, ms)
+            }
+            landed
         } finally {
             if (moved != null) withContext(Dispatchers.Main + NonCancellable) { moved(false) }
         }
@@ -647,12 +661,8 @@ class AccessibilityPhone(
             global(AccessibilityService.GLOBAL_ACTION_RECENTS, "Recent apps")
             delay(600)
             val b = bounds()
-            val p = Path().apply {
-                moveTo(b.width() / 2f, b.height() * 0.5f)
-                lineTo(b.width() / 2f, b.height() * 0.08f)
-            }
             try {
-                stroke(p, 220)
+                stroke(b.width() / 2f, b.height() * 0.5f, b.width() / 2f, b.height() * 0.08f, 220)
             } catch (e: PhoneException) {
                 // The swipe didn't land: going home still gets the app out of the way.
             }
@@ -667,12 +677,8 @@ class AccessibilityPhone(
         var closed = 0
         repeat(max) {
             val before = capture(includeImage = false)
-            val p = Path().apply {
-                moveTo(b.width() / 2f, b.height() * 0.5f)
-                lineTo(b.width() / 2f, b.height() * 0.06f)
-            }
             try {
-                stroke(p, 200)
+                stroke(b.width() / 2f, b.height() * 0.5f, b.width() / 2f, b.height() * 0.06f, 200)
             } catch (e: PhoneException) {
                 return closed
             }
@@ -866,6 +872,8 @@ class AccessibilityPhone(
         const val FIELD_WAIT_MS = 2500L
         /** Time for Android to see SpaceJump's windows as moved aside before the touch lands. */
         const val ASIDE_SETTLE_MS = 48L
+        /** How long the pilot gets to move aside when it caught a touch meant for the app. */
+        val CAUGHT_WAITS_MS = longArrayOf(100L, 250L, 600L)
         /** Time for the little pilot to be gone from the screen before a screenshot. */
         const val UNSEEN_MS = 48L
         /** How long a click has to show any change on screen before it's tapped again like a finger. */

@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Matrix
-import android.graphics.Path
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLExt
@@ -83,9 +82,8 @@ class ToyCheck : BroadcastReceiver() {
     private fun touch(service: SpaceJumpService?, at: String) {
         val (x, y) = at.split(',').map { it.toFloat() }
         val phone = phone(service)
-        val path = Path().apply { moveTo(x, y) }
         val stroke = AccessibilityPhone::class.java.declaredMethods.first { it.name == "stroke" }.apply { isAccessible = true }
-        runBlocking { suspendCoroutineUninterceptedOrReturn<Any?> { stroke.invoke(phone, path, 60L, it) } }
+        runBlocking { suspendCoroutineUninterceptedOrReturn<Any?> { stroke.invoke(phone, x, y, x, y, 60L, it) } }
         Log.i(TAG, "touched $at")
     }
 

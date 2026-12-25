@@ -656,6 +656,7 @@ class SpaceJumpService : AccessibilityService() {
             bar.stepAside(away)
             toy?.stepAside(away)
         }
+        hands.caught = { x, y -> toy?.caught(x, y) ?: false }
         hands.unseen = { on -> toy?.unseen(on) ?: false }
 
         val voice = Speaker(
