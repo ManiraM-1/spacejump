@@ -118,8 +118,8 @@ object Guard {
         // payment button beside that box, and a chat can mention money: neither makes it a payment.
         if (move is Move.Type && messageBox(screen) != null) return false
         val candidates = when (move) {
-            is Move.Tap -> listOfNotNull(screen.element(move.id))
-            is Move.TapAt -> screen.elements.filter { it.contains(screen.px(move.gx), screen.py(move.gy)) }
+            is Move.Tap -> listOfNotNull(screen.element(move.id)).flatMap { listOfNotNull(it, screen.around(it)) }
+            is Move.TapAt -> (screen.elements + screen.parts).filter { it.contains(screen.px(move.gx), screen.py(move.gy)) }
             is Move.Type -> if (move.submit) screen.elements else screen.elements.filter { it.editable }
             else -> emptyList()
         }
@@ -133,7 +133,7 @@ object Guard {
         val target = screen.targetOf(move)
         if (screen.pkg == selfPkg || target?.pkg == selfPkg) return "SpaceJump doesn't change its own settings"
         if (screen.pkg.contains("settings") || target?.pkg?.contains("settings") == true) {
-            if (target != null && target.name.lowercase().filter { it.isLetter() }.contains("spacejump")) {
+            if (target != null && listOfNotNull(target, screen.around(target)).any { "spacejump" in it.name.lowercase().filter { c -> c.isLetter() } }) {
                 return "SpaceJump doesn't change its own Accessibility access"
             }
         }
@@ -159,7 +159,9 @@ object Guard {
                 Approval(Risk.SEND, move.text, to, app, move.text)
             }
             is Move.Tap, is Move.TapAt -> {
-                val target = screen.targetOf(move)
+                val hit = screen.targetOf(move)
+                // A part of a control is as risky as the control it is in.
+                val target = hit?.let { h -> listOfNotNull(h, screen.around(h)).firstOrNull { tapRisk(it, screen) != null } } ?: hit
                 val risk = target?.let { tapRisk(it, screen) } ?: if (move.markedSensitive) Risk.SENSITIVE else return null
                 val name = target?.let { it.name.ifEmpty { it.ref } }?.take(40)?.ifEmpty { null } ?: "this"
                 val body = if (risk == Risk.SEND || risk == Risk.POST) typed?.take(MAX_BODY) else null

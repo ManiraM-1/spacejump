@@ -20,6 +20,7 @@ import android.view.inputmethod.EditorInfo
 import com.spacejump.app.agent.AppMatch
 import com.spacejump.app.agent.Guard
 import com.spacejump.app.model.Dir
+import com.spacejump.app.model.Element
 import com.spacejump.app.model.Move
 import com.spacejump.app.model.Looks
 import com.spacejump.app.model.Screen
@@ -154,6 +155,7 @@ class AccessibilityPhone(
             pkgs = pkgs.ifEmpty { listOf(pkg) },
             hiddenNote = if (reading.elements.count { it.name.isNotBlank() } < HIDDEN_NAMED) describeHidden(roots) else null,
             busy = reading.busy,
+            parts = reading.parts,
         )
     }
 
@@ -262,7 +264,11 @@ class AccessibilityPhone(
                 val e = screen.element(move.id) ?: throw PhoneException("No element ${move.id} on this screen")
                 val node = readings[screen.takenAt]?.nodes?.get(move.id)
                 val before = lastEventAt
-                if (e.editable || node == null || !clickNode(node)) {
+                if (e.within != 0) {
+                    // Android would hand a click to the whole control: only a finger reaches the part itself.
+                    val (x, y) = whereNow(node, e)
+                    tap(x, y)
+                } else if (e.editable || node == null || !clickNode(node)) {
                     tap(e.cx.toFloat(), e.cy.toFloat())
                 } else if (!move.sensitive && !e.toggle && Guard.review(move, screen, null) == null && !eventSince(before, CLICK_ANSWER_MS)) {
                     // Some apps report an accessibility click as done and then ignore it: nothing
@@ -299,6 +305,19 @@ class AccessibilityPhone(
         val now = capture(includeImage = false)
         if (Guard.paymentAction(move, now)) stopForPayment()
         if (Guard.messageBox(now) == null) throw PhoneException("The chat isn't open any more, so nothing was typed")
+    }
+
+    /** The middle of a part as it is now: a list may have moved a little since it was read. */
+    private fun whereNow(node: AccessibilityNodeInfo?, e: Element): Pair<Float, Float> {
+        if (node == null) return e.cx.toFloat() to e.cy.toFloat()
+        val r = Rect()
+        if (!node.refresh() || !node.isVisibleToUser) throw PhoneException("\"${e.name.take(40)}\" isn't on the screen any more")
+        checkNode(node)
+        node.getBoundsInScreen(r)
+        if (!r.intersect(bounds())) throw PhoneException("\"${e.name.take(40)}\" isn't on the screen any more")
+        // Scrolled far away, the same view can stand for another row by now.
+        if (kotlin.math.abs(r.centerY() - e.cy) > bounds().height() / 4) throw PhoneException("The screen moved before the tap")
+        return r.exactCenterX() to r.exactCenterY()
     }
 
     // ---- touch ----

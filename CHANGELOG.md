@@ -3,6 +3,21 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Buttons inside a card · 25 December 2026 (not released)
+
+- "Add it to the cart" failed: the dish was one big card, and its Add button was drawn inside it without
+  Android knowing that it is a button. SpaceJump could only tap the middle of the card, and when the AI then
+  pointed at the button itself, that tap was refused as the same dead one.
+- What looks like a button inside a card is now listed on its own, and gets a real touch where it is.
+  Payment, send and self-protection checks look at such a button and at the card it is in.
+- A tap somewhere else on a card that didn't react is another try, and no longer refused.
+- The same place on a card isn't tapped again when the screen did react the first time, so nothing goes
+  into a cart twice. The AI is told what changed and decides.
+- "Another one" opened and left five restaurants. The AI couldn't see which steps came before your words and
+  which after, so every page looked like the one you had turned down. It now sees where you spoke, what it had
+  told you, and what it already opened and went back from.
+- "Why not?" no longer gets the same line again. The AI is sent back once to give the reason.
+
 ## It waits for the page, not for the clock · 25 December 2026 (not released)
 
 - "Play the newest video in that channel" went in circles. Many apps show an empty page first, only its

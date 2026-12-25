@@ -31,6 +31,9 @@ object Brief {
         if (req.alsoHeard.isNotEmpty()) extra += ALSO_HEARD
         if (req.afterthought) extra += AFTERTHOUGHT
         if (req.searched) extra += RESULTS
+        if (req.turns.any { it.byUser }) extra += TURNS
+        if (req.left.isNotEmpty()) extra += LEFT
+        if (req.screen.parts.isNotEmpty()) extra += PARTS
         if (req.doneCheck) extra += DONE_CHECK
         else if (req.beenHere != null) extra += BEEN_HERE
         if (req.allApps.isNotEmpty()) extra += INSTALLED
@@ -105,6 +108,9 @@ Rules:
     private const val DONE_CHECK = "DONE CHECK: the last step worked, but some screens look the same afterwards (a camera after a photo, a chat after a message, a switch). Read the history: if the request is already done, finish now and say so. Only if it plainly isn't done, try one different step, never the same one again."
     private const val RESULTS = "RESULTS: the last move was a search. When what it found is on this screen and the goal only asks to find, show or see that, finish now: no scrolling, no opening one of them. When only suggestions show, tap the one that fits. Otherwise do what the goal still asks."
     private const val BEEN_HERE = "BEEN HERE: the task was on this exact screen before and what was done didn't help. Try a different way, or reply that you can't and finish."
+    private const val TURNS = "HISTORY shows where in between the user spoke and what you had told them. What LATEST turns down, corrects or asks about is what came before that line. Moves after it are already your answer to it: don't undo them because of it, go on from where they led, and finish once it is done. If LATEST only asks why something didn't work or what happened, reply with the reason HISTORY shows and what else could be tried, then finish; never tell them the same line again."
+    private const val LEFT = "CAME BACK FROM lists what you opened for this and then went back from. Don't open one of these again just to look: open something else that fits and stay with it, or, if nothing fits better, settle on the best of them."
+    private const val PARTS = "An element written \"inside 18\" is a part of element 18 that may do something of its own, such as adding or liking it. To use it, tap its own id: tapping 18 does what the middle of 18 does."
     private const val INSTALLED = "INSTALLED APPS is every app on the phone: answer questions about the user's apps from it."
     private const val TYPED = "TYPED: the user typed the goal, so it has no speech mistakes. Telugu may be typed in English letters: then write plan, reply, steps, your_turn and finish notes in simple Telugu in Telugu script, unless VOICE says English only."
 
@@ -167,14 +173,22 @@ Rules:
         if (req.askOnly) b.append("This is a question about your own work: answer it with reply and finish, no other moves.\n")
         b.append("HEARING: ").append(if (req.speaking) "the user is still talking" else "the user has finished").append('\n')
         b.append("HISTORY:")
-        if (req.history.isEmpty()) {
+        if (req.history.isEmpty() && req.turns.isEmpty()) {
             b.append(" none\n")
         } else {
             b.append('\n')
+            val newest = req.turns.indexOfLast { it.byUser }
+            fun said(at: Int) = req.turns.forEachIndexed { i, t ->
+                if (t.at != at) return@forEachIndexed
+                b.append(if (!t.byUser) "-- you told the user: \"${t.text}\"" else if (i == newest) "-- then the user said LATEST" else "-- then the user said: \"${t.text}\"").append('\n')
+            }
             req.history.forEachIndexed { i, (move, outcome) ->
+                said(i)
                 b.append(i + 1).append(". ").append(MoveCodec.encode(move)).append(" -> ").append(outcome).append('\n')
             }
+            said(req.history.size)
         }
+        if (req.left.isNotEmpty()) b.append("CAME BACK FROM: ").append(req.left.joinToString("; ") { "\"$it\"" }).append('\n')
         req.plan?.let { b.append("PLAN: ").append(it).append('\n') }
         if (req.steps.isNotEmpty()) {
             b.append("STEPS:\n")
@@ -198,9 +212,11 @@ Rules:
             .append(", keyboard ").append(if (s.keyboard) "open" else "closed").append(if (s.busy) ", still loading" else "").append('\n')
         b.append("ELEMENTS (id role \"name\" [left,top,right,bottom]):")
         if (s.elements.isEmpty()) b.append(" none")
-        for (e in s.elements) {
+        val parts = s.parts.groupBy { it.within }
+        for (e in s.elements.flatMap { listOf(it) + parts[it.id].orEmpty() }) {
             val name = e.name.ifEmpty { e.ref }.replace("\"", "'")
             b.append('\n').append(e.id).append(' ').append(e.role)
+            if (e.within != 0) b.append(" inside ").append(e.within)
             if (name.isNotEmpty()) b.append(" \"").append(name).append('"')
             b.append(" [").append(s.gx(e.left)).append(',').append(s.gy(e.top)).append(',')
                 .append(s.gx(e.right)).append(',').append(s.gy(e.bottom)).append(']')

@@ -16,6 +16,7 @@ import com.spacejump.app.model.PlanRequest
 import com.spacejump.app.model.Planner
 import com.spacejump.app.model.PlannerException
 import com.spacejump.app.model.Screen
+import com.spacejump.app.model.Turn
 import com.spacejump.app.phone.PaymentPolicy
 import com.spacejump.app.phone.PhoneControl
 import com.spacejump.app.phone.PhoneException
@@ -115,6 +116,9 @@ class Pilot(
         /** With fewer named elements than this, the model gets a screenshot too. */
         const val IMAGE_MIN_NAMED = 4
         const val MAX_APPS_SHOWN = 8
+        /** How many turns of the talk go along with a request, and how much of each. */
+        const val MAX_TURNS = 8
+        const val TURN_LENGTH = 160
         const val NOTHING_CHANGED = "but nothing changed on screen"
         /** How long a sensitive step waits for the user's yes before it is dropped. */
         const val ASK_TIMEOUT_MS = 30_000L
@@ -240,6 +244,19 @@ class Pilot(
         var circlesFrom = 0
         /** One search was already done a second time, after the task had lost its results. */
         var redone = false
+        /** What was said between the moves in [history]. */
+        val turns = mutableListOf<Turn>()
+        /** What the latest request opened and went back from. */
+        val left = mutableListOf<String>()
+        /** What it told the user when it last stopped short, until it gets something done again. */
+        var stoppedWith: String? = null
+        /** It was about to say that very line again, and was sent back once. */
+        var saidTwice = false
+        /** The newest tap, on the screen it was made on, and where in [history] the round after it begins. */
+        var tapped: Pair<Move, Screen>? = null
+        var roundFrom = 0
+        /** Taps already questioned once for hitting the same place again. */
+        val questioned = mutableSetOf<String>()
         /** It stopped for something only the user can do, and not because it was stuck. */
         var theirPart = false
         /** The model's own short plan for the task, kept from round to round. */
@@ -293,6 +310,19 @@ class Pilot(
         fun newTry() {
             circlesFrom = history.size
             redone = false
+            // The words before these are known by now: the brain may have picked one of two guesses.
+            val last = turns.indexOfLast { it.byUser }
+            if (last >= 0) earlier.lastOrNull()?.let { turns[last] = turns[last].copy(text = it.take(TURN_LENGTH)) }
+            turns.add(Turn(history.size, byUser = true, hearing.take(TURN_LENGTH)))
+            while (turns.size > MAX_TURNS) turns.removeAt(0)
+            left.clear()
+            questioned.clear()
+            saidTwice = false
+        }
+
+        /** The user was told [text]: whatever they say next can be about that. */
+        fun told(text: String) {
+            if (text.isNotBlank()) turns.add(Turn(history.size, byUser = false, text.take(TURN_LENGTH)))
         }
 
         fun goal(): String = (earlier + hearing).filter { it.isNotBlank() }.joinToString("\n")
@@ -343,7 +373,7 @@ class Pilot(
         var job: Job? = null
     }
 
-    private enum class RoundEnd { FINISHED, STEP_DONE, LOOK_AGAIN, PAGE_CAME, WAIT_FOR_SPEECH }
+    private enum class RoundEnd { THINK_AGAIN, FINISHED, STEP_DONE, LOOK_AGAIN, PAGE_CAME, WAIT_FOR_SPEECH }
 
     /** Moves in the current step, and in the whole goal. */
     private class Budget {
@@ -1259,6 +1289,8 @@ class Pilot(
         m.earlier.add(m.hearing)
         m.hearing = (if (m.theirPart) "I've done my part. " else "") + "Carry on from where you stopped."
         m.newTry()
+        // "Carry on" asks nothing, so stopping for the very same thing is a fair answer to it.
+        m.saidTwice = true
         m.final = true
         m.endedAt = null
         m.answer = null
@@ -1639,6 +1671,8 @@ class Pilot(
             if (m.afterthought) throw NotAboutIt()
             finished = true
             val result = m.answer ?: m.note
+            m.told(result)
+            m.stoppedWith = null
             val parts = m.goalSteps.size
             if (m.answer == null) say(if (parts > 1) m.lines.doneAll(parts) else m.lines.done)
             log("Done" + if (result.isNotEmpty()) ": $result" else "")
@@ -1650,11 +1684,14 @@ class Pilot(
             // As if it had never been said: no word, and the task stays as it ended.
             log("Ignored: ${e.message}")
             m.hearing = m.earlier.removeLastOrNull() ?: m.hearing
+            m.turns.indexOfLast { it.byUser }.takeIf { it >= 0 }?.let { m.turns.removeAt(it) }
         } catch (e: HandBack) {
             val text = e.message ?: ""
             m.problem = "it needs you: $text"
             m.pausedAt = now()
             m.theirPart = e.theirPart
+            m.told(text)
+            m.stoppedWith = text
             // No "carry on" or "done" in it: SpaceJump's own voice must not pick the task up again.
             say(m.lines.yourTurnAloud(e.shown))
             log("Your turn: $text")
@@ -1756,6 +1793,7 @@ class Pilot(
     private fun fail(m: Mission, title: String, detail: String, shownTitle: String, shown: String) {
         val line = detail.lineSequence().firstOrNull().orEmpty().take(120)
         m.problem = line.ifEmpty { title }
+        m.told("$title: $line")
         log("$title: $line")
         val told = if (m.lines.telugu) shown else line
         if (m.lines.telugu) m.problemShown = told.ifEmpty { shownTitle }
@@ -1785,6 +1823,7 @@ class Pilot(
         var lastScreen: Screen? = null
         var lastHiddenNote: String? = null
         var hidden = 0
+        val trail = Trail()
         while (true) {
             if (rounds >= MAX_ROUNDS) {
                 val done = m.steps.takeLast(3)
@@ -1893,6 +1932,11 @@ class Pilot(
             m.ahead = null
             val page = pageLine(screen, last, m)
             m.touched.clear()
+            m.roundFrom = m.history.size
+            if (!speaking) trail.at(screen)?.let { name ->
+                if (name !in m.left) m.left.add(name)
+                log("Back from what it had opened: ${m.left.size} so far")
+            }
             val end = round(m, screen, speaking, budget, timing, before?.lastOrNull(), doneCheck, reuse, ready, ahead)
             if (end == RoundEnd.PAGE_CAME) {
                 // Nothing was done, so it doesn't count: the page only came up while the brain was thinking.
@@ -1904,6 +1948,9 @@ class Pilot(
                 (if (ahead != null) " (planned as the page came up)" else "") +
                 (if (end == RoundEnd.PAGE_CAME) ". The page came up only then, so that plan was dropped" else ""))
             if (!speaking) {
+                m.history.drop(historyAt).lastOrNull { acts(it.first) }?.let { (move, outcome) ->
+                    trail.tapped(m.tapped?.takeIf { outcome.startsWith("ok") && it.first == move }?.let { (tap, on) -> on.targetOf(tap)?.name.orEmpty() }.orEmpty())
+                }
                 val did = m.history.drop(historyAt).filter { acts(it.first) }.joinToString(", ") { MoveCodec.encode(it.first) }
                 // A round that only waited or answered isn't a circle: the stuck check covers those.
                 if (did.isNotEmpty()) {
@@ -1923,6 +1970,8 @@ class Pilot(
                     budget.moves = 0
                 }
                 RoundEnd.LOOK_AGAIN, RoundEnd.PAGE_CAME -> Unit
+                // Only its words were sent back: that the screen is the same says nothing.
+                RoundEnd.THINK_AGAIN -> lastScreen = null
                 RoundEnd.WAIT_FOR_SPEECH -> {
                     lastScreen = null
                     awaitChangeFrom(m, askedWith)
@@ -2211,6 +2260,10 @@ class Pilot(
                         }
                         is Move.Reply -> {
                             val text = Replies.clean(move.text)
+                            if (sameAnswer(m, move, text)) {
+                                end = RoundEnd.THINK_AGAIN
+                                break
+                            }
                             m.answer = text
                             say(text)
                             log("Answer: $text")
@@ -2237,7 +2290,14 @@ class Pilot(
                                 }
                             }
                         }
-                        is Move.YourTurn -> throw Replies.clean(move.text).let { HandBack(it, it, theirPart = true) }
+                        is Move.YourTurn -> {
+                            val text = Replies.clean(move.text)
+                            if (sameAnswer(m, move, text)) {
+                                end = RoundEnd.THINK_AGAIN
+                                break
+                            }
+                            throw HandBack(text, text, theirPart = true)
+                        }
                         Move.Look -> {
                             m.wantLook = true
                             break
@@ -2451,7 +2511,7 @@ class Pilot(
             guesses = if (two) m.guesses else emptyList(), englishOnly = !speaksTelugu, telugu = m.lines.telugu,
             memory = memory.relevant(all).map { it.line }, steps = m.goalSteps.toList(), stepAt = m.stepAt,
             typed = m.typedGoal, learning = memory.learning, stuck = m.stuckRounds >= STRONGER_AFTER,
-            doneCheck = doneCheck, agentName = agentName(), afterthought = m.afterthought,
+            doneCheck = doneCheck, agentName = agentName(), afterthought = m.afterthought, turns = m.turns.toList(), left = m.left.toList(),
             searched = !m.afterthought && m.history.lastOrNull { acts(it.first) }?.let { (move, outcome) -> searched(move) != null && outcome.startsWith("ok") && !outcome.startsWith(SENT) } == true,
         )
     }
@@ -2535,7 +2595,7 @@ class Pilot(
         if (aOn.pkg != bOn.pkg) return false
         val ea = aOn.targetOf(a)
         val eb = bOn.targetOf(b)
-        if (ea != null && eb != null && ea.name.isNotEmpty() && ea.name == eb.name) return true
+        if (ea != null && eb != null && ea.name.isNotEmpty() && ea.name == eb.name) return sameSpot(a, aOn, b, bOn)
         val pa = aOn.pointOf(a) ?: return false
         val pb = bOn.pointOf(b) ?: return false
         val near = minOf(aOn.widthPx, aOn.heightPx) / 10
@@ -2728,6 +2788,11 @@ class Pilot(
             log("Refused: tapping \"$name\" changed nothing before")
             return false
         }
+        sameTapAgain(move, m, screen)?.let { what ->
+            remember(m, move, "refused: you tapped this very place a moment ago and the screen did react ($what). If that did it, go on or finish. If not, tap the part that does it, not this place again")
+            log("Not tapped again: the same place was tapped a moment ago, and the screen reacted")
+            return false
+        }
         val lastAct = m.history.lastOrNull { acts(it.first) }
         val typedHere = m.typed?.takeIf { m.typedIn == screen.pkg }
         // What a chat's Send would send now: the words typed with this move, or before it.
@@ -2830,7 +2895,10 @@ class Pilot(
         show(AgentStatus(Phase.ACTING, m.lines.label(move), m.hearing), m.lines)
         val what = targetName(move, screen)
         return try {
-            touchedLine(move, screen, details)?.let { m.touched.add(it) }
+            touchedLine(move, screen, details)?.let {
+                m.touched.add(it)
+                m.tapped = move to screen
+            }
             phone.perform(move, screen)
             m.unseenSend = false
             if (message != null && key != null) delivered(message, key, move, m, screen) else remember(m, move, "ok$what")
@@ -2924,13 +2992,14 @@ class Pilot(
      */
     private fun deadTap(move: Move, m: Mission, screen: Screen): String? {
         if (move !is Move.Tap && move !is Move.TapAt) return null
-        val name = screen.targetOf(move)?.name?.take(40)?.replace("\"", "'").orEmpty()
+        val name = spotName(move, screen)
         if (name.isEmpty() || oneShot(move, screen)) return null
         val tapped = "(tapped \"$name\")"
         for ((before, outcome) in m.history.asReversed()) {
             if (!acts(before)) continue
             val dead = outcome.contains(NOTHING_CHANGED)
-            if (dead && (before is Move.Tap || before is Move.TapAt) && outcome.contains(tapped)) return name
+            // Somewhere else on the same card is another try: what is there may act by itself.
+            if (dead && (before is Move.Tap || before is Move.TapAt) && outcome.contains(tapped) && sameSpot(before, null, move, screen)) return name
             if (outcome.startsWith("ok") && !dead) return null
         }
         return null
@@ -2939,7 +3008,7 @@ class Pilot(
     /** The name of what a tap hits, so the history the model reads says "tapped 7", not just an old id. */
     private fun targetName(move: Move, screen: Screen): String {
         if (move !is Move.Tap && move !is Move.TapAt) return ""
-        val name = screen.targetOf(move)?.name?.take(40)?.replace("\"", "'").orEmpty()
+        val name = spotName(move, screen)
         return if (name.isEmpty()) "" else " (tapped \"$name\")"
     }
 
@@ -2948,7 +3017,63 @@ class Pilot(
         if (move !is Move.Tap && move !is Move.TapAt) return null
         val e = screen.targetOf(move) ?: return "a place with nothing listed"
         val name = if (Guard.isChatApp(screen.pkg)) "" else details.hide(e.name).replace(longNumber, "#").take(40)
-        return (if (name.isEmpty()) "a ${e.role}" else "\u201C$name\u201D") + if (e.ref.isEmpty()) "" else " (${e.ref})"
+        return (if (name.isEmpty()) "a ${e.role}" else "\u201C$name\u201D") + (if (e.ref.isEmpty()) "" else " (${e.ref})") +
+            if (e.within != 0) ", a part of a card" else ""
+    }
+
+    /** What a tap hits, by name; for a part of a control, the control's name too, since every dish has an Add button. */
+    private fun spotName(move: Move, screen: Screen): String {
+        val e = screen.targetOf(move) ?: return ""
+        val name = e.name.take(40).replace("\"", "'")
+        val card = screen.around(e)?.name?.take(40)?.replace("\"", "'").orEmpty()
+        return if (name.isEmpty() || card.isEmpty()) name else "$name in $card"
+    }
+
+    /** Whether two taps on the thing [b] hits come down on about the same place. An id stands for the middle; without [aOn], [a] hit the same thing. */
+    private fun sameSpot(a: Move, aOn: Screen?, b: Move, bOn: Screen): Boolean {
+        val pb = bOn.pointOf(b) ?: return true
+        val middle = bOn.targetOf(b)?.let { it.cx to it.cy }
+        val pa = (if (a is Move.TapAt || aOn != null) (aOn ?: bOn).pointOf(a) else middle) ?: return true
+        // Taps on ids of the same thing are the same tap, however far the list has moved in between.
+        if (a is Move.Tap && b is Move.Tap) return true
+        val near = minOf(bOn.widthPx, bOn.heightPx) / 10
+        return kotlin.math.abs(pa.first - pb.first) <= near && kotlin.math.abs(pa.second - pb.second) <= near
+    }
+
+    /**
+     * The same place on a card, or the same part of it, tapped again though the screen did react to the
+     * first tap: adding a dish may have worked without its button showing it, and once more would add it
+     * twice. The brain is told once what changed. What is only a button by itself, like a calculator's
+     * key, can well be meant twice. Returns what changed, or null when the tap is fine.
+     */
+    private fun sameTapAgain(move: Move, m: Mission, screen: Screen): String? {
+        if (move !is Move.Tap && move !is Move.TapAt) return null
+        val e = screen.targetOf(move) ?: return null
+        if (e.within == 0 && screen.parts.none { it.within == e.id }) return null
+        val (before, on) = m.tapped ?: return null
+        if (m.history.take(m.roundFrom).lastOrNull { acts(it.first) }?.let { (did, outcome) -> did == before && outcome.startsWith("ok") } != true) return null
+        if (m.history.drop(m.roundFrom).any { acts(it.first) }) return null
+        if (on.pkg != screen.pkg || Landing.arrived(on, screen)) return null
+        if (spotName(before, on) != spotName(move, screen) || !sameSpot(before, on, move, screen)) return null
+        if (!m.questioned.add(spotName(move, screen))) return null
+        val had = (on.elements + on.parts).map { it.name }.toSet()
+        val new = (screen.elements + screen.parts).map { it.name }.filter { it.isNotBlank() && it !in had }.distinct().take(3)
+        return if (new.isEmpty()) "something on it went away" else "it now shows " + new.joinToString(", ") { "\"${it.take(80).replace("\"", "'")}\"" }
+    }
+
+    /**
+     * What it is about to say is word for word what it told the user when it stopped, and they have said
+     * something to that since, so it can't be an answer. True the first time: the brain is asked once
+     * more, and then has its way.
+     */
+    private fun sameAnswer(m: Mission, move: Move, text: String): Boolean {
+        val asked = m.turns.lastOrNull { it.byUser } ?: return false
+        if (m.saidTwice || !SameWords.same(m.stoppedWith ?: return false, text)) return false
+        if (m.history.drop(asked.at).any { acts(it.first) }) return false
+        m.saidTwice = true
+        remember(m, move, "not said: you told them exactly this before, and LATEST is what they said to it. Answer that, or do what it asks")
+        log("Not said again: it's no answer to what the user just said")
+        return true
     }
 
     private val longNumber = Regex("\\d[\\d -]{2,}\\d")

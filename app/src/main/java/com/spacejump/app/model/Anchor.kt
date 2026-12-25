@@ -29,16 +29,19 @@ object Anchor {
         }
     }
 
+    /** Parts are looked for among the parts, everything else among the rest. */
+    private fun Screen.like(old: Element) = if (old.within == 0) elements else parts
+
     private fun tolerance(screen: Screen) = maxOf(16, screen.widthPx / 50)
 
     private fun find(old: Element, before: Screen, now: Screen): Element? {
         if (old.name.isEmpty() && old.ref.isEmpty()) {
-            return now.elements.firstOrNull {
+            return now.like(old).firstOrNull {
                 it.role == old.role && it.left == old.left && it.top == old.top && it.right == old.right && it.bottom == old.bottom
             }
         }
         val tol = tolerance(now)
-        return now.elements
+        return now.like(old)
             .filter { it.role == old.role && it.name == old.name && it.ref == old.ref }
             .filter { abs(it.cx - old.cx) <= tol && abs(it.cy - old.cy) <= tol }
             .minByOrNull { abs(it.cx - old.cx) + abs(it.cy - old.cy) }

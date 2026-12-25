@@ -113,12 +113,15 @@ class Veil(private val profile: Profile) {
         if (rules.isEmpty()) return req
         val s = req.screen
         val elements = s.elements.map(::hide)
-        val hidden = s.elements.filterIndexed { i, e -> elements[i] !== e }
+        val parts = s.parts.map(::hide)
+        val hidden = s.elements.filterIndexed { i, e -> elements[i] !== e } + s.parts.filterIndexed { i, e -> parts[i] !== e }
         val jpeg = if (s.jpeg != null && hidden.isNotEmpty()) cover(s.jpeg, hidden, s) else s.jpeg
         return req.copy(
             goal = hide(req.goal),
             history = req.history.map { (move, outcome) -> hide(move) to hideOwn(outcome) },
-            screen = Screen(s.widthPx, s.heightPx, elements, hide(s.appLabel), s.pkg, s.keyboard, jpeg, s.takenAt, s.pkgs, s.look, s.hiddenNote),
+            screen = Screen(s.widthPx, s.heightPx, elements, hide(s.appLabel), s.pkg, s.keyboard, jpeg, s.takenAt, s.pkgs, s.look, s.hiddenNote, s.busy, parts),
+            turns = req.turns.map { it.copy(text = hideOwn(it.text)) },
+            left = req.left.map(::hideOwn),
             earlier = req.earlier.map(::hideOwn),
             plan = req.plan?.let(::hideOwn),
             beenHere = req.beenHere?.let(::hideOwn),

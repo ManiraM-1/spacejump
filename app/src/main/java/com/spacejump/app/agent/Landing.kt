@@ -50,7 +50,7 @@ object Landing {
     /** Things on [now] that weren't on [then]. */
     fun new(then: Screen?, now: Screen): Int = things(now).let { has -> if (then == null) has.size else things(then).let { had -> has.count { it !in had } } }
 
-    private fun things(screen: Screen): Set<String> =
+    fun things(screen: Screen): Set<String> =
         screen.elements.filter { it.name.isNotBlank() }.map { "${it.role} ${it.name.replace(digits, "#")}" }.toSet()
 
     /** Whether a step brings up another page, which then needs time to load. */
@@ -71,7 +71,8 @@ object Landing {
         val old = (move as? Move.Tap)?.let { then.element(it.id) } ?: return null
         if (now.pkg != then.pkg || old.name.isBlank()) return null
         fun same(e: Element) = e.role == old.role && e.name == old.name && e.ref == old.ref
-        if (then.elements.count(::same) != 1) return null
-        return now.elements.filter(::same).singleOrNull()?.let { move.copy(id = it.id) }
+        fun Screen.like() = if (old.within == 0) elements else parts
+        if (then.like().count(::same) != 1) return null
+        return now.like().filter(::same).singleOrNull()?.let { move.copy(id = it.id) }
     }
 }

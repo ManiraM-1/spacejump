@@ -12,6 +12,8 @@ data class Element(
     val editable: Boolean,
     val toggle: Boolean,
     val pkg: String = "",
+    /** The id of the control this is a part of, 0 for a thing of its own. */
+    val within: Int = 0,
 ) {
     val cx: Int get() = (left + right) / 2
     val cy: Int get() = (top + bottom) / 2
@@ -36,17 +38,29 @@ class Screen(
     val hiddenNote: String? = null,
     /** The page shows that it is still loading. */
     val busy: Boolean = false,
+    /**
+     * Things inside a control that may act by themselves though Android doesn't say so, like the Add
+     * button of a dish in a menu. Kept apart from [elements], with ids of their own.
+     */
+    val parts: List<Element> = emptyList(),
 ) {
     val fingerprint: Int = (listOf(pkg) + elements.map { "${it.role}:${it.left},${it.top},${it.right},${it.bottom}" }).hashCode()
 
     /** Like [fingerprint], but also changes when text on screen changes, such as a typed word or a result. */
-    val contentPrint: Int = (listOf(pkg) + elements.map { "${it.role}:${it.name.take(60)}:${it.left},${it.top},${it.right},${it.bottom}" }).hashCode()
+    val contentPrint: Int = run {
+        // A control with parts of its own counts with its whole name: what one of them did can show at the very end of it.
+        val whole = parts.map { it.within }.toSet()
+        (listOf(pkg) + (elements + parts).map { "${it.role}:${if (it.id in whole) it.name else it.name.take(60)}:${it.left},${it.top},${it.right},${it.bottom}" }).hashCode()
+    }
 
-    fun element(id: Int): Element? = elements.firstOrNull { it.id == id }
+    fun element(id: Int): Element? = elements.firstOrNull { it.id == id } ?: parts.firstOrNull { it.id == id }
+
+    /** The control that [e] is a part of, null for a thing of its own. */
+    fun around(e: Element): Element? = if (e.within == 0) null else elements.firstOrNull { it.id == e.within }
 
     /** The same reading with a screenshot added. */
     fun withImage(image: ByteArray?, look: LongArray? = null): Screen =
-        Screen(widthPx, heightPx, elements, appLabel, pkg, keyboard, image, takenAt, pkgs, look ?: this.look, hiddenNote, busy)
+        Screen(widthPx, heightPx, elements, appLabel, pkg, keyboard, image, takenAt, pkgs, look ?: this.look, hiddenNote, busy, parts)
 
     /**
      * The same screen as [other]: the same views, and, when both have a tiny picture, a picture
@@ -63,7 +77,7 @@ class Screen(
     /** How many elements have a name or label the model can read. */
     val namedCount: Int get() = elements.count { it.name.isNotBlank() || it.ref.isNotBlank() }
 
-    fun elementAt(x: Int, y: Int): Element? = elements.filter { it.contains(x, y) }.minByOrNull { it.area }
+    fun elementAt(x: Int, y: Int): Element? = (parts + elements).filter { it.contains(x, y) }.minByOrNull { it.area }
 
     fun gx(px: Int): Int = if (widthPx > 0) px * 1000 / widthPx else 0
     fun gy(py: Int): Int = if (heightPx > 0) py * 1000 / heightPx else 0
@@ -132,7 +146,14 @@ data class PlanRequest(
     val agentName: String? = null,
     /** The latest words came without its name, right after the task was over. */
     val afterthought: Boolean = false,
+    /** What was said between the moves of [history], by the user and by SpaceJump. */
+    val turns: List<Turn> = emptyList(),
+    /** Things this request already opened and left again. */
+    val left: List<String> = emptyList(),
 )
+
+/** Said after the first [at] moves of the history: by the user, or by SpaceJump to them. */
+data class Turn(val at: Int, val byUser: Boolean, val text: String)
 
 /** SpaceJump asked [question] before doing [step], and the user's answer was written down as [lines]. */
 data class AnswerCheck(val question: String, val step: String, val lines: List<String>)
