@@ -346,7 +346,7 @@ class WhatsAppSendTest {
     @Test fun anAnswerSaidInTimeCountsThoughItsMeaningComesLater() = run(sends(yesInAnyWords), askMs = 500) {
         commandTo(toLatha)
         delay(350)
-        gemini.add(Heard("వెళ్లు", 700, Consent.Meaning.YES))
+        gemini.add(Heard("పంపేయ్ రా", 700, Consent.Meaning.YES))
         say("వెల్లు", "Beloo!")
         until("sent") { phone.sent.isNotEmpty() }
     }
@@ -983,7 +983,7 @@ class WhatsAppSendTest {
         }
         run(brain, WhatsApp(page = "Latha")) {
             commandTo(toLatha)
-            gemini.add(Heard("వెళ్లు", 900, Consent.Meaning.YES))
+            gemini.add(Heard("పంపేయ్ రా", 900, Consent.Meaning.YES))
             say("వెల్లు", "Beloo!")
             say("వద్దు")
             until("dropped") { !asking && !pilot.busy }

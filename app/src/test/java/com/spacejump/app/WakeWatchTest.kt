@@ -20,7 +20,7 @@ class WakeWatchTest {
     private val notices = ArrayList<String?>()
     private var turningOff = false
 
-    private fun watch() = WakeWatch(app, { false }, { turningOff }, { notices.add(it) }, { error("woke") }, { error("woke") })
+    private fun watch() = WakeWatch(app, { false }, { turningOff }, { notices.add(it) }, { _, _ -> error("woke") }, { _, _ -> error("woke") })
     private fun receivers() = shadowOf(app).registeredReceivers.size
 
     @Test fun offMeansNothingRuns() {

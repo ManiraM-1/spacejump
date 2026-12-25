@@ -16,6 +16,7 @@ import android.os.SystemClock
 import com.spacejump.app.data.AppSettings
 import com.spacejump.app.data.NameStore
 import com.spacejump.app.stt.MicFrames
+import com.spacejump.app.wake.NameInSpeech
 import com.spacejump.app.wake.NameSpotter
 import com.spacejump.app.wake.SoundPrints
 import com.spacejump.app.wake.Sureness
@@ -38,11 +39,22 @@ class WakeWatch(
     private val turningOff: () -> Boolean,
     /** Shows or takes away the notice that the phone listens for this name. */
     private val notice: (String?) -> Unit,
-    /** The name was called: start getting ready. False when no session could start. */
-    private val onCalled: (String) -> Boolean,
-    /** The user finished the sentence with the name in it. The recording is what came after the name; null when nothing did. */
-    private val onFinished: (FloatArray?) -> Unit,
+    /** The name was called: start getting ready. [Call.plain] says whether to show it yet. False when no session could start. */
+    private val onCalled: (String, Call) -> Boolean,
+    /** The user finished the sentence with the name in it; null when the recording is lost. */
+    private val onFinished: (Call, NameSpotter.Event.Finished?) -> Unit,
 ) {
+    /** What is known of a call from its sound alone. */
+    class Call(
+        /** So close to the taught name that hardly any other talk comes there. */
+        val clear: Boolean,
+        /** The phone itself was playing something, which may be what was heard. */
+        val overSound: Boolean,
+    ) {
+        /** Beyond doubt already: SpaceJump shows itself and answers at once. Otherwise the written words decide first. */
+        val plain get() = clear && !overSound
+    }
+
     private val main = Handler(Looper.getMainLooper())
     private val settings = AppSettings(context)
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -54,7 +66,8 @@ class WakeWatch(
     private var opening = false
     private var noticeFor: String? = null
     /** The name was called and the user is still speaking: the microphone stays until they finish. */
-    private var called = false
+    private val called get() = call != null
+    private var call: Call? = null
     private var failures = 0
     private var notBefore = 0L
 
@@ -127,7 +140,7 @@ class WakeWatch(
     /** Ends everything at once: the setting went off, or SpaceJump is giving up its access. */
     fun stop() {
         main.removeCallbacks(look)
-        called = false
+        call = null
         close()
         if (noticeFor != null) {
             notice(null)
@@ -144,7 +157,7 @@ class WakeWatch(
 
     /** Taught again, or a different name: listen for the new one. */
     fun relearn() {
-        called = false
+        call = null
         close()
         release()
         sync()
@@ -208,7 +221,7 @@ class WakeWatch(
                 val event = synchronized(ear) { if (mine == turn && !turningOff()) ear.spotter.feed(frame) else null }
                 when (event) {
                     is NameSpotter.Event.Called -> main.post { if (mine == turn) wake(event) }
-                    is NameSpotter.Event.Finished -> main.post { if (mine == turn) finished(event.command) }
+                    is NameSpotter.Event.Finished -> main.post { if (mine == turn) finished(event) }
                     null -> Unit
                 }
             },
@@ -276,10 +289,16 @@ class WakeWatch(
     private fun wake(event: NameSpotter.Event.Called) {
         if (called || inSession() || turningOff()) return
         val name = NameStore.of(context).taught?.name ?: return
-        called = true
-        SessionBus.add("Heard \u201C$name\u201D (${"%.2f".format(event.closeness.first)}, second sample ${"%.2f".format(event.closeness.second)})")
-        if (!onCalled(name)) {
-            called = false
+        val clear = NameInSpeech.together(event.closeness.first, event.closeness.second) < NameInSpeech.CLEAR
+        val now = Call(clear, overSound = audio.isMusicActive)
+        call = now
+        SessionBus.add("Heard \u201C$name\u201D (${"%.2f".format(event.closeness.first)}, second sample ${"%.2f".format(event.closeness.second)})" + when {
+            now.overSound -> " while the phone played sound, so checking the words first"
+            !clear -> ", not close enough to be sure, so checking the words first"
+            else -> ""
+        })
+        if (!onCalled(name, now)) {
+            call = null
             return
         }
         // The sentence always ends by itself; this is only for a microphone that goes silent.
@@ -287,11 +306,11 @@ class WakeWatch(
         main.postDelayed({ if (called && mine == turn) finished(null) }, LONGEST_MS)
     }
 
-    private fun finished(command: FloatArray?) {
-        if (!called) return
-        called = false
+    private fun finished(what: NameSpotter.Event.Finished?) {
+        val now = call ?: return
+        call = null
         close()
-        onFinished(command)
+        onFinished(now, what)
         sync()
     }
 

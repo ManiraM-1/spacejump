@@ -648,6 +648,9 @@ class Pilot(
     /** How long the user has had to reply to what was said at [at]: the time SpaceJump itself still spoke doesn't count. */
     private fun sinceSpoken(at: Long): Long = if (saying != null) 0 else now() - maxOf(at, quietSince)
 
+    /** One of these ways of writing a sentence calls the agent by its name. */
+    fun callsMe(lines: List<String>): Boolean = named?.let { name -> lines.any(name::calls) } == true
+
     /** Its name was called with nothing after it, so the next sentence is for it. */
     private var calledAt: Long? = null
 
@@ -889,12 +892,18 @@ class Pilot(
                 return false
             }
             ShortWords.onlyFiller(heard) -> log("Ignored: $heard")
+            // Nobody could be asked about the sound, but both phone models wrote the button's word, badly.
+            !typed && !over && ear?.answered != true && question.soundsLikeYes(lines) -> {
+                by?.job?.cancel()
+                log("Both speech models came close to the button's word")
+                meant(Consent.Meaning.YES, heard, lines, waiting, late, typed)
+            }
             ear?.means != null -> {
                 by?.job?.cancel()
                 // The brain read the phone's lines in the meantime. If it found a change in them, a yes isn't
                 // clear enough: the user's words go to the task, and the step as it then is is asked about.
                 val torn = ear.means == Consent.Meaning.YES && by?.read == Consent.Meaning.CHANGE
-                val means = if (torn) Consent.Meaning.CHANGE else ear.means
+                val means = if (torn) Consent.Meaning.CHANGE else ear.means.backed(question, lines + heard)
                 meant(means.unlessOver(over), heard, listOf(heard), waiting, late, typed, sure = !torn)
             }
             else -> {
@@ -903,7 +912,8 @@ class Pilot(
                 scope.launch {
                     try {
                         val left = a.at + MEANING_WAIT_MS - now()
-                        val meaning = withTimeoutOrNull(left.coerceAtLeast(1)) { a.meaning.await() } ?: Consent.Meaning.UNCLEAR
+                        val read = withTimeoutOrNull(left.coerceAtLeast(1)) { a.meaning.await() } ?: Consent.Meaning.UNCLEAR
+                        val meaning = read.backed(question, lines)
                         if (asking === waiting) spokenIn(ear) { meant(meaning.unlessOver(over), heard, lines, waiting, late, typed) }
                     } finally {
                         weighing--
@@ -916,6 +926,13 @@ class Pilot(
 
     /** A yes that had to be worked out from words said over SpaceJump's own voice isn't sure enough. */
     private fun Consent.Meaning.unlessOver(over: Boolean) = if (over && this == Consent.Meaning.YES) Consent.Meaning.UNCLEAR else this
+
+    /** An AI's yes counts only when the words themselves bear it out. Otherwise the question is asked once more. */
+    private fun Consent.Meaning.backed(question: Question, lines: List<String>): Consent.Meaning {
+        if (this != Consent.Meaning.YES || question.backsAYes(lines)) return this
+        log("Taken for a yes, but nothing in the words says so: not counted")
+        return Consent.Meaning.UNCLEAR
+    }
 
     /** Numbers for answers that came without one of their own, apart from the listener's. */
     private var typedAnswers = 0L

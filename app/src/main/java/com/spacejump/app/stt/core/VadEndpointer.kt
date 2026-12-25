@@ -111,7 +111,7 @@ class VadEndpointer(
         speechMs = 0
         sentence.clear()
         sentenceSamples = 0
-        return if (enough) Endpointer.Event.Sentence(audio) else Endpointer.Event.Dropped
+        return if (enough) Endpointer.Event.Sentence(audio, cut) else Endpointer.Event.Dropped
     }
 
     @Synchronized

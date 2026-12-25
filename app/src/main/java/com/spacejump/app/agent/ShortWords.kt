@@ -60,6 +60,23 @@ object ShortWords {
         return out.toString()
     }
 
+    /**
+     * All sounds of a word in Latin letters, vowels too: consonants that differ only in the voice (p, b) are
+     * one, and of a vowel only whether it is a front one.
+     */
+    fun sounds(word: String): String {
+        val out = StringBuilder()
+        for (c in word.lowercase()) {
+            val s = when (c) {
+                'a', 'o', 'u' -> 'a'
+                'e', 'i', 'y' -> 'i'
+                else -> soundKey(c.toString()).firstOrNull() ?: continue
+            }
+            if (out.isEmpty() || out.last() != s) out.append(s)
+        }
+        return out.toString()
+    }
+
     /** The same key, or, for longer keys, one sound apart. */
     private fun close(a: String, b: String): Boolean {
         if (a == b) return a.length >= 2
