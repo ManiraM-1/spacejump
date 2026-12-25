@@ -460,7 +460,7 @@ class Kit(val context: Context, width: Int = usableWidth(context)) {
     /** A card in something to read: a mark and a heading in its colour, and its points set in under the heading. */
     fun infoCard(kind: Mark.Kind, title: String, points: List<Pair<String, String>>, tone: Tone): View = column().apply {
         background = shape(tone.fill, 36, tone.edge, 2)
-        setPadding(px(36), px(34), px(32), px(12))
+        setPadding(px(36), px(36), px(32), px(26))
         addView(line().apply {
             addView(Mark(context, kind, tone.ink, unit * 0.62f), box(48, 56))
             addView(text(title, 37, tone.ink, Weight.SEMIBOLD).apply {
@@ -468,7 +468,7 @@ class Kit(val context: Context, width: Int = usableWidth(context)) {
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = px(24) })
         })
         points.forEachIndexed { i, (head, body) ->
-            addView(text(head, 32, TEXT, Weight.SEMIBOLD), wide(if (i == 0) 26 else 14).apply { marginStart = px(72) })
+            addView(text(head, 32, TEXT, Weight.SEMIBOLD), wide(if (i == 0) 28 else 24).apply { marginStart = px(72) })
             addView(text(body, 29, "#C8CADA", pitch = 41), wide(9).apply { marginStart = px(72) })
         }
     }

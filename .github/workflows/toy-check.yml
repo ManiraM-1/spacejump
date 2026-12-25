@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - "feat/little-pilot"
+      - "feat/privacy-and-restricted"
     paths-ignore:
       - "**.md"
   workflow_dispatch:

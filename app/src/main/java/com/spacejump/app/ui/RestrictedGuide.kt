@@ -26,12 +26,12 @@ object RestrictedGuide {
         listOf(
             kit.step(1, "Try the switch once", "Tap SpaceJump in the list, even if it looks grey. If the switch turns on, you're done. If your phone blocks it, close the message and come back.",
                 "Open Accessibility", next == 1, first = true, onAccessibility),
-            kit.step(2, "Allow it in App info", "Tap \u22EE at the top right, then Allow restricted settings. Your phone may ask for your PIN or fingerprint.",
+            kit.step(2, "Allow it in App info", "Tap the three dots at the top right, then Allow restricted settings. Your phone may ask for your PIN or fingerprint.",
                 "Open App info", next == 2, first = false, onAppInfo),
             kit.step(3, "Turn the switch on", "Go back to Accessibility and switch SpaceJump on.",
                 "Open Accessibility", next == 3, first = false, onAccessibility),
             kit.infoCard(Mark.Kind.SHIELD, "Good to know", listOf(
-                "No \u22EE, or no such line?" to "It shows only after your phone has blocked the switch once. Do step 1 first.",
+                "No three dots, or no such line?" to "It shows only after your phone has blocked the switch once. Do step 1 first.",
                 "Only you can allow it" to "SpaceJump can't do this for you or see whether it's done. Allow it only if you got SpaceJump from its GitHub page.",
                 "After an update" to "Your phone may block the switch again. The same steps help.",
             ), Kit.Tone.OUT).apply { layoutParams = kit.wide(44) },

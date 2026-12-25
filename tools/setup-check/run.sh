@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Installs SpaceJump from a file the way a user does, on a CI emulator, so Android blocks its
+# Accessibility switch, then follows SpaceJump's own steps to allow it. Pictures go to the log.
+set -u
+PKG=com.spacejump.app
+APK=app/build/outputs/apk/debug/app-debug.apk
+UI="python3 tools/emulator-check/ui.py"
+mkdir -p shots
+FAILED=0
+ok() { echo "CHECK ok: $1"; }
+bad() { echo "CHECK FAILED: $1"; FAILED=1; $UI shot "failed-$(echo "$1" | tr -c 'a-z0-9\n' - | cut -c1-40)"; }
+has() { $UI has "$1" --wait "${2:-8}" >/dev/null; }
+see() { has "$1" "${3:-8}" && ok "$2" || bad "$2"; }
+gone() { sleep 2; has "$1" 1 && bad "$2" || ok "$2"; }
+op() { adb shell cmd appops get $PKG ACCESS_RESTRICTED_SETTINGS | tr '\n' ' '; }
+facts() { echo "FACTS $1: source $(adb shell dumpsys package $PKG | grep -m1 -o 'packageSource=[0-9]*'); block: $(op); switched on: $(adb shell settings get secure enabled_accessibility_services)"; }
+front() { adb shell am start -n $PKG/.ui.MainActivity >/dev/null; sleep 3; $UI tap settings >/dev/null; sleep 2; }
+
+echo "ANDROID $(adb shell getprop ro.build.version.release)"
+adb root >/dev/null; sleep 4
+from_file() {
+  adb push $APK /sdcard/Download/spacejump.apk >/dev/null
+  adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
+  sleep 3
+  ID=$(adb shell content query --uri content://media/external/file --projection _id:_data | grep "Download/spacejump.apk" | grep -o "_id=[0-9]*" | tail -1 | cut -d= -f2)
+  echo "file id ${ID:-none}"
+  adb shell am start -a android.intent.action.VIEW -d "content://media/external/file/$ID" -t application/vnd.android.package-archive --grant-read-uri-permission >/dev/null
+  $UI tap "$1" --wait 20
+  for i in $(seq 30); do sleep 2; adb shell dumpsys package $PKG | grep -q versionName && has "$2" 1 && break; done
+  $UI shot "installed-$1"
+  adb shell input keyevent KEYCODE_HOME; sleep 1
+}
+from_file Install "App installed."
+if ! adb shell pm path $PKG | grep -q package:; then
+  echo "NOTE the installer's screen didn't work here, so adb installs it and the block is set by hand"
+  adb install -r $APK
+  adb shell cmd appops set $PKG ACCESS_RESTRICTED_SETTINGS deny
+fi
+facts "after the install"
+adb shell pm grant $PKG android.permission.RECORD_AUDIO
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
+
+front
+see "Allow restricted settings" "the row is offered after an install from a file"
+$UI shot 1-settings
+$UI tap "Allow restricted settings"; $UI shot 2-step-one
+$UI tap "Open Accessibility"; sleep 2; $UI tap SpaceJump; sleep 1; $UI shot 3-blocked-by-android
+facts "after the try"
+adb shell input keyevent KEYCODE_BACK; sleep 1
+for i in 1 2 3; do has "Allow it in App info" 1 && break; adb shell input keyevent KEYCODE_BACK; sleep 1; done
+see "Allow it in App info" "back at the steps after the try"
+$UI shot 4-step-two
+$UI tap "Open App info"; sleep 2; $UI tap "More options"; $UI shot 5-app-info-menu
+$UI tap "Allow restricted settings"; sleep 2; $UI shot 6-allowed
+facts "after allowing it"
+adb shell input keyevent KEYCODE_BACK; sleep 2
+see "Turn the switch on" "back at the steps after App info"
+$UI shot 7-step-three
+$UI tap "Open Accessibility"; sleep 2; $UI tap SpaceJump; sleep 1; $UI tap "Use SpaceJump"; sleep 1; $UI tap Allow; sleep 3; $UI shot 8-switched-on
+adb shell settings get secure enabled_accessibility_services | grep -q $PKG && ok "the switch is on" || bad "the switch is on"
+front
+gone "Allow restricted settings" "the row and the steps are gone while the switch is on"
+$UI shot 9-settings-on
+
+adb shell settings put secure enabled_accessibility_services '""'; sleep 3
+front
+gone "Allow restricted settings" "still gone when it's switched off after it once worked"
+
+adb shell settings put secure enabled_accessibility_services $PKG/$PKG.service.SpaceJumpService; sleep 3
+from_file Update "App installed."
+facts "after an update from a file"
+adb shell settings put secure enabled_accessibility_services '""'; sleep 3
+front
+if adb shell dumpsys package $PKG | grep -q "packageSource=[34]"; then
+  see "Allow restricted settings" "offered again after an update from a file"
+else
+  echo "NOTE this installer doesn't say the app came from a file"
+fi
+
+SIZE=$(adb shell wm size | grep -o "[0-9]*x[0-9]*" | tail -1); W=${SIZE%x*}; H=${SIZE#*x}
+for i in 1 2 3 4; do has Privacy 1 && break; adb shell input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 4)) 400; sleep 1; done
+$UI tap Privacy; $UI shot 10-privacy
+see "Got it" "the Privacy box opens with its button on the screen"
+for i in 1 2 3 4 5; do adb shell input swipe $((W / 2)) $((H * 2 / 3)) $((W / 2)) $((H / 3)) 400; sleep 1; done
+see "Delete what's saved" "the Privacy box scrolls to its end"
+$UI shot 11-privacy-end
+$UI tap "Got it"; gone "Got it" "Got it closes it"
+adb logcat -d | grep -E "FATAL EXCEPTION" -A 25 > shots/crashes.txt || true
+grep -q "Process: $PKG" shots/crashes.txt && { bad "no crash"; cat shots/crashes.txt; } || ok "no crash"
+echo "$FAILED" > shots/failed
+exit 0
