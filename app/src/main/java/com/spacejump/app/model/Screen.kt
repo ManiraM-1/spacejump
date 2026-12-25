@@ -126,6 +126,8 @@ data class PlanRequest(
     val profile: List<String> = emptyList(),
     /** The name the user gave SpaceJump. */
     val agentName: String? = null,
+    /** The latest words came without its name, right after the task was over. */
+    val afterthought: Boolean = false,
 )
 
 /** SpaceJump asked [question] before doing [step], and the user's answer was written down as [lines]. */

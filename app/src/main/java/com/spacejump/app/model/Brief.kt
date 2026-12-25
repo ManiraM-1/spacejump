@@ -29,6 +29,7 @@ object Brief {
         req.agentName?.let { extra += yourName(it) }
         if (req.earlier.isNotEmpty()) extra += EARLIER
         if (req.alsoHeard.isNotEmpty()) extra += ALSO_HEARD
+        if (req.afterthought) extra += AFTERTHOUGHT
         if (req.doneCheck) extra += DONE_CHECK
         else if (req.beenHere != null) extra += BEEN_HERE
         if (req.allApps.isNotEmpty()) extra += INSTALLED
@@ -99,6 +100,7 @@ Rules:
     private fun yourName(name: String) = "YOUR NAME is \u201C${name.replace("\u201D", "")}\u201D: the user chose it for you, and speech recognition may spell it another way. Asked who you are, say that name. A name at the start or end that only calls you is not part of the request, never a search and never a text to send. When they greet you or tell you your name, reply in a few words and finish. In a request like \"message $name\" they mean a contact or a thing of that name, not you. A new name is set in SpaceJump's settings, under Wake by name."
     private const val EARLIER = "EARLIER lists the user's earlier requests this session: use it for \"it\", \"again\", \"that\" or \"I asked you to\", and to fix what they say went wrong. Asked what they asked before, list their requests from EARLIER in order, each in a few of their own words; the question itself isn't one."
     private const val ALSO_HEARD = "ALSO HEARD lists the recognizer's other guesses for the latest sentence. If the goal's words don't fit the screen or apps, use the guess that does; if none fits, reply asking what they meant. Once you have acted on the guess that fits, that guess is the request: go on by it, finish when it is done, and don't ask whether you got it right."
+    private const val AFTERTHOUGHT = "AFTERTHOUGHT: the task was over, and then the LATEST words were heard. They may be the user correcting that very task (another language, person, wording, or to do it again another way), or only talk in the room. If they plainly ask for a change to that task, do what they ask now, with the first move that does it. Otherwise answer nothing and send only {\"do\":\"finish\",\"note\":\"\"}."
     private const val DONE_CHECK = "DONE CHECK: the last step worked, but some screens look the same afterwards (a camera after a photo, a chat after a message, a switch). Read the history: if the request is already done, finish now and say so. Only if it plainly isn't done, try one different step, never the same one again."
     private const val BEEN_HERE = "BEEN HERE: the task was on this exact screen before and what was done didn't help. Try a different way, or reply that you can't and finish."
     private const val INSTALLED = "INSTALLED APPS is every app on the phone: answer questions about the user's apps from it."

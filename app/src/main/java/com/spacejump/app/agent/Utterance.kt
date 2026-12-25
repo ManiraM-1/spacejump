@@ -19,7 +19,7 @@ object Utterance {
         "is", "are",
     )
 
-    private val prepositions = setOf("to", "for", "in", "into", "on", "onto", "at", "of", "with", "from", "about", "by", "near", "like")
+    val prepositions = setOf("to", "for", "in", "into", "on", "onto", "at", "of", "with", "from", "about", "by", "near", "like")
 
     /** Words that start a question. A question can end on "for" or "about" and still be complete. */
     val questionStarts = setOf(

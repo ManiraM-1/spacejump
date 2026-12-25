@@ -130,6 +130,9 @@ object FastPath {
         return Ask.Search(app.joinToString(" "), said(from, words.size))
     }
 
+    /** A word that is about nothing by itself: politeness, "this", "what". */
+    fun saysLittle(word: String) = word in leadFillers || word in teluguFillers || word in here || word in notAnApp || word in teluguNotAnApp || word in Utterance.questionStarts || word in Utterance.prepositions
+
     /** Words that point at what's on screen now: opening another app first would lose it. */
     private val here = setOf("this", "that", "it", "these", "those", "here", "screen", "above", "current", "share", "forward")
     private val leadMarks = setOf("on", "in", "using", "via")

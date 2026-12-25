@@ -49,6 +49,8 @@ class ModelListener(
     private val heeds: (List<String>, Boolean) -> Boolean = { _, _ -> true },
     /** A sentence without the name that calls SpaceJump. */
     private val unaddressed: (String) -> String = { it },
+    /** Whether a sentence without the name takes up the task that has just ended. */
+    private val aboutTheTask: (List<String>, Boolean) -> Boolean = { _, _ -> false },
     /** Whether these words lack the name and need it. Then [nameSound] listens for it in the recording. */
     private val missesName: (List<String>) -> Boolean = { false },
     private val nameSound: ((FloatArray) -> Boolean)? = null,
@@ -170,6 +172,7 @@ class ModelListener(
         justMyName = justMyName,
         heeds = heeds,
         unaddressed = unaddressed,
+        aboutTheTask = aboutTheTask,
     )
 
     override fun dropWaiting() = desk.dropWaiting("you pressed Stop")
@@ -246,7 +249,7 @@ class ModelListener(
                 val over = startedOver
                 val fresh = startedFresh
                 if (event.cut) cutAt = SystemClock.elapsedRealtime()
-                worker.execute { transcribe(event.audio, over, fresh) }
+                worker.execute { transcribe(event.audio, over, fresh, event.cut) }
             }
             null -> if (endpointer.speaking) maybePartial()
         }
@@ -303,7 +306,7 @@ class ModelListener(
     }
 
     // Worker thread.
-    private fun transcribe(audio: FloatArray, over: String?, fresh: Boolean) {
+    private fun transcribe(audio: FloatArray, over: String?, fresh: Boolean, cut: Boolean = false) {
         if (!running) return
         val started = SystemClock.elapsedRealtime()
         val heard = try {
@@ -322,7 +325,7 @@ class ModelListener(
             onNote("$which: \u201C${heard.text.trim()}\u201D ($seconds s of speech, written in $ms ms" +
                 (heard.english?.let { e -> heard.telugu?.let { t -> "; English ${e.ms} ms, Telugu ${t.ms} ms" } } ?: "") + ")" +
                 (heard.other?.let { ", other model heard \u201C$it\u201D" } ?: ""))
-            fun finish(named: Boolean) = desk.sentence(audio, heard.text.trim(), heard.other, heard.english?.text, heard.telugu?.text, over, named)
+            fun finish(named: Boolean) = desk.sentence(audio, heard.text.trim(), heard.other, heard.english?.text, heard.telugu?.text, over, named, whole = fresh && !cut)
             val sound = nameSound?.takeIf { fresh && !muted && missesName(listOfNotNull(heard.text, heard.other)) }
             if (sound == null) finish(false)
             else worker.execute {

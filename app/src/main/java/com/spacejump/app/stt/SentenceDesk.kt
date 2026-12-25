@@ -45,6 +45,11 @@ class SentenceDesk(
     private val heeds: (List<String>, Boolean) -> Boolean = { _, _ -> true },
     /** A sentence without the name that calls SpaceJump: "Bob, open YouTube" is as quick as "open YouTube". */
     private val unaddressed: (String) -> String = { it },
+    /**
+     * Whether a sentence without the name takes up the task that has just ended; the second value is false
+     * when only the words matter any more, not the moment. See [afterthoughts].
+     */
+    private val aboutTheTask: (List<String>, Boolean) -> Boolean = { _, _ -> false },
 ) {
     companion object {
         /** After a used-up free allowance or no internet, Gemini rests a while. */
@@ -58,6 +63,11 @@ class SentenceDesk(
     private var count = 0L
     /** Sentences Gemini is still listening to, in the order they were said. */
     private val waiting = LinkedHashMap<Long, String>()
+    /**
+     * Sentences said without the name right after a task, about that task by the phone's words ("send it in
+     * English"). Each has to be heard by Gemini as well, meant for SpaceJump, and still about the task then.
+     */
+    private val afterthoughts = mutableSetOf<Long>()
     private var fails = 0
     private var restUntil = 0L
 
@@ -70,12 +80,24 @@ class SentenceDesk(
         over: String? = null,
         /** The sound of the agent's name is in it, whatever was written down. */
         named: Boolean = false,
+        /** It began after quiet and ended by itself. A piece of talk that goes on and on doesn't. */
+        whole: Boolean = true,
     ) {
-        if (!muted() && !soundsLikeMe(text, listOfNotNull(other)) && !heeds(listOfNotNull(text, other, english, telugu).distinct(), named)) {
-            onFinal("", emptyList(), null)
-            return
-        }
         val lines = guesses(english, telugu).ifEmpty { guesses(text, other) }
+        if (!muted() && !soundsLikeMe(text, listOfNotNull(other))) {
+            val all = listOfNotNull(text, other, english, telugu).distinct()
+            if (!named && whole && audio.size >= MIN_EAR_SAMPLES && hear != null && clock() >= restUntil && aboutTheTask(all, true)) {
+                onNote("Said without the name, but about the task that just ended: checking")
+                val id = ++count
+                afterthoughts.add(id)
+                listen(id, audio, text, other, lines, null, overVoice = over != null, tell = false)
+                return
+            }
+            if (!heeds(all, named)) {
+                onFinal("", emptyList(), null)
+                return
+            }
+        }
         val asked = question()
         if (asked != null) {
             val both = listOfNotNull(text.takeIf { it.isNotBlank() }, other?.takeIf { it.isNotBlank() })
@@ -109,13 +131,23 @@ class SentenceDesk(
             deliver(text, listOfNotNull(other), SecondEar(id, lines, overVoice = over != null))
             return
         }
-        waiting[id] = text
         // Words said over the question need Gemini's ear: what the phone wrote may be the question itself.
-        onWaiting(id, lines, (asked == null || over == null) && !muted() && !soundsLikeMe(text, listOfNotNull(other)))
+        val mayPlan = (asked == null || over == null) && !muted() && !soundsLikeMe(text, listOfNotNull(other))
+        listen(id, audio, text, other, lines, asked, overVoice = over != null, mayPlan = mayPlan)
+    }
+
+    private fun listen(
+        id: Long, audio: FloatArray, text: String, other: String?, lines: List<String>, asked: Question?, overVoice: Boolean, mayPlan: Boolean = false,
+        /** Whether the agent hears that a sentence is on its way, which lets it take others without the name. */
+        tell: Boolean = true,
+    ) {
+        val hear = hear ?: return
+        waiting[id] = text
+        if (tell) onWaiting(id, lines, mayPlan)
         val names = apps()
         background {
             val result = hear(audio, lines, names, asked)
-            main { answered(id, text, other, lines, result, over != null) }
+            main { answered(id, text, other, lines, result, overVoice) }
         }
     }
 
@@ -130,7 +162,20 @@ class SentenceDesk(
 
     private fun answered(id: Long, text: String, other: String?, lines: List<String>, result: GeminiEar.Result, overVoice: Boolean) {
         // Taken back while Gemini was listening: its words come too late.
+        val afterthought = afterthoughts.remove(id)
         if (waiting.remove(id) == null) return
+        if (afterthought) {
+            val said = (result as? GeminiEar.Result.Heard)?.takeIf { it.forMe && aboutTheTask(listOf(it.said), false) }
+            if (said == null) {
+                val heard = (result as? GeminiEar.Result.Heard)?.let { "Gemini heard \u201C${it.said}\u201D" + if (it.forMe) "" else ", not meant for me" }
+                onNote("Ignored: not plainly about the task (${heard ?: "Gemini didn't answer"})")
+                onFinal("", emptyList(), null)
+                return
+            }
+            onNote("Gemini heard: \u201C${said.said}\u201D in ${said.ms} ms")
+            deliver(said.said, emptyList(), SecondEar(id, lines, answered = true, ms = said.ms, overVoice = overVoice, telugu = said.telugu, afterthought = true))
+            return
+        }
         when (result) {
             is GeminiEar.Result.Heard -> {
                 fails = 0

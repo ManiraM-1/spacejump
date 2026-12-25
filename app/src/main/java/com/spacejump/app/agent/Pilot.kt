@@ -62,6 +62,10 @@ class Pilot(
     private val agentName: () -> String? = { null },
     /** What to call the user, when they said. */
     private val userName: () -> String? = { null },
+    /** The phone is playing a video or music, whose words can't be told from the user's. */
+    private val playing: () -> Boolean = { false },
+    /** What the apps on the phone are called. */
+    private val appNames: () -> List<String> = { emptyList() },
 ) {
     companion object {
         /** Rounds for one task (or one step of a longer goal) with no finish: then it stops and says what got done. */
@@ -90,6 +94,9 @@ class Pilot(
         const val NOISE_QUIET_MS = 5000L
         /** After a question or its name, how long the user may take to answer without saying the name again. */
         const val REPLY_WINDOW_MS = 10_000L
+        /** After a task, how long a correction of it can come without the name. */
+        const val AFTERTHOUGHT_MS = 20_000L
+        const val AFTERTHOUGHT_WORDS = 12
         /** After a "no", the next sentence still counts as a fix to the same task for this long. */
         const val FIX_WINDOW_MS = 30_000L
         /** Finished tasks stay in the model's view for this long, so "close it" or "I asked you to" make sense. */
@@ -187,6 +194,10 @@ class Pilot(
         var waitingFix = false
         /** It gave up and asked for another way: what the user says next is that. */
         var asksBack = false
+        /** Its latest sentence came without the agent's name after it had ended, so it may still not be about it. */
+        var afterthought = false
+        /** When the task ended before that sentence, kept so that what turns out to be other talk changes nothing. */
+        var overSince: Long? = null
         /** Finish was refused once because the screen hadn't changed yet. */
         var finishChecked = false
         /** The finish that waited for a check, and the tap it followed, so that tap isn't simply repeated. */
@@ -300,6 +311,9 @@ class Pilot(
 
     /** The user has to take over. The message is for the log and the brain; [shown] is what the user reads and hears. */
     private class HandBack(message: String, val shown: String) : Exception(message)
+
+    /** What was said after the task had nothing to do with it. */
+    private class NotAboutIt(why: String = "that wasn't about the task") : Exception(why)
 
     private fun Mission.gaveUp(why: String) = Halt(EnglishLines.gaveUp, why, lines.gaveUp, lines.gaveUpAloud)
 
@@ -597,6 +611,20 @@ class Pilot(
             if (asking != null && answered(text.trim(), alsoHeard, ear, answer)) return@spokenIn
             answer?.job?.cancel()
             if (text.isNotBlank()) calledAt = null
+            if (ear?.afterthought == true) {
+                val m = mission?.takeIf { !it.cancelled && it.endedAt != null && running == null }
+                if (m == null) log("Ignored: something else has started since") else {
+                    log("Taken as a correction of the task that just ended")
+                    m.afterthought = true
+                    m.overSince = m.endedAt
+                    heardLine(text.trim(), linesFor(text, m.lines))
+                    begin(text.trim(), final = true)
+                }
+                tick()
+                return@spokenIn
+            }
+            // The user is plainly talking to it now, so what they said before was meant for it too.
+            if (text.isNotBlank()) mission?.afterthought = false
             if (called(text, alsoHeard, ear)) return@spokenIn
             offered = checkEarly(text, ear)
             hear(unaddressed(text), final = true, alsoHeard.map(::unaddressed))
@@ -663,7 +691,8 @@ class Pilot(
 
     /** In the middle of something nobody has to say the name: a task runs, or waits for the user. */
     private fun inTheMiddle(lines: List<String>): Boolean =
-        running != null || asking != null || countingDown || holdOn || closing || live != null || beingChecked.isNotEmpty() || awaitsReply() ||
+        // A correction that isn't sure yet to be one opens nothing for other talk, but it can be stopped.
+        (running != null && (mission?.afterthought != true || lines.any { QuickCommand.match(it) != null })) || asking != null || countingDown || holdOn || closing || live != null || beingChecked.isNotEmpty() || awaitsReply() ||
             calledAt?.let { sinceSpoken(it) < REPLY_WINDOW_MS } == true ||
             // Its voice can always be stopped.
             (saying != null && lines.any { QuickCommand.match(it).let { c -> c == QuickCommand.STOP || c == QuickCommand.QUIET } })
@@ -675,6 +704,18 @@ class Pilot(
     fun missesName(lines: List<String>): Boolean {
         val name = named ?: return false
         return !inTheMiddle(lines) && lines.none(name::calls)
+    }
+
+    /**
+     * Whether words without the name take up the task that has just ended: they come soon after it, the phone
+     * isn't playing anything, and they share a word with it that says something. The app's name isn't
+     * such a word: every video asks to be followed on one. With [now] false only the words are looked at.
+     */
+    fun aboutTheTask(lines: List<String>, now: Boolean): Boolean {
+        val m = mission ?: return false
+        if (named == null || m.cancelled || inTheMiddle(lines) || !missesName(lines)) return false
+        if (now && (playing() || m.endedAt?.let { sinceSpoken(it) < AFTERTHOUGHT_MS } != true)) return false
+        return Afterthought.about(m.goal(), lines.filter { Words.of(it).size <= AFTERTHOUGHT_WORDS }, appNames() + listOfNotNull(m.opened))
     }
 
     /**
@@ -1239,8 +1280,8 @@ class Pilot(
         // "Earlier," or "after that" right after such a question goes with the question.
         val followsQuestion = amending && current?.askOnly == true && Words.of(heard).size <= 4
         target.askOnly = final && idle && (question || followsQuestion)
-        target.fast = if (final && idle && !target.askOnly) FastPath.parse(heard) else null
-        target.leadApp = if (final && idle && !target.askOnly && target.fast == null && target.history.isEmpty()) {
+        target.fast = if (final && idle && !target.askOnly && !target.afterthought) FastPath.parse(heard) else null
+        target.leadApp = if (final && idle && !target.askOnly && !target.afterthought && target.fast == null && target.history.isEmpty()) {
             FastPath.leadApp(heard)
         } else {
             null
@@ -1258,6 +1299,7 @@ class Pilot(
     /** A task that ended a moment ago, or waits for the user's part, takes what they say next as part of it. */
     private fun takesMore(m: Mission): Boolean {
         val window = if (m.waitingFix) FIX_WINDOW_MS else AMEND_WINDOW_MS
+        if (m.afterthought) return true
         return m.endedAt?.let { now() - it < window } == true || resumable() === m
     }
 
@@ -1531,7 +1573,14 @@ class Pilot(
     private suspend fun run(m: Mission, token: Int) {
         var finished = false
         try {
-            fly(m)
+            try {
+                fly(m)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw if (m.afterthought && e !is NotAboutIt) NotAboutIt("it couldn't be checked (${e.message})") else e
+            }
+            if (m.afterthought) throw NotAboutIt()
             finished = true
             val result = m.answer ?: m.note
             val parts = m.goalSteps.size
@@ -1541,6 +1590,10 @@ class Pilot(
             show(AgentStatus(Phase.DONE, m.lines.doneTitle, m.result()), m.lines)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: NotAboutIt) {
+            // As if it had never been said: no word, and the task stays as it ended.
+            log("Ignored: ${e.message}")
+            m.hearing = m.earlier.removeLastOrNull() ?: m.hearing
         } catch (e: HandBack) {
             val text = e.message ?: ""
             m.problem = "it needs you: $text"
@@ -1589,9 +1642,10 @@ class Pilot(
             m.early = null
             if (running == token) {
                 running = null
-                if (mission === m) m.endedAt = now()
+                if (mission === m) m.endedAt = m.overSince ?: now()
             }
-            remembered(m)
+            if (m.afterthought) m.afterthought = false else remembered(m)
+            m.overSince = null
         }
         if (m.pausedAt == null) reportGoal(m, finished)
         if (finished) offerToRemember(m)
@@ -2001,6 +2055,15 @@ class Pilot(
                     val leading = first
                     first = false
                     if (speaking && (move is Move.Pause || move is Move.Plan)) continue
+                    if (m.afterthought) {
+                        // Nothing to do about it, or only something to say: it wasn't about the task.
+                        if (acts(move)) {
+                            m.afterthought = false
+                            m.overSince = null
+                        } else if (move !is Move.Plan && move !is Move.Steps && move !is Move.Pause && move !is Move.Look) {
+                            throw NotAboutIt()
+                        }
+                    }
                     if (m.askOnly && move !is Move.Reply && move !is Move.Finish && move !is Move.Plan) {
                         log("Skipped: a question needs no moves")
                         continue
@@ -2141,7 +2204,7 @@ class Pilot(
             guesses = if (two) m.guesses else emptyList(), englishOnly = !speaksTelugu, telugu = m.lines.telugu,
             memory = memory.relevant(all).map { it.line }, steps = m.goalSteps.toList(), stepAt = m.stepAt,
             typed = m.typedGoal, learning = memory.learning, stuck = m.stuckRounds >= STRONGER_AFTER,
-            doneCheck = doneCheck, agentName = agentName(),
+            doneCheck = doneCheck, agentName = agentName(), afterthought = m.afterthought,
         )
     }
 

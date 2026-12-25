@@ -24,6 +24,8 @@ class SecondEar(
     val overVoice: Boolean = false,
     /** Gemini heard the sentence as Telugu, whichever letters it then wrote it in. */
     val telugu: Boolean = false,
+    /** Said without the agent's name right after a task, and it seems to be about that task. */
+    val afterthought: Boolean = false,
 )
 
 /**

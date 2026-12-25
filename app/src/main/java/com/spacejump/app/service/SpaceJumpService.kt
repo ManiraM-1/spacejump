@@ -739,6 +739,8 @@ class SpaceJumpService : AccessibilityService() {
             veil = { profiles.veil },
             agentName = ::agentName,
             userName = { profiles.profile.callName },
+            playing = { getSystemService(AudioManager::class.java)?.isMusicActive == true },
+            appNames = { knownApps.map { it.label } },
             scope = sessionScope,
             onStatus = { status ->
                 SessionBus.status.value = status
@@ -865,6 +867,7 @@ class SpaceJumpService : AccessibilityService() {
             unaddressed = agent::unaddressed,
             missesName = agent::missesName,
             callsMe = agent::callsMe,
+            aboutTheTask = agent::aboutTheTask,
             nameSound = { audio -> nameEar.heard(audio) },
             question = { agent.question },
             onProblem = { problem ->

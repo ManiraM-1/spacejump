@@ -3,6 +3,14 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Correcting a task without the name · 25 December 2026 (not released)
+
+- With Wake by name on, a correction of the task that has just ended needs no name for 20 seconds: "send
+  it in English" after a message. It must share a word with that task, come while the phone plays nothing,
+  and end by itself. Then Google's hearing must find it meant for the agent, and the AI must have
+  something to do about that very task. If any of these fails, nothing is said and nothing changes.
+- Every send is still asked about. With Wake by name off, everything stays as it was.
+
 ## Videos don't wake it, and talk isn't a yes · 25 December 2026 (not released)
 
 - A reel woke it: talk that never stops is cut into pieces of ten seconds, and the start of each piece
