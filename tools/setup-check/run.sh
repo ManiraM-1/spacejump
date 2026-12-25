@@ -19,9 +19,13 @@ front() { adb shell am start -n $PKG/.ui.MainActivity >/dev/null; sleep 3; $UI t
 echo "ANDROID $(adb shell getprop ro.build.version.release)"
 from_file() {
   adb push $APK /sdcard/Download/spacejump.apk >/dev/null
-  adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
-  sleep 3
-  ID=$(adb shell content query --uri content://media/external/file --projection _id:_data | grep "Download/spacejump.apk" | grep -o "_id=[0-9]*" | tail -1 | cut -d= -f2)
+  ID=""
+  for i in $(seq 10); do
+    adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
+    sleep 2
+    ID=$(adb shell content query --uri content://media/external/file --projection _id:_data | grep "Download/spacejump.apk" | grep -o "_id=[0-9]*" | tail -1 | cut -d= -f2)
+    [ -n "$ID" ] && break
+  done
   echo "file id ${ID:-none}"
   adb shell am start -a android.intent.action.VIEW -d "content://media/external/file/$ID" -t application/vnd.android.package-archive --grant-read-uri-permission 2>&1 | tail -2
   sleep 3; $UI shot "installer-$1"
@@ -36,7 +40,7 @@ from_file() {
       adb shell cmd appops set $PKG ACCESS_RESTRICTED_SETTINGS deny
     fi
   fi
-  adb shell input keyevent KEYCODE_HOME; sleep 1
+  adb shell input keyevent KEYCODE_HOME; sleep 4
 }
 named() { adb shell dumpsys package $PKG | grep -q "packageSource=[34]"; }
 from_file Install "App installed."

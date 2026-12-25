@@ -36,7 +36,7 @@ object AccessRecord {
         val edit = p.edit().putLong(CONNECTED_AT, now)
         // Android also reconnects a switch that stayed on, after an update for example. Only a switch
         // that was off since the last install and is on now shows that nothing blocks it.
-        val off = maxOf(p.getLong(OFF_SEEN_AT, 0L), p.getLong(SELF_OFF_AT, 0L), p.getLong(UNBOUND_AT, 0L))
+        val off = maxOf(p.getLong(OFF_SEEN_AT, 0L), p.getLong(SELF_OFF_AT, 0L))
         if (off > 0L && off >= installedAt(context)) edit.putLong(TURNED_ON_AT, now)
         edit.apply()
     }
@@ -80,7 +80,11 @@ object AccessRecord {
 
     /** Android let go of the service while SpaceJump kept running. */
     fun unbound(context: Context) {
-        prefs(context).edit().putLong(UNBOUND_AT, System.currentTimeMillis()).apply()
+        val now = System.currentTimeMillis()
+        val edit = prefs(context).edit().putLong(UNBOUND_AT, now)
+        // After an update Android lets go and connects again while the switch stays on.
+        if (!switchOn(context)) edit.putLong(OFF_SEEN_AT, now)
+        edit.apply()
     }
 
     /** SpaceJump is about to turn its own access off. Written at once, before the switch-off. */
