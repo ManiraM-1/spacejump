@@ -6,18 +6,18 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.view.ContextThemeWrapper
 import android.view.Gravity
-import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.TextView
 import com.spacejump.app.agent.AgentStatus
 import com.spacejump.app.agent.Phase
 import com.spacejump.app.model.Brains
 import com.spacejump.app.model.Models
 import com.spacejump.app.ui.BrainScreens
 import com.spacejump.app.ui.BrainUi
+import com.spacejump.app.ui.Kit
+import com.spacejump.app.ui.SettingsPage
 import com.spacejump.app.ui.StatusOverlay
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,6 +39,7 @@ class BrainScreensShotTest {
 
     private val context: Context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_SpaceJump)
     private val ui = BrainUi(context)
+    private val kit = Kit(context)
     private val screens = BrainScreens(ui)
     private val out = File("build/screens").apply { mkdirs() }
 
@@ -66,34 +67,34 @@ class BrainScreensShotTest {
 
     /** The real Settings layout with the brain rows, as Settings fills it. */
     private fun settings(free: Boolean, checked: Boolean): View {
-        val page = LayoutInflater.from(context).inflate(R.layout.activity_settings, null)
-        val setup = page.findViewById<LinearLayout>(R.id.setup_rows)
-        val models = page.findViewById<LinearLayout>(R.id.model_rows)
-        val label = page.findViewById<TextView>(R.id.model_label)
-        setup.addView(ui.row("Accessibility", "On", done = true) {})
-        setup.addView(ui.row("Excluded apps", "Choose apps") {})
-        setup.addView(ui.row("Microphone", "Allowed", done = true) {})
-        setup.addView(ui.row(
+        val page = SettingsPage(kit) {}
+        val setup = page.setup
+        val models = page.models
+        fun LinearLayout.put(row: View) = SettingsPage.put(kit, this, row)
+        setup.put(kit.row("Accessibility", "On", lead = kit.setupMark(true)) {})
+        setup.put(kit.row("Excluded apps", "Choose apps") {})
+        setup.put(kit.row("Microphone", "Allowed", lead = kit.setupMark(true)) {})
+        setup.put(kit.row(
             "AI brain", if (free) "Free \u00B7 Google" else "Paid \u00B7 OpenRouter", valueHex = BrainUi.LIME,
             sub = if (free && checked) "Key checked \u00B7 works" else null,
             badge = if (free && !checked) "New" else null, highlight = true,
         ) {})
-        setup.addView(ui.row("On-device speech", "On", done = true) {})
+        setup.put(kit.row("On-device speech", "On", lead = kit.setupMark(true)) {})
         if (free && checked) setup.addView(screens.readyCard())
         if (free) {
-            label.text = "MODELS"
-            models.addView(ui.row("Google key", "Saved", valueHex = BrainUi.LIME) {})
-            models.addView(ui.row("When the free brain is busy", "Your paid DeepSeek V4.1 Flash") {})
+            page.modelLabel.text = "MODELS"
+            models.put(kit.row("Google key", "Saved", valueHex = BrainUi.LIME) {})
+            models.put(kit.row("When the free brain is busy", "Your paid DeepSeek V4.1 Flash") {})
         } else {
-            label.text = "KEY FROM"
+            page.modelLabel.text = "KEY FROM"
             screens.keyFrom(true, false, Brains.Source.OPENROUTER) {}.forEach { models.addView(it) }
-            models.addView(ui.label("Models"))
-            models.addView(ui.row("Main", "DeepSeek V4.1 Flash", valueHex = BrainUi.LIME) {})
-            models.addView(ui.row("Backup", "Free Google brain", valueHex = BrainUi.LIME, highlight = true) {})
-            models.addView(ui.row("Google key", "Saved", valueHex = BrainUi.LIME) {})
+            models.addView(kit.label("MODELS", 22))
+            models.put(kit.row("Main", "DeepSeek V4.1 Flash", valueHex = BrainUi.LIME) {})
+            models.put(kit.row("Backup", "Free Google brain", valueHex = BrainUi.LIME, highlight = true) {})
+            models.put(kit.row("Google key", "Saved", valueHex = BrainUi.LIME) {})
         }
-        models.addView(ui.row("Speech language", "Auto: English and Telugu") {})
-        return page
+        models.put(kit.row("Speech language", "Auto: English and Telugu") {})
+        return page.root
     }
 
     /** A dialog box over the dimmed page, 16 dp from each side, as the phone shows it. */

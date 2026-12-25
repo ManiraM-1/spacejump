@@ -4,6 +4,8 @@ import android.os.SystemClock
 import com.spacejump.app.memory.Fact
 import com.spacejump.app.memory.Memory
 import com.spacejump.app.memory.Recall
+import com.spacejump.app.profile.Detail
+import com.spacejump.app.profile.Veil
 import com.spacejump.app.model.AnswerCheck
 import com.spacejump.app.model.Anchor
 import com.spacejump.app.model.Brief
@@ -54,6 +56,8 @@ class Pilot(
     private val askTimeoutMs: Long = ASK_TIMEOUT_MS,
     /** Whether the brain may plan while Gemini is still listening. */
     private val gate: EarlyGate = EarlyGate(sharedKey = false, clock = clock),
+    /** The user's saved details: moves carry only their labels until they run. */
+    private val veil: () -> Veil = { Veil.NONE },
 ) {
     companion object {
         /** Rounds for one task (or one step of a longer goal) with no finish: then it stops and says what got done. */
@@ -217,6 +221,8 @@ class Pilot(
         var unseenSend = false
         /** The brain tried to send one of [sent] once more, and was told so. */
         var toldSent = false
+        /** The saved details the user agreed to put into an app in this task, with the app. */
+        val filled = mutableSetOf<String>()
         /** The user means themselves in this task: the brain said so, or they agreed to their own chat. */
         var toSelf = false
         /** Things learned during the task, offered to remember once it's done. */
@@ -2202,10 +2208,40 @@ class Pilot(
         return a.copy(to = name, unsure = true) to ""
     }
 
+    private fun fillKey(d: Detail, move: Move, screen: Screen) = d.id + "\n" + ((move as? Move.Search)?.app?.lowercase() ?: screen.pkg)
+
+    /**
+     * The question before a saved detail goes into an app, because that app then has it. Asked once
+     * for each detail and app in a task. A message isn't asked about here: it is asked about, in
+     * full, before it is sent.
+     */
+    private fun fillIn(used: List<Detail>, move: Move, screen: Screen, m: Mission): Approval? {
+        if (used.isEmpty() || (move is Move.Type && Guard.messageBox(screen) != null)) return null
+        val new = used.filter { fillKey(it, move, screen) !in m.filled }
+        if (new.isEmpty()) return null
+        val app = (move as? Move.Search)?.app ?: screen.appLabel
+        return Approval(Risk.FILL, new.joinToString(", ") { it.tag }, to = app.ifEmpty { null }, lines = m.lines)
+    }
+
     private suspend fun carryOut(step: Move, m: Mission, screen: Screen, budget: Budget): Boolean {
         // WhatsApp's search finds chats while typing: its Enter key isn't needed.
         val finding = step is Move.Type && step.submit && screen.pkg in PaymentPolicy.chatFirst && Chat.searching(screen)
-        val move = if (finding) (step as Move.Type).copy(submit = false) else step
+        val written = if (finding) (step as Move.Type).copy(submit = false) else step
+        val details = veil()
+        val words = (written as? Move.Type)?.text ?: (written as? Move.Search)?.query.orEmpty()
+        details.missing(words).firstOrNull()?.let { d ->
+            remember(m, written, "refused: their ${d.tag} isn't saved in Your profile. Reply that they can add it in SpaceJump's Settings, or tell you, and finish")
+            log("Refused: ${d.token} isn't saved in the profile")
+            return false
+        }
+        val used = details.asked(words)
+        // From here on the move holds the real detail. What goes to the AI or the log swaps it back.
+        val move = when {
+            used.isEmpty() -> written
+            written is Move.Type -> written.copy(text = details.reveal(words))
+            written is Move.Search -> written.copy(query = details.reveal(words))
+            else -> written
+        }
         Guard.forbidden(move, screen, selfPkg)?.let {
             remember(m, move, "refused: $it")
             log("Refused: $it")
@@ -2279,7 +2315,7 @@ class Pilot(
                 "this box writes a message to \"${Chat.of(screen)?.title ?: "whoever this chat is with"}\", it doesn't search. To find a chat, go back and use search. To send this as a message, say so with sensitive and to",
             )
         }
-        Guard.review(move, screen, typedHere)?.let { review ->
+        (Guard.review(move, screen, typedHere) ?: fillIn(used, move, screen, m))?.let { review ->
             val (approval, why) = addressed(review.copy(lines = m.lines), move, screen, m)
             if (approval == null) return wrongSend(m, move, why)
             if (m.corrected == stepKey(approval)) {
@@ -2309,6 +2345,7 @@ class Pilot(
             if (Chat.of(screen)?.own == true) m.toSelf = true
             m.asks = 0
             m.wrongSends = 0
+            if (used.isNotEmpty()) m.filled += used.map { fillKey(it, move, screen) }
         }
         if (budget.moves >= MAX_MOVES) throw m.gaveUp("Stopped after $MAX_MOVES moves")
         if (budget.total >= MAX_GOAL_MOVES) throw m.gaveUp("Stopped after $MAX_GOAL_MOVES moves in all")
@@ -2333,7 +2370,8 @@ class Pilot(
                 is Move.Launch -> m.opened = move.app
                 else -> Unit
             }
-            m.lines.note(move)?.let { say(it) }
+            // A saved detail is shown, never read out: others may be listening.
+            if (used.isEmpty()) m.lines.note(move)?.let { say(it) }
             val hit = if (move is Move.Tap || move is Move.TapAt) screen.targetOf(move)?.name?.take(60)?.ifEmpty { null } else null
             EnglishLines.step(move, hit)?.let { (step, detail) ->
                 val line = if (detail.isEmpty()) step else "$step $detail"
@@ -2434,13 +2472,14 @@ class Pilot(
 
     /** A step that sends, calls, pays or deletes runs only after the user's yes (or the countdown, if they chose it). */
     private suspend fun confirm(approval: Approval) {
-        if (!askFirst && !muted && !screenReader) {
+        // A saved detail always waits for a yes, also for people who chose the countdown.
+        if (!askFirst && !muted && !screenReader && approval.risk != Risk.FILL) {
             countdown(approval)
             return
         }
         // Muted, "stop" can't be heard over a countdown; with TalkBack, Cancel can't be found in time.
         // Ask on the card instead, where no answer is a no.
-        if (!askFirst) log(if (muted) "The mic is muted, so I'm asking instead of counting down" else "TalkBack is on, so I'm asking instead of counting down")
+        if (!askFirst && approval.risk != Risk.FILL) log(if (muted) "The mic is muted, so I'm asking instead of counting down" else "TalkBack is on, so I'm asking instead of counting down")
         when (ask(approval, askTimeoutMs)) {
             true -> log("You said yes: ${approval.summary}")
             false -> throw Declined(approval, timedOut = false)

@@ -29,9 +29,13 @@ class ModelStore(context: Context) {
 
     fun delete(entry: ModelCatalog.Entry) {
         dir(entry).deleteRecursively()
-        // The voice detector goes when the last speech model does.
-        if (entry != ModelCatalog.VAD && ModelCatalog.all.none { isReady(it) }) dir(ModelCatalog.VAD).deleteRecursively()
+        // The voice detector goes when the last model that listens through it does.
+        if (entry != ModelCatalog.VAD && (ModelCatalog.all + ModelCatalog.SOUND_PRINTS).none { isReady(it) }) dir(ModelCatalog.VAD).deleteRecursively()
     }
+
+    /** The model that compares sounds for the agent's name: its spectrogram and its embedding, when both are on the phone. */
+    fun soundPrintFiles(): Pair<File, File>? = dir(ModelCatalog.SOUND_PRINTS).takeIf { isReady(ModelCatalog.SOUND_PRINTS) }
+        ?.let { File(it, "melspectrogram.onnx") to File(it, "embedding_model.onnx") }
 
     /** The voice detector, when it's on the phone. */
     fun vadFile(): File? = File(dir(ModelCatalog.VAD), "silero_vad.onnx").takeIf { isReady(ModelCatalog.VAD) }

@@ -30,6 +30,14 @@ Please update before reporting.
   out of bug reports, including transcripts and screenshots.
 - **Between sessions**, the enabled Accessibility service checks app identities locally
   to detect excluded apps. It does not start microphone capture for these checks.
+- **Wake by name** is off by default. While it is on, the microphone is open between sessions
+  too, with the screen on and unlocked. The sound is compared on the phone with the pattern of
+  the name, kept in memory for seconds and never stored or sent. After the name, a normal
+  session starts. The name's pattern is encrypted on the phone; the recordings are not kept.
+- **Your profile** is encrypted with its own Android Keystore key and left out of backups. Its
+  details are swapped for labels in AI requests, the words sent with your voice to Google, and
+  the session log, and painted over in screenshots where SpaceJump finds them. It can miss a
+  detail shown in part, in another form or inside a picture.
 - **Your OpenRouter key** is encrypted with the Android Keystore on your phone and is only
   sent to OpenRouter.
 - SpaceJump has **no servers, accounts, analytics or tracking** of its own.
@@ -43,6 +51,9 @@ Please update before reporting.
   SpaceJump uses Android's dedicated switch-off API when it detects an excluded app
   or you turn off access before paying. Only you can turn access back on.
 - Detection can be late or incomplete. Handle payments yourself and never dictate PINs.
+- When SpaceJump switches its own access off for a payment app, listening for its name ends
+  too. The name can never turn access back on.
+- A detail from your profile goes into an app only after your yes on a card.
 - A session ends after 5 idle minutes. A task has a limit of 30 moves and 20 rounds.
 - Say "stop" or use **Stop** on the pill to stop a task. Use **Stop** in the notification
   or on the home screen to end the session and release microphone capture.

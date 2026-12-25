@@ -151,7 +151,7 @@ it once:
 #### Microphone
 
 Tap **Microphone** and choose **While using the app**. SpaceJump only listens while a session
-is running.
+is running, or for its name if you turn on [Wake by name](#give-it-a-name).
 
 #### Notifications
 
@@ -277,6 +277,19 @@ it got.
 "message Amma" opens the right chat. When it learns something useful during a task, it asks
 "Remember this?" first. Everything is listed in **Settings > What I remember**, where you can
 remove one line or clear it all. Say "forget Amma" to remove it by voice.
+
+<a id="give-it-a-name"></a>
+**Give it a name and call it.** In **Settings > Wake by name**, type any name, in any language, and
+say it three times. Then "Chintu, open YouTube" works from any app, without opening SpaceJump
+first. Your phone learns the sound from your voice and compares it by itself: nothing is saved or
+sent before it hears the name. It's off until you turn it on. It listens only while the screen is
+on and unlocked, and rests during calls and while another app uses the microphone. Android shows
+its green microphone sign the whole time. When a payment app opens, it stops with the rest of
+SpaceJump, until you turn access back on.
+
+**It can fill in your details.** In **Settings > Your profile** you can save your name, phone
+number, email and addresses. Say "fill in my phone number", and it asks before it puts one into
+an app. The AI only gets the label, like `[phone number]`; your phone types the real one.
 
 **Type instead of talking.** Type a command in the box under **Talk**, or tap the keyboard
 button on the pill to type over any app. It works the same as saying it.
@@ -406,6 +419,14 @@ Each task is limited to 30 moves and 20 rounds, so it can't run away.
 - **What SpaceJump remembers** stays on your phone, encrypted and left out of backups. Only
   the lines that match a request are sent with it to your model. It never keeps message
   text, numbers, codes or passwords.
+- **Your profile** stays on your phone, encrypted and left out of backups. SpaceJump replaces
+  the details with labels in what it sends to the AI and in its log. Three things it can't
+  prevent: the app a detail is typed into has it, a detail you say aloud is heard like any
+  command, and a detail that shows on a screen in part, in another form or in a picture can be
+  read by the AI.
+- **Wake by name** is off by default. While it's on, sound is compared on the phone and
+  forgotten within seconds. What it hears after the name, or after waking by mistake, is a
+  command like any other. Twenty-five quiet seconds later it goes back to waiting for its name.
 - **It stops listening by itself** after 5 idle minutes. Speech and time spent on a task count as activity.
 - **To stop listening**, tap **Stop** in the notification or on SpaceJump's home screen.
   Saying "stop" or tapping **Stop** on the pill stops the current task and keeps listening.
@@ -418,13 +439,14 @@ Each task is limited to 30 moves and 20 rounds, so it can't run away.
   OpenRouter, and the Google key only to Google.
 - **No accounts, no analytics, no servers of our own.** SpaceJump talks to OpenRouter, to
   Google if you saved a Google key, and once to Hugging Face and GitHub to download the
-  speech models.
+  speech models and the part that hears its name.
 
 ---
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+Licensed under the [Apache License 2.0](LICENSE). Parts made by others are listed in
+[THIRD_PARTY.md](THIRD_PARTY.md).
 
 SpaceJump is experimental. It acts on your phone for you, so keep an eye on it, especially in
 apps where a wrong tap matters.

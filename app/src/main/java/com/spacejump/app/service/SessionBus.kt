@@ -24,7 +24,11 @@ object SessionBus {
     /** Debug builds also print the session log to logcat, for the emulator check. Null in release builds. */
     var echo: ((String) -> Unit)? = null
 
-    fun add(line: String) {
+    /** Swaps the user's saved details for their labels, so a log someone shares gives none of them away. */
+    var hide: (String) -> String = { it }
+
+    fun add(said: String) {
+        val line = hide(said)
         val entry = "${time.format(Date())}  $line"
         log.value = (log.value + entry).takeLast(80)
         echo?.invoke(line)

@@ -154,7 +154,8 @@ class ModelListener(
 
     override fun dropWaiting() = desk.dropWaiting("you pressed Stop")
 
-    override fun start() {
+    /** Opens the models without the microphone, while the user is still finishing the sentence that called SpaceJump. */
+    fun warm() {
         if (running) return
         running = true
         worker.execute {
@@ -170,6 +171,11 @@ class ModelListener(
                 giveUp("The speech models couldn't open (${e.message})")
             }
         }
+    }
+
+    override fun start() {
+        if (running && mic != null) return
+        warm()
         val frames = MicFrames(onFrame = ::frame, onFailure = { reason -> giveUp("The microphone stopped ($reason)") })
         try {
             frames.start()
@@ -249,6 +255,11 @@ class ModelListener(
                 partialBusy.set(false)
             }
         }
+    }
+
+    /** A sentence recorded before this listener's own microphone opened: what followed the agent's name. */
+    fun take(audio: FloatArray) {
+        worker.execute { transcribe(audio, null) }
     }
 
     // Worker thread.

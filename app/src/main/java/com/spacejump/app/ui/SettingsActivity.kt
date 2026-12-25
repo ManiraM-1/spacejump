@@ -14,12 +14,9 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.ImageButton
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -56,6 +53,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var assistantRows: LinearLayout
     private lateinit var helpRows: LinearLayout
     private lateinit var modelLabel: TextView
+    private lateinit var kit: Kit
+    private lateinit var page: SettingsPage
     private lateinit var ui: BrainUi
     private lateinit var screens: BrainScreens
     /** Set when Google accepted the key just now, so the "Free brain is ready" card shows. */
@@ -65,18 +64,19 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_settings)
+        kit = Kit(this)
+        page = SettingsPage(kit) { finish() }
+        setContentView(page.root)
         settings = AppSettings(this)
         secrets = SecretStore(this)
-        setupRows = findViewById(R.id.setup_rows)
-        modelRows = findViewById(R.id.model_rows)
-        assistantRows = findViewById(R.id.assistant_rows)
-        helpRows = findViewById(R.id.help_rows)
-        modelLabel = findViewById(R.id.model_label)
+        setupRows = page.setup
+        modelRows = page.models
+        assistantRows = page.assistant
+        helpRows = page.help
+        modelLabel = page.modelLabel
         ui = BrainUi(this)
         screens = BrainScreens(ui)
-        findViewById<ImageButton>(R.id.back).setOnClickListener { finish() }
-        findViewById<TextView>(R.id.version).text = "SpaceJump ${BuildConfig.VERSION_NAME}"
+        page.version.text = "SpaceJump ${BuildConfig.VERSION_NAME}"
         // The speech download keeps going in the background; its row follows it here.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -117,11 +117,11 @@ class SettingsActivity : AppCompatActivity() {
         val accessibility = Setup.accessibilityOn()
         val mic = Setup.micAllowed(this)
         val key = secrets.openRouterKey
-        setupRows.addView(row("Accessibility", if (accessibility) "On" else "Turn on", done = accessibility) {
+        setupRows.put(row("Accessibility", if (accessibility) "On" else "Turn on", done = accessibility) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
-        setupRows.addView(row("Excluded apps", "Choose apps") { chooseExcludedApps() })
-        setupRows.addView(row("Microphone", if (mic) "Allowed" else "Allow", done = mic) {
+        setupRows.put(row("Excluded apps", "Choose apps") { chooseExcludedApps() })
+        setupRows.put(row("Microphone", if (mic) "Allowed" else "Allow", done = mic) {
             if (mic) openAppSettings() else askMic.launch(Manifest.permission.RECORD_AUDIO)
         })
         val mode = settings.brainMode(secrets)
@@ -136,7 +136,7 @@ class SettingsActivity : AppCompatActivity() {
             free && checked == false -> "Google didn't accept the key"
             else -> null
         }
-        setupRows.addView(ui.row(
+        setupRows.put(kit.row(
             "AI brain",
             when {
                 free && google.isBlank() -> "Free \u00B7 add a Google key"
@@ -150,17 +150,17 @@ class SettingsActivity : AppCompatActivity() {
             badge = if (brainSub == null && !settings.brainSeen) "New" else null,
             highlight = true,
         ) { pickBrain() })
-        setupRows.addView(speechRow())
+        setupRows.put(speechRow())
         if (free && justChecked && checked == true) setupRows.addView(screens.readyCard())
 
         modelRows.removeAllViews()
         if (free) {
             modelLabel.text = "MODELS"
-            modelRows.addView(ui.row(
+            modelRows.put(kit.row(
                 "Google key", if (google.isBlank()) "Add" else "Saved",
                 valueHex = if (google.isBlank()) BrainUi.AMBER else BrainUi.LIME,
             ) { editFreeBrain() })
-            modelRows.addView(row("When the free brain is busy", when {
+            modelRows.put(row("When the free brain is busy", when {
                 secrets.deepseekKey.isNotBlank() && viaDeepSeek -> "Your paid DeepSeek"
                 key.isNotBlank() -> "Your paid ${Names.model(settings.primaryModel)}"
                 secrets.deepseekKey.isNotBlank() -> "Your paid DeepSeek"
@@ -186,8 +186,8 @@ class SettingsActivity : AppCompatActivity() {
                     13f, BrainUi.AMBER,
                 ).apply { setPadding(ui.dp(8), 0, ui.dp(8), ui.dp(10)) })
             }
-            modelRows.addView(ui.label("Models"))
-            modelRows.addView(ui.row(
+            modelRows.addView(kit.label("MODELS", 22))
+            modelRows.put(kit.row(
                 "Main", if (viaDeepSeek) Names.model(Models.DEEPSEEK_DIRECT) else Names.model(settings.primaryModel),
                 valueHex = if (Names.costly(settings.primaryModel) && !viaDeepSeek) BrainUi.AMBER else BrainUi.LIME,
             ) {
@@ -198,7 +198,7 @@ class SettingsActivity : AppCompatActivity() {
                 freeBackup -> if (google.isBlank()) "None \u00B7 no Google key" else "Free Google brain"
                 else -> Names.model(settings.fallbackModel)
             }
-            modelRows.addView(ui.row(
+            modelRows.put(kit.row(
                 "Backup", backupValue,
                 valueHex = when {
                     freeBackup && google.isBlank() -> BrainUi.AMBER
@@ -208,75 +208,75 @@ class SettingsActivity : AppCompatActivity() {
                 },
                 highlight = freeBackup && google.isNotBlank(),
             ) { pickModel(main = false) })
-            modelRows.addView(ui.row(
+            modelRows.put(kit.row(
                 "Google key", if (google.isBlank()) "Add \u00B7 free backup" else "Saved",
                 valueHex = if (google.isBlank()) BrainUi.MUTED else BrainUi.LIME,
             ) { editFreeBrain() })
         }
-        modelRows.addView(row("Speech language", Names.language(settings.language)) { pickLanguage() })
+        modelRows.put(row("Speech language", Names.language(settings.language)) { pickLanguage() })
 
         assistantRows.removeAllViews()
-        assistantRows.addView(row("Before sending or calling", if (settings.askFirst) "Ask me" else "3-second countdown") {
+        val name = com.spacejump.app.data.NameStore.of(this).taught?.name
+        SettingsPage.nameAndProfile(
+            kit, assistantRows,
+            wake = when {
+                !settings.wakeByName -> SettingsPage.WakeState.Off
+                name == null || !com.spacejump.app.wake.WakeModels.ready(this) -> SettingsPage.WakeState.Unfinished
+                else -> SettingsPage.WakeState.On(name)
+            },
+            newWake = !settings.wakeSeen,
+            details = com.spacejump.app.data.ProfileStore.of(this).profile.all.size,
+            newProfile = !settings.profileSeen,
+            onWake = ::openWakeByName,
+            onProfile = { startActivity(Intent(this, ProfileActivity::class.java)) },
+        )
+        assistantRows.put(row("Before sending or calling", if (settings.askFirst) "Ask me" else "3-second countdown") {
             pickConfirmStyle()
         })
-        assistantRows.addView(row("Top bar", BarStyle.of(settings.barStyle).label) { pickBarStyle() })
-        assistantRows.addView(row("What I remember", "${MemoryStore.of(this).all.size} things") {
+        assistantRows.put(row("Top bar", BarStyle.of(settings.barStyle).label) { pickBarStyle() })
+        assistantRows.put(row("What I remember", "${MemoryStore.of(this).all.size} things") {
             startActivity(Intent(this, MemoryActivity::class.java))
         })
 
         helpRows.removeAllViews()
-        helpRows.addView(row("Session log", "For bug reports") { showLog() })
-        helpRows.addView(row("Keep SpaceJump on", "If your phone turns it off") { KeepOnDialog.showSteps(this) })
+        helpRows.put(row("Session log", "For bug reports") { showLog() })
+        helpRows.put(row("Keep SpaceJump on", "If your phone turns it off") { KeepOnDialog.showSteps(this) })
         // For testing only: hidden in the public release.
         if (com.spacejump.app.BuildConfig.DEV_TOOLS) {
-            helpRows.addView(row("Save screen dump", "Any app, in 6 s") { saveScreenDump() })
-            helpRows.addView(row("Speech test", "Compare how each model hears you") {
+            helpRows.put(row("Save screen dump", "Any app, in 6 s") { saveScreenDump() })
+            helpRows.put(row("Speech test", "Compare how each model hears you") {
                 startActivity(Intent(this, com.spacejump.app.stt.SttTestActivity::class.java))
             })
         }
-        helpRows.addView(row("Report a problem", "GitHub") {
+        helpRows.put(row("Report a problem", "GitHub") {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ManiraM-1/spacejump/issues/new/choose")))
         })
     }
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
-    private fun row(title: String, value: String, done: Boolean? = null, onClick: () -> Unit): View {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.bg_row)
-            minimumHeight = dp(58)
-            setPadding(dp(16), dp(10), dp(16), dp(10))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { onClick() }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { bottomMargin = dp(8) }
+    private fun LinearLayout.put(row: View) = SettingsPage.put(kit, this, row)
+
+    private fun row(title: String, value: String, done: Boolean? = null, onClick: () -> Unit): View =
+        kit.row(title, value, if (done == false) Kit.AMBER else Kit.SECONDARY, lead = done?.let(kit::setupMark), onClick = onClick)
+
+    /** Says plainly what it does before anything starts listening. Once it's on, the row opens its page. */
+    private fun openWakeByName() {
+        settings.wakeSeen = true
+        val open = { startActivity(Intent(this, WakeActivity::class.java)) }
+        if (settings.wakeByName) {
+            open()
+            return
         }
-        if (done != null) {
-            val badge = FrameLayout(this).apply {
-                background = ContextCompat.getDrawable(this@SettingsActivity, if (done) R.drawable.bg_check else R.drawable.bg_todo)
-                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(14) }
-            }
-            if (done) badge.addView(ImageView(this).apply { setImageResource(R.drawable.ic_check) })
-            row.addView(badge)
+        var dialog: Dialog? = null
+        val box = WakePage.consent(kit, onNo = { dialog?.dismiss() }) {
+            dialog?.dismiss()
+            settings.wakeByName = true
+            SpaceJumpService.instance?.wakeChanged()
+            open()
         }
-        row.addView(TextView(this).apply {
-            text = title
-            setTextAppearance(R.style.RowTitle)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        row.addView(TextView(this).apply {
-            text = value
-            setTextAppearance(R.style.RowValue)
-            if (done == false) setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.amber))
-        })
-        row.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_chevron)
-            layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginStart = dp(10) }
-        })
-        return row
+        dialog = kit.show(box)
+        dialog?.setOnDismissListener { render() }
     }
 
     private fun input(hint: String, password: Boolean): EditText = EditText(this).apply {

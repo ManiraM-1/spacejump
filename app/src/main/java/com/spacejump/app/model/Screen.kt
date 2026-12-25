@@ -122,6 +122,8 @@ data class PlanRequest(
     val doneCheck: Boolean = false,
     /** Not a task: only what the user's answer to a question means. Everything else here is then left out. */
     val answer: AnswerCheck? = null,
+    /** The labels of the details in the user's profile, such as [phone number]. The details themselves stay on the phone. */
+    val profile: List<String> = emptyList(),
 )
 
 /** SpaceJump asked [question] before doing [step], and the user's answer was written down as [lines]. */

@@ -136,6 +136,8 @@ interface Lines {
     /** The message is still in its box after Send. */
     fun notSent(text: String): String
     fun sayYesOrNo(yes: String): String
+    /** The line under the buttons of a card that asks before a saved detail goes into an app. */
+    fun fillHint(muted: Boolean): String
     fun tapYesOrNo(yes: String): String
     /** Over the running countdown; [what] is [askSummary]. */
     fun goingAhead(what: String, seconds: Int): String
@@ -282,6 +284,7 @@ object EnglishLines : Lines {
         Risk.POST -> "Post this?"
         Risk.CALL -> "Start this call?"
         Risk.REMEMBER -> "Remember this?"
+        Risk.FILL -> "Fill in ${yours(a.target)}?"
         Risk.MONEY, Risk.DESTROY, Risk.SENSITIVE -> "Tap \u201C${a.target.take(30)}\u201D?"
     }
     override fun askWarning(risk: Risk) = when (risk) {
@@ -294,6 +297,7 @@ object EnglishLines : Lines {
         Risk.POST -> "Post"
         Risk.CALL -> "Call"
         Risk.REMEMBER -> "Remember"
+        Risk.FILL -> "Fill in"
         else -> "Yes"
     }
     override val noLabel = "No"
@@ -309,6 +313,7 @@ object EnglishLines : Lines {
         Risk.POST -> "Should I post this?"
         Risk.CALL -> if (a.to != null) "Should I call ${a.to}?" else "Should I start this call?"
         Risk.REMEMBER -> "Should I remember this for next time?"
+        Risk.FILL -> "Should I fill in ${yours(a.target)}" + (a.to?.let { " in $it" } ?: "") + "?"
         Risk.MONEY -> "This step may spend money. Should I?"
         Risk.DESTROY -> "This can't be undone. Should I?"
         Risk.SENSITIVE -> "This step needs your word. Should I?"
@@ -324,6 +329,8 @@ object EnglishLines : Lines {
         if (risk == Risk.SEND) "I still don't know who this message is for, so nothing was sent. Tell me the person's name and the message."
         else "I still don't have a clear answer from you, so I didn't do it. Tell me what you'd like instead."
     override fun sayYesOrNo(yes: String) = "Say \u201C${yes.lowercase()}\u201D or \u201Cno\u201D"
+    private fun yours(details: String) = "your ${details.removePrefix("my ")}"
+    override fun fillHint(muted: Boolean) = (if (muted) "Tap No or Fill in" else "Say \u201Cyes\u201D or \u201Cno\u201D") + "  \u00B7  cancels in 30 s"
     override fun tapYesOrNo(yes: String) = "The mic is muted: tap No or $yes"
     override fun goingAhead(what: String, seconds: Int) =
         (if (what.startsWith("Send")) "Sending in " else "Going ahead in ") + seconds
@@ -498,6 +505,7 @@ object TeluguLines : Lines {
         Risk.POST -> "ఇది పోస్ట్ చెయ్యాలా?"
         Risk.CALL -> "ఈ కాల్ చెయ్యాలా?"
         Risk.REMEMBER -> "ఇది గుర్తు పెట్టుకోవాలా?"
+        Risk.FILL -> "మీ ${a.target.removePrefix("my ")} నింపాలా?"
         Risk.MONEY, Risk.DESTROY, Risk.SENSITIVE -> "\u201C${a.target.take(30)}\u201D నొక్కాలా?"
     }
     override fun askWarning(risk: Risk) = when (risk) {
@@ -510,6 +518,7 @@ object TeluguLines : Lines {
         Risk.POST -> "పోస్ట్ చెయ్యి"
         Risk.CALL -> "కాల్ చెయ్యి"
         Risk.REMEMBER -> "గుర్తు పెట్టుకో"
+        Risk.FILL -> "నింపు"
         else -> "చెయ్యి"
     }
     override val noLabel = "వద్దు"
@@ -526,11 +535,13 @@ object TeluguLines : Lines {
         Risk.POST -> "ఇది పోస్ట్ చెయ్యాలా, వద్దా?"
         Risk.CALL -> if (a.to != null) "${a.to} కి కాల్ చెయ్యాలా, వద్దా?" else "ఈ కాల్ చెయ్యాలా, వద్దా?"
         Risk.REMEMBER -> "ఇది గుర్తు పెట్టుకోవాలా, వద్దా?"
+        Risk.FILL -> (a.to?.let { "$it లో " } ?: "") + "మీ ${a.target.removePrefix("my ")} నింపాలా, వద్దా?"
         Risk.MONEY -> "దీనికి డబ్బు ఖర్చు కావచ్చు. చెయ్యాలా, వద్దా?"
         Risk.DESTROY -> "దీన్ని మళ్లీ వెనక్కి తీసుకోలేరు. చెయ్యాలా, వద్దా?"
         Risk.SENSITIVE -> "ఇది మీరు చెబితేనే చేస్తాను. చెయ్యాలా, వద్దా?"
     }
     override fun askSummary(a: Approval) = when {
+        a.risk == Risk.FILL -> "${a.target} నింపడం"
         a.risk == Risk.REMEMBER -> "గుర్తు: ${a.body.orEmpty().take(60)}"
         a.body != null && a.target == a.body -> "\u201C${a.body.take(40)}\u201D$SENDING"
         else -> "\u201C${a.target.take(40)}\u201D నొక్కడం"
@@ -546,6 +557,7 @@ object TeluguLines : Lines {
         if (risk == Risk.SEND) "మెసేజ్ ఎవరికో నాకు ఇంకా తెలియలేదు, అందుకే ఏమీ పంపలేదు. ఆ మనిషి పేరు, మెసేజ్ చెప్పండి."
         else "మీ జవాబు నాకు స్పష్టంగా తెలియలేదు, అందుకే ఆ పని చేయలేదు. బదులుగా ఏం చేయాలో చెప్పండి."
     override fun sayYesOrNo(yes: String) = "\u201C$yes\u201D లేదా \u201C$noLabel\u201D అనండి"
+    override fun fillHint(muted: Boolean) = (if (muted) tapYesOrNo("నింపు") else sayYesOrNo("నింపు")) + "  \u00B7  30 సెకన్లు"
     override fun tapYesOrNo(yes: String) = "మైక్ ఆఫ్‌లో ఉంది: $noLabel లేదా $yes నొక్కండి"
     override fun goingAhead(what: String, seconds: Int) =
         if (what.endsWith(SENDING)) "$seconds సెకన్లలో పంపుతాను" else "$seconds సెకన్లలో చేస్తాను"

@@ -72,6 +72,17 @@ jobs:
             echo "SCREEN-END"
           done
 
+      # Feature branches only: the files that hear the name, as they are now at the address the app uses.
+      - name: Check the name listener's download
+        if: always() && startsWith(github.ref, 'refs/heads/feat/')
+        run: |
+          base=$(grep -o 'https://github.com/dscripka[^"]*' app/src/main/java/com/spacejump/app/stt/core/ModelCatalog.kt)
+          for f in melspectrogram.onnx embedding_model.onnx; do
+            want=$(grep "\"$f\" to \"" app/src/main/java/com/spacejump/app/stt/core/ModelCatalog.kt | grep -o '[0-9a-f]\{64\}')
+            have=$(curl -sSL --retry 3 "$base$f" | sha256sum | cut -d' ' -f1)
+            [ "$want" = "$have" ] && echo "DOWNLOAD-OK $f" || echo "DOWNLOAD-WRONG $f wanted $want got $have"
+          done
+
       - name: Name the APK
         if: env.SIGNING_KEYSTORE_PATH != ''
         run: cp app/build/outputs/apk/release/app-release.apk "SpaceJump-${{ github.run_number }}.apk"

@@ -1,7 +1,9 @@
 package com.spacejump.app.agent
 
 /** Why a step waits for the user's yes. */
-enum class Risk { SEND, POST, CALL, MONEY, DESTROY, SENSITIVE, REMEMBER }
+enum class Risk { SEND, POST, CALL, MONEY, DESTROY, SENSITIVE, REMEMBER,
+    /** Puts a detail from the user's profile into an app. */
+    FILL }
 
 /**
  * One step that needs the user's yes before it runs, described the way the user sees it:
@@ -34,6 +36,7 @@ data class Approval(
     /** The short line for the session log and the brain, always in English: Send “hi”, Tap “Pay now”. */
     val summary: String
         get() = when {
+            risk == Risk.FILL -> "Fill in $target"
             risk == Risk.REMEMBER -> "Remember: ${body.orEmpty().take(60)}"
             body != null && target == body -> "Send \u201C${body.take(40)}\u201D"
             else -> "Tap \u201C${target.take(40)}\u201D"

@@ -135,6 +135,25 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("brain_seen", false)
         set(value) = prefs.edit().putBoolean("brain_seen", value).apply()
 
+    /** The user turned on calling the agent by its name. Off unless they do. */
+    var wakeByName: Boolean
+        get() = prefs.getBoolean("wake_by_name", false)
+        set(value) = prefs.edit().putBoolean("wake_by_name", value).apply()
+
+    /** How sure the phone must be that it heard the name: "strict", "normal" or "easy". */
+    var wakeSureness: String
+        get() = prefs.getString("wake_sureness", "normal") ?: "normal"
+        set(value) = prefs.edit().putString("wake_sureness", value).apply()
+
+    /** These rows show "New" until each has been opened once, like the AI brain row. */
+    var wakeSeen: Boolean
+        get() = prefs.getBoolean("wake_seen", false)
+        set(value) = prefs.edit().putBoolean("wake_seen", value).apply()
+
+    var profileSeen: Boolean
+        get() = prefs.getBoolean("profile_seen", false)
+        set(value) = prefs.edit().putBoolean("profile_seen", value).apply()
+
     var freeBrain: Boolean
         get() = prefs.getBoolean("free_brain", false)
         set(value) = prefs.edit().putBoolean("free_brain", value).apply()

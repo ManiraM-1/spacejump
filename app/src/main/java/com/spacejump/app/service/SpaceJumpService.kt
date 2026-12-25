@@ -73,6 +73,12 @@ class SpaceJumpService : AccessibilityService() {
         /** The notification's No or Cancel, shown only while TalkBack is on. It can only say no. */
         private const val ACTION_CANCEL = "com.spacejump.app.CANCEL_STEP"
         private const val ACTION_MUTE = "com.spacejump.app.TOGGLE_MUTE"
+        /** "Turn off" on the notice that the phone listens for the agent's name. */
+        private const val ACTION_WAKE_OFF = "com.spacejump.app.WAKE_OFF"
+        private const val WAKE_CHANNEL = "wake"
+        private const val WAKE_ID = 4
+        /** A session the user started by calling the name ends after this much quiet, and the phone listens for the name again. */
+        private const val WOKEN_STOP_MS = 25_000L
         /** A step is read out once the status has held this long, so quick changes aren't all read. */
         private const val READ_SETTLE_MS = 400L
         /** If SpaceJump doesn't start saying the question by then, TalkBack's focus goes to No anyway. */
@@ -98,6 +104,10 @@ class SpaceJumpService : AccessibilityService() {
     private var activity: SessionActivity? = null
     /** The mute button: while on, nothing said is heard. Off at the start of every session. */
     private var muted = false
+    /** Listens for the agent's name. Does nothing while the setting is off. */
+    private var wake: WakeWatch? = null
+    /** The name was just called and its sentence isn't over: this session's listener waits for it. */
+    private var awaitingCall = false
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     /** Payment-screen checks run here, never on the main thread, so they can't hold up the session. */
     private val scannerThread = android.os.HandlerThread("pay-check").also { it.start() }
@@ -131,6 +141,11 @@ class SpaceJumpService : AccessibilityService() {
             when (intent?.action) {
                 ACTION_CANCEL -> pilot?.cancelCountdown()
                 ACTION_MUTE -> setMuted(!muted)
+                ACTION_WAKE_OFF -> {
+                    AppSettings(this@SpaceJumpService).wakeByName = false
+                    SessionBus.add("Wake by name turned off")
+                    wake?.sync()
+                }
                 else -> stopSession()
             }
         }
@@ -140,6 +155,7 @@ class SpaceJumpService : AccessibilityService() {
         super.onServiceConnected()
         if (com.spacejump.app.BuildConfig.DEBUG) SessionBus.echo = { android.util.Log.i("SpaceJump", it) }
         disabling = false
+        SessionBus.hide = { com.spacejump.app.data.ProfileStore.of(this).veil.hideOwn(it) }
         payments = PaymentApps.policy(this)
         runCatching { AccessRecord.connected(this) }
         instance = this
@@ -147,9 +163,113 @@ class SpaceJumpService : AccessibilityService() {
         val actions = IntentFilter(ACTION_STOP).apply {
             addAction(ACTION_CANCEL)
             addAction(ACTION_MUTE)
+            addAction(ACTION_WAKE_OFF)
         }
         registerReceiver(stopReceiver, actions, Context.RECEIVER_NOT_EXPORTED)
         if (protectedAppVisible()) turnOffAccess()
+        else wakeChanged()
+    }
+
+    /** Wake by name was turned on or off, or a name was taught. */
+    fun wakeChanged(newName: Boolean = false) {
+        if (disabling) return
+        if (wake == null) {
+            if (!AppSettings(this).wakeByName) return
+            wake = WakeWatch(
+                this,
+                inSession = { pilot != null },
+                turningOff = { disabling },
+                notice = ::wakeNotice,
+                onCalled = ::calledByName,
+                onFinished = ::finishedCalling,
+            )
+        }
+        if (newName) wake?.relearn() else wake?.sync()
+    }
+
+    /** The user called the agent by its name: the bar shows at once, while they may still be speaking. */
+    private fun calledByName(name: String): Boolean {
+        val problem = begin(woken = true)
+        if (problem != null) {
+            SessionBus.add("Heard \u201C$name\u201D, but couldn't start: $problem")
+            android.widget.Toast.makeText(this, problem, android.widget.Toast.LENGTH_LONG).show()
+        }
+        return problem == null
+    }
+
+    /** What the user said after the name goes in as this session's first command; with nothing after it, SpaceJump answers. */
+    private fun finishedCalling(command: FloatArray?) {
+        if (!awaitingCall) return
+        awaitingCall = false
+        val listener = speech ?: return
+        val now = SystemClock.elapsedRealtime()
+        activity?.speech(now)
+        if (listener is ModelListener) {
+            listener.muted = muted
+            listener.start()
+            if (command != null && !muted) listener.take(command) else answerCall()
+            return
+        }
+        val agent = pilot
+        if (command == null || muted || agent == null) {
+            answerCall()
+            listener.start()
+            return
+        }
+        // Without the on-device models, the phone's own recognizer writes the recording down.
+        val language = com.spacejump.app.agent.SpeechLanguage.listenAs(AppSettings(this).language)
+        com.spacejump.app.stt.PhoneOnAudio(this).run(command, language, realTime = false, timeoutMs = 6_000) { heard ->
+            if (pilot !== agent) return@run
+            if (heard.text.isBlank()) {
+                SessionBus.add("The phone's recognizer didn't get what followed the name" + (heard.problem?.let { " ($it)" } ?: ""))
+                answerCall()
+            } else {
+                activity?.speech(SystemClock.elapsedRealtime())
+                SessionBus.heard.value = heard.text
+                overlay?.updateHeard(heard.text)
+                agent.onHeard(heard.text, final = true)
+            }
+            speech?.takeIf { it === listener }?.start()
+        }
+    }
+
+    private fun answerCall() {
+        val callName = com.spacejump.app.data.ProfileStore.of(this).profile.callName
+        speaker?.say(if (callName != null) "Yes, $callName?" else "Yes?")
+    }
+
+    /** The notice while the phone listens for [name], with a way to turn it off. Null takes it away. */
+    private fun wakeNotice(name: String?) {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (name == null) {
+            if (pilot == null) runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            manager.cancel(WAKE_ID)
+            return
+        }
+        manager.createNotificationChannel(
+            NotificationChannel(WAKE_CHANNEL, getString(R.string.wake_channel), NotificationManager.IMPORTANCE_LOW)
+        )
+        val open = PendingIntent.getActivity(
+            this, 6, Intent(this, com.spacejump.app.ui.WakeActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val off = PendingIntent.getBroadcast(
+            this, 7, Intent(ACTION_WAKE_OFF).setPackage(packageName), PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = Notification.Builder(this, WAKE_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_spacejump)
+            .setContentTitle("Say \u201C$name\u201D to start")
+            .setContentText("Listens for the name on this phone, while the screen is on")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "Turn off", off).build())
+            .build()
+        try {
+            startForeground(WAKE_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } catch (e: Exception) {
+            // The user must still see it and be able to turn it off.
+            runCatching { manager.notify(WAKE_ID, notification) }
+            SessionBus.add("Wake by name: plain notice (${e.message})")
+        }
     }
 
     /** The protected app on screen, for telling the user which app turned SpaceJump off. */
@@ -397,6 +517,8 @@ class SpaceJumpService : AccessibilityService() {
         handler.removeCallbacksAndMessages(null)
         scanner.removeCallbacksAndMessages(null)
         scannerThread.quitSafely()
+        wake?.stop()
+        wake = null
         stopSession()
         try {
             unregisterReceiver(stopReceiver)
@@ -410,6 +532,15 @@ class SpaceJumpService : AccessibilityService() {
 
     /** Starts listening and acting. Returns a problem to show the user, or null when it started. */
     fun startSession(): String? {
+        if (pilot != null) return null
+        val problem = begin(woken = false)
+        // The session has the microphone now; if it didn't start, the phone goes on listening for the name.
+        wake?.sync()
+        return problem
+    }
+
+    /** [woken]: the user called the agent by its name, and may still be saying what they want. */
+    private fun begin(woken: Boolean): String? {
         if (pilot != null) return null
         if (disabling) return "Turn on accessibility after leaving the excluded app"
         val listStarted = SystemClock.elapsedRealtime()
@@ -452,12 +583,14 @@ class SpaceJumpService : AccessibilityService() {
             (brains.backup?.let { ", backup ${it.model} (${it.provider.label})" } ?: ", no backup"))
 
         startForegroundNotice()
+        getSystemService(NotificationManager::class.java).cancel(WAKE_ID)
 
         val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scope = sessionScope
         val bar = TypeBar(this) { text -> submitTyped(text) }
         typeBar = bar
         muted = false
+        awaitingCall = woken
         val barStyle = com.spacejump.app.ui.BarStyle.of(settings.barStyle)
         val statusOverlay = StatusOverlay(
             this,
@@ -507,9 +640,12 @@ class SpaceJumpService : AccessibilityService() {
             },
             onBack = { switchedBrain({ BrainSwitch.backMessage(brains, it) }, { BrainSwitch.backNotice(brains, it) }) },
         )
+        val profiles = com.spacejump.app.data.ProfileStore.of(this)
         val agent = Pilot(
             phone = hands,
-            planner = planner,
+            // The profile stays on the phone: the AI gets labels like [phone number] in its place.
+            planner = com.spacejump.app.profile.VeiledPlanner(planner, { profiles.veil }, com.spacejump.app.profile.Cover::paint),
+            veil = { profiles.veil },
             scope = sessionScope,
             onStatus = { status ->
                 SessionBus.status.value = status
@@ -607,7 +743,7 @@ class SpaceJumpService : AccessibilityService() {
         // With a Google AI Studio key, Gemini hears each command too: the on-device model alone gets
         // accents and words like "biryani" wrong. The recording goes to Google with the key.
         val googleKey = SecretStore(this).geminiKey
-        val ear = googleKey.takeIf { it.isNotBlank() }?.let { com.spacejump.app.stt.core.GeminiEar(it) }
+        val ear = googleKey.takeIf { it.isNotBlank() }?.let { com.spacejump.app.stt.core.GeminiEar(it, hide = { words -> profiles.veil.hideOwn(words) }) }
         if (useModels) {
             SessionBus.add(
                 if (ear != null) "Gemini hears each command too (your Google key; commands are sent to Google)"
@@ -662,7 +798,9 @@ class SpaceJumpService : AccessibilityService() {
             },
         ) else phoneListener()
         speech = listener
-        listener.start()
+        // Called by name: the rest of that sentence is still being recorded, so the microphone changes
+        // hands when it ends. The models open meanwhile.
+        if (!woken) listener.start() else (listener as? ModelListener)?.warm()
         sessionScope.launch {
             knownApps = hands.installedApps()
             speech?.bias = Hearing.biasing(knownApps)
@@ -686,6 +824,11 @@ class SpaceJumpService : AccessibilityService() {
                 statusOverlay.keepScreenOn(activity.keepScreenOn(now))
                 // A task waiting for the user's part keeps the session, for as long as it waits.
                 val quiet = activity.quietTime(now, agent.busy || agent.waitingOnUser)
+                if (woken && quiet > WOKEN_STOP_MS && !awaitingCall) {
+                    SessionBus.add("No speech for ${WOKEN_STOP_MS / 1000} seconds, so the phone listens for the name again")
+                    stopSession()
+                    break
+                }
                 if (quiet > IDLE_STOP_MS) {
                     SessionBus.add("No speech for 5 minutes, so the session stopped")
                     stopSession()
@@ -705,7 +848,8 @@ class SpaceJumpService : AccessibilityService() {
             }
         }
 
-        voice.say("I'm listening.")
+        // The phone itself says the user's name. No AI is involved.
+        if (!woken) voice.say(profiles.profile.callName?.let { "Hi $it, I'm listening." } ?: "I'm listening.")
         SessionBus.running.value = true
         scanStats.summary() // Counts this session's checks only.
         SessionBus.add("Session started, SpaceJump ${com.spacejump.app.BuildConfig.VERSION_NAME}, with ${main.name}" + (backup?.let { ", backup ${it.name}" } ?: ""))
@@ -883,7 +1027,9 @@ class SpaceJumpService : AccessibilityService() {
     }
 
     fun stopSession() {
+        if (disabling) wake?.stop()
         if (pilot == null) return
+        awaitingCall = false
         reader?.release()
         reader = null
         readerOn = false
@@ -914,6 +1060,7 @@ class SpaceJumpService : AccessibilityService() {
         SessionBus.heard.value = ""
         scanStats.summary()?.let(SessionBus::add)
         SessionBus.add("Session stopped")
+        wake?.sync()
     }
 
     /** The session notification while TalkBack is on: the step now, with Stop and Mute, or No and Stop. */

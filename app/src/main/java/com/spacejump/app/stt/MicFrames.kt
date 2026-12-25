@@ -16,10 +16,18 @@ import java.io.Closeable
 class MicFrames(
     private val onFrame: (FloatArray) -> Unit,
     private val onFailure: (String) -> Unit,
+    /**
+     * Listening only for the name: the plain input, which never keeps the microphone from another
+     * app and leaves the phone's own sound as it is.
+     */
+    private val background: Boolean = false,
 ) : Closeable {
     @Volatile private var closed = false
     private var recorder: AudioRecord? = null
     private var echo: AcousticEchoCanceler? = null
+    /** Android's number for this recording, to tell it from other apps' recordings. */
+    var sessionId = 0
+        private set
     /** How the microphone is set up, for the log. */
     var description = ""
         private set
@@ -31,10 +39,11 @@ class MicFrames(
         val channel = AudioFormat.CHANNEL_IN_MONO
         val minimum = AudioRecord.getMinBufferSize(Endpointer.RATE, channel, format)
         check(minimum > 0) { "unsupported microphone format" }
-        val source = if (AcousticEchoCanceler.isAvailable()) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
+        val source = if (!background && AcousticEchoCanceler.isAvailable()) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
         val mic = AudioRecord(source, Endpointer.RATE, channel, format, maxOf(minimum, 6400))
         check(mic.state == AudioRecord.STATE_INITIALIZED) { "microphone unavailable" }
         recorder = mic
+        sessionId = mic.audioSessionId
         echo = if (source == MediaRecorder.AudioSource.VOICE_COMMUNICATION) {
             runCatching { AcousticEchoCanceler.create(mic.audioSessionId)?.also { it.enabled = true } }.getOrNull()
         } else null

@@ -3,6 +3,31 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Wake by name, and your profile · 25 December 2026 (not released)
+
+### Call it by a name you choose
+- **Settings > Wake by name**: type a name, say it three times, and call it from any app. What you say
+  in the same breath is the first command: "Chintu, open YouTube". Off until you turn it on, and then
+  a small download, once.
+- The phone learns the name from your voice, so it can be in any language. It keeps the sound pattern,
+  not the recording. Each name gets its own cut-off, measured against everyday speech in the app.
+- Two of the three samples have to agree before it wakes. Strict, Normal and Easy move the line.
+- It listens only with the screen on and unlocked, and rests during calls and while another app records.
+  A session started by name ends after 25 quiet seconds, and it waits for the name again.
+- When a payment app opens, it stops with everything else. The name can't turn access back on.
+- With it off, nothing of it runs.
+
+### Your profile
+- **Settings > Your profile** keeps your name, number, email, addresses and any other detail on the
+  phone, encrypted and out of backups. SpaceJump greets you by name.
+- The AI gets labels like [phone number]. The phone puts in the real one after your yes on a card, and
+  swaps saved details back to labels in screen text, screenshots, the words sent with your voice, and
+  the log.
+- Passwords, PINs, cards and bank details are turned away.
+
+### Settings
+- Settings has the new look of these two pages.
+
 ## A changed answer is never a yes, and a sent message is known to be sent · 25 December 2026 (not released)
 
 - An answer that asks for anything the step doesn't do yet ("send it in English") is a correction, not

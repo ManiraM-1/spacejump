@@ -8,7 +8,7 @@ import java.io.File
  */
 object ModelCatalog {
 
-    enum class Kind { MOONSHINE, CONFORMER_CTC, VAD }
+    enum class Kind { MOONSHINE, CONFORMER_CTC, VAD, SOUND_PRINTS }
 
     class Entry(
         val id: String,
@@ -108,6 +108,22 @@ object ModelCatalog {
         sha256 = mapOf("silero_vad.onnx" to "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"),
     )
 
+    /** Turns sound into numbers that can be compared, for hearing the agent's name. Downloaded when that is turned on. */
+    val SOUND_PRINTS = Entry(
+        id = "sound-prints",
+        label = "Speech embedding (hears the name)",
+        language = "",
+        kind = Kind.SOUND_PRINTS,
+        licence = "Apache 2.0",
+        base = "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/",
+        files = listOf("melspectrogram.onnx" to 1, "embedding_model.onnx" to 1),
+        note = "compares what it hears with the name you taught it",
+        sha256 = mapOf(
+            "melspectrogram.onnx" to "ba2b0e0f8b7b875369a2c89cb13360ff53bac436f2895cced9f479fa65eb176f",
+            "embedding_model.onnx" to "70d164290c1d095d1d4ee149bc5e00543250a7316b59f31d056cff7bd3075c1f",
+        ),
+    )
+
     val english = listOf(ENGLISH_BASE, ENGLISH_TINY)
     /** The speech models the user picks from. */
     val all = english + TELUGU
@@ -116,7 +132,7 @@ object ModelCatalog {
 
     /** Opens the model in [dir], which holds the entry's files. */
     fun open(entry: Entry, dir: File, threads: Int): Recognizer = when (entry.kind) {
-        Kind.VAD -> error("The voice detector isn't a speech model")
+        Kind.VAD, Kind.SOUND_PRINTS -> error("${entry.label} isn't a speech model")
         Kind.CONFORMER_CTC -> ConformerCtc(dir, threads)
         Kind.MOONSHINE -> {
             val names = entry.files.map { it.first.substringAfterLast('/') }

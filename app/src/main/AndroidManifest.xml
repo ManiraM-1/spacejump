@@ -55,6 +55,15 @@
             android:name=".ui.MemoryActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".ui.WakeActivity"
+            android:exported="false"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
+
+        <activity
+            android:name=".ui.ProfileActivity"
+            android:exported="false" />
+
         <!-- Compares the on-device speech models with the phone's recognizer. Opened from
              Settings > Help, so it has no icon of its own. -->
         <activity

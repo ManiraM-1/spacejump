@@ -19,6 +19,7 @@ import com.spacejump.app.R
 import com.spacejump.app.agent.AgentStatus
 import com.spacejump.app.agent.Approval
 import com.spacejump.app.agent.Phase
+import com.spacejump.app.agent.Risk
 import com.spacejump.app.agent.StepProgress
 
 /**
@@ -63,6 +64,9 @@ class StatusOverlay(
     private lateinit var cardWhere: TextView
     private lateinit var cardBody: TextView
     private lateinit var cardList: TextView
+    /** Stands in for [card] when the question is whether a saved detail may go into an app. */
+    private lateinit var fill: Kit.FillCard
+    private val kit = Kit(context)
     private lateinit var no: TextView
     private lateinit var yes: TextView
     private lateinit var hint: TextView
@@ -151,6 +155,10 @@ class StatusOverlay(
         // The coloured step bar: TalkBack reads "Step 2 of 4" with the status instead.
         ScreenReader.skip(steps)
         card = buildCard()
+        fill = kit.FillCard(onNo = { onCancel() }, onYes = { onApprove() })
+        fill.view.visibility = View.GONE
+        ScreenReader.button(fill.no)
+        ScreenReader.button(fill.yes)
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -162,9 +170,10 @@ class StatusOverlay(
                 bottomMargin = dp(2)
             })
             addView(card)
+            addView(fill.view)
         }
         val params = WindowManager.LayoutParams(
-            (context.resources.displayMetrics.widthPixels * 0.92).toInt(),
+            barWidth(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -291,6 +300,7 @@ class StatusOverlay(
      */
     fun focusNo(): Boolean {
         if (root == null || look != Look.ASK) return false
+        val no = if (fill.view.visibility == View.VISIBLE) fill.no else no
         no.post { no.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null) }
         return true
     }
@@ -360,8 +370,9 @@ class StatusOverlay(
             status.phase == Phase.CONFIRMING -> Look.COUNTDOWN
             else -> Look.PILL
         }
+        frame(box, filling = approval?.risk == Risk.FILL)
         when (look) {
-            Look.ASK -> if (approval != null) showAsk(box, approval)
+            Look.ASK -> if (approval != null) if (approval.risk == Risk.FILL) showFill(box, approval) else showAsk(box, approval)
             Look.YOUR_TURN -> showYourTurn(box, status)
             Look.COUNTDOWN -> showCountdown(box, status)
             Look.PILL -> showPill(box, status)
@@ -474,8 +485,37 @@ class StatusOverlay(
         cardList.visibility = View.GONE
         styleButton(no, a.lines.noLabel, fill = "#2E2715", ink = "#E9E2C2", stroke = AMBER_LINE)
         styleButton(yes, a.yesLabel, fill = AMBER, ink = "#1E1A10", stroke = null)
-        hint.text = if (muted) a.lines.tapYesOrNo(a.yesLabel) else a.lines.sayYesOrNo(a.yesLabel)
+        hint.text = when {
+            muted -> a.lines.tapYesOrNo(a.yesLabel)
+            else -> a.lines.sayYesOrNo(a.yesLabel)
+        }
     }
+
+    /** "Fill in your phone number?", as in its approved picture. */
+    private fun showFill(box: LinearLayout, a: Approval) {
+        box.background = fill.background
+        row.visibility = View.GONE
+        card.visibility = View.GONE
+        fill.show(
+            a.title,
+            a.where?.let { if (a.lines.telugu) a.lines.toWhom(it) else it },
+            a.lines.noLabel, a.yesLabel, a.lines.fillHint(muted),
+            before = if (a.lines.telugu) "" else "TO",
+        )
+    }
+
+    /** The fill card has its own margins and place; everything else keeps the bar's. */
+    private fun frame(box: LinearLayout, filling: Boolean) {
+        if ((fill.view.visibility == View.VISIBLE) == filling) return
+        fill.view.visibility = if (filling) View.VISIBLE else View.GONE
+        if (filling) box.setPadding(0, 0, 0, 0) else box.setPadding(dp(12), dp(10), dp(12), dp(10))
+        val params = box.layoutParams as? WindowManager.LayoutParams ?: return
+        params.width = if (filling) kit.px(1000) else barWidth()
+        params.y = if (filling) kit.px(94) else dp(34)
+        wm.updateViewLayout(box, params)
+    }
+
+    private fun barWidth() = (context.resources.displayMetrics.widthPixels * 0.92).toInt()
 
     private fun showYourTurn(box: LinearLayout, status: AgentStatus) {
         box.background = shape(SURFACE, LINE, 24)

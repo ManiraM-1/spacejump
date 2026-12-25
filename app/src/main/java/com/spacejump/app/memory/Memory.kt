@@ -90,6 +90,9 @@ class Memory(facts: List<Fact> = emptyList()) {
             "password", "passcode", "pin", "otp", "cvv", "upi", "card", "account", "bank", "aadhaar", "aadhar",
             "pan", "ifsc", "salary", "address", "pwd",
         )
+        /** Whether [label] names something no page here keeps: a password, a card, a bank account. */
+        fun namesASecret(label: String): Boolean = Words.of(label).any { it in blocked && it != "address" }
+
         private val longNumber = Regex("\\d[\\d\\s-]{4,}\\d")
 
         private fun asksAboutMemory(words: List<String>) =

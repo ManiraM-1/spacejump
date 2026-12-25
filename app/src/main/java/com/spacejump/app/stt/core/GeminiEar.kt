@@ -29,6 +29,8 @@ class GeminiEar(
     private val model: String = DEFAULT_MODEL,
     private val url: String = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent",
     timeoutMs: Long = TIMEOUT_MS,
+    /** Swaps the user's saved details for their labels in every word that goes along with the recording. */
+    private val hide: (String) -> String = { it },
 ) {
     /** Why a hearing failed: only a used-up allowance or no internet is a reason to stop asking for a while. */
     enum class Trouble { QUOTA, NETWORK, SLOW, OTHER }
@@ -61,7 +63,7 @@ class GeminiEar(
                 "contents", JSONArray().put(
                     JSONObject().put(
                         "parts", JSONArray()
-                            .put(JSONObject().put("text", prompt(guesses, apps, englishOnly, question)))
+                            .put(JSONObject().put("text", prompt(guesses.map(hide), apps, englishOnly, question?.let(hide))))
                             .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "audio/wav").put("data", Base64.getEncoder().encodeToString(wav(audio)))))
                     )
                 )
