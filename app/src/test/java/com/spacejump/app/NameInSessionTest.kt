@@ -15,6 +15,8 @@ import com.spacejump.app.model.Screen
 import com.spacejump.app.phone.PhoneControl
 import com.spacejump.app.stt.SentenceDesk
 import com.spacejump.app.stt.core.GeminiEar
+import com.spacejump.app.toy.Mood
+import com.spacejump.app.toy.MoodWatch
 import com.spacejump.app.wake.WakeRules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -73,10 +75,13 @@ class NameInSessionTest {
     private class Session(val phone: Phone, val brain: Brain, scope: CoroutineScope, name: String?, user: String?, heard: List<String?>) {
         val logs = mutableListOf<String>()
         val spoken = mutableListOf<String>()
+        /** What the little pilot on the screen feels. */
+        val moods = mutableListOf<Mood>()
+        private val watch = MoodWatch()
         var asked = 0
         private val left = ArrayDeque(heard)
         val pilot = Pilot(
-            phone, brain, scope, onStatus = {}, log = { logs.add(it) }, selfPkg = "com.spacejump.app",
+            phone, brain, scope, onStatus = { moods.add(watch.of(it)) }, log = { logs.add(it) }, selfPkg = "com.spacejump.app",
             clock = { System.nanoTime() / 1_000_000 }, speak = { spoken.add(it) },
             gate = EarlyGate(false, clock = { System.nanoTime() / 1_000_000 }),
             agentName = { name }, userName = { user },
@@ -403,6 +408,27 @@ class NameInSessionTest {
         )
         assertNull(RecentsScreen.clearAll(screen("Clear cache, button", "Button", "Clear all notes")))
         assertEquals(2, RecentsScreen.clearAll(screen("Albums", "Close all, button"))?.id)
+    }
+
+    // ---- the little pilot ----
+
+    @Test fun thePilotRestsWhenNobodyCalledTheName() = session {
+        say("open YouTube", "ఓపెన్ యూట్యూబ్")
+        delay(300)
+        say("Bob", "బాబ్")
+        until { spoken.isNotEmpty() }
+        delay(100)
+        assertTrue("only its name: $moods", moods.none { it == Mood.WORK || it == Mood.WON || it == Mood.FAILED })
+    }
+
+    @Test fun thePilotCheersWhenEverythingIsClosed() = session("Close everything.", name = null) {
+        phone.recents = listOf("Clear all , button", "Albums")
+        say("Close everything.", "క్లోజ్ ఎవ్రీథింగ్")
+        until { pilot.question != null }
+        assertEquals(Mood.ASK, moods.last())
+        pilot.approve()
+        until { Mood.WON in moods }
+        assertTrue("$moods", Mood.WORK in moods && moods.indexOf(Mood.WORK) < moods.indexOf(Mood.WON))
     }
 
     // ---- the log ----
