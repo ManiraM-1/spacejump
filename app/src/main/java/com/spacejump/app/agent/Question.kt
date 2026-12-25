@@ -36,6 +36,32 @@ class Question(val spoken: String, val step: String, private val yes: String, pr
         return key.length >= MIN_STEM && ShortWords.soundKey(words.last()) == key
     }
 
+    /**
+     * Whether a yes that an AI read into these words has anything in them to stand on: the button's own word
+     * in any form of it ("పంపమని చెప్పా కదా"), a clear yes, or a plain "do it". Talk from the room can sound
+     * willing to an AI ("we can do that"), and it says none of these. Long talk isn't an answer at all.
+     */
+    fun backsAYes(lines: List<String>): Boolean = lines.any { line ->
+        val words = Telugu.words(line).filter { it !in Consent.fillers }
+        val root = stem(Telugu.words(yes))
+        words.size <= Consent.MAX_WORDS && (
+            words.any { (root.length >= MIN_STEM && it.startsWith(root)) || FastPath.isDo(it) } || Consent.hasClearYes(words)
+        )
+    }
+
+    /**
+     * One short word that both speech models wrote badly, when the sound itself can't be asked about: one
+     * line has the button's sounds one for one ("Bamboo" for "పంపు"), and the other differs in one of them
+     * at most. A refusal adds a sound to the button's word, so it never fits.
+     */
+    fun soundsLikeYes(lines: List<String>): Boolean {
+        val want = ShortWords.sounds(Telugu.words(yes).singleOrNull() ?: return false)
+        val said = lines.map { Telugu.words(it) }
+        if (want.count { it !in "ai" } < MIN_STEM || said.size < 2 || said.any { it.size != 1 }) return false
+        val each = said.map { ShortWords.sounds(it[0]) }
+        return each.any { it == want } && each.all { s -> s.length == want.length && s.indices.count { s[it] != want[it] } <= 1 }
+    }
+
     private fun says(label: String, heard: String): Boolean {
         val want = stem(Telugu.words(label))
         if (want.length < MIN_STEM) return false

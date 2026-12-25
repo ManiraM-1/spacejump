@@ -6,18 +6,17 @@ package com.spacejump.app.wake
  */
 class NameInSpeech(private val printer: SoundPrinter, private val taught: TaughtName) {
 
-    /** How close the sentence came to the name: at its start, and anywhere in it. Smaller is closer. */
-    class Closeness(val opening: Float, val anywhere: Float)
+    fun heard(audio: FloatArray): Boolean = closeness(audio) < OPENING
 
-    fun heard(audio: FloatArray): Boolean = closeness(audio).let { it.opening < OPENING || it.anywhere < ANYWHERE }
-
-    /** Two of the taught samples have to agree at the same moment, so a match is as far as the second of them. */
-    fun closeness(audio: FloatArray): Closeness {
+    /**
+     * How close the start of the sentence comes to the name; smaller is closer. Only its start: long talk
+     * always has a sound somewhere that comes near a short name.
+     */
+    fun closeness(audio: FloatArray): Float {
         printer.reset()
         val paths = taught.samples.map { Path(it) }
         val recent = paths.map { ArrayDeque<Float>() }
         var opening = Float.MAX_VALUE
-        var anywhere = Float.MAX_VALUE
         var at = -LEAD
         val step = FloatArray(SoundPrinter.STEP)
         // Quiet before and after, as there was around the samples when they were taught.
@@ -31,18 +30,21 @@ class NameInSpeech(private val printer: SoundPrinter, private val taught: Taught
             }
             val best = recent.map { it.min() }
             val order = best.indices.sortedBy { best[it] }
-            val close = best.getOrElse(order.getOrElse(1) { 0 }) { best[order[0]] } * AGREE + best[order[0]] * (1 - AGREE)
-            if (close < anywhere) anywhere = close
+            val first = best[order[0]]
+            val close = together(first, best.getOrElse(order.getOrElse(1) { 0 }) { first })
             if (close < opening && paths[order[0]].began <= OPENING_STEPS) opening = close
         }
-        return Closeness(opening, anywhere)
+        return opening
     }
 
     companion object {
-        /** The first sample counts for more; the second has to come near as well. */
-        private const val AGREE = 0.3f
-        const val OPENING = 0.95f
-        const val ANYWHERE = 0.7f
+        const val OPENING = 0.8f
+        /** Nearer than this, talk that isn't the name hardly ever comes, even to a short one. */
+        const val CLEAR = 0.65f
+
+        /** Two of the taught samples in one number. The nearest counts for more; the next has to come near as well. */
+        fun together(first: Float, second: Float) = first * 0.7f + second * 0.3f
+
         private const val LEAD = 16_000
         private const val TAIL = 4_000
         private const val AGREE_STEPS = 5

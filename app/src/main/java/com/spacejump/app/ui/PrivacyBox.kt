@@ -38,7 +38,7 @@ object PrivacyBox {
                 "Your AI keys" to
                     "Encrypted. Each key goes only to the service it belongs to.",
                 "Wake by name" to
-                    "The phone listens for the name itself and sends nothing before it hears it. It keeps the sound pattern of the name, not the recording. If it wakes by mistake, a session starts.",
+                    "The phone listens for the name itself and sends nothing before it hears it. It keeps the sound pattern of the name, not the recording. It checks the words before anything goes to the AI, but can still wake by mistake.",
                 "The session log" to
                     "The last 80 lines, until SpaceJump closes. Nobody sees it unless you copy and share it.",
             ),

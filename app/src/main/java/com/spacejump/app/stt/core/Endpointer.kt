@@ -18,7 +18,11 @@ class Endpointer(
     sealed interface Event {
         data object VoiceStarted : Event
         /** A finished sentence; [audio] is mono float samples in -1..1. */
-        class Sentence(val audio: FloatArray) : Event
+        class Sentence(
+            val audio: FloatArray,
+            /** The voice hadn't stopped: the sentence got too long and was ended there. */
+            val cut: Boolean = false,
+        ) : Event
         /** A voice started but was too short to be words (a click, a cough). */
         data object Dropped : Event
     }
@@ -127,7 +131,7 @@ class Endpointer(
         quietRun = 0
         speechFrames = 0
         sentence.clear()
-        return if (enough) Event.Sentence(audio) else Event.Dropped
+        return if (enough) Event.Sentence(audio, cut = !ended) else Event.Dropped
     }
 
     /** Ends a sentence now (the user tapped stop), if one is going. */

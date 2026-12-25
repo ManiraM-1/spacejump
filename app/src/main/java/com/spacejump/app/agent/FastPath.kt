@@ -31,6 +31,9 @@ object FastPath {
 
     /** Telugu puts the verb last: "YouTube open cheyyi", "YouTube lo paatalu search cheyyi". */
     private val doVerbs = setOf("cheyi", "chey", "cheyandi", "cheyu", "cheyara", "chesey", "cheseyi", "chesi", "cheyali", "kotu")
+    /** "Do it", as Telugu says it to someone. [word] is loose, see [Telugu.loose]. */
+    fun isDo(word: String) = word in doVerbs
+
     private val openWords = setOf("open", "opan", "opn")
     private val openVerbs = setOf("teruvu", "teravu", "teruchu", "terachu", "tericheyi", "teravandi", "teruvandi")
     private val searchWords = setOf("search", "serch", "sarch", "sech", "serh")

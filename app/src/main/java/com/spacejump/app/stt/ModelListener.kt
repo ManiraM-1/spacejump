@@ -52,6 +52,8 @@ class ModelListener(
     /** Whether these words lack the name and need it. Then [nameSound] listens for it in the recording. */
     private val missesName: (List<String>) -> Boolean = { false },
     private val nameSound: ((FloatArray) -> Boolean)? = null,
+    /** Whether one of these ways of writing a sentence calls the agent by its name. */
+    private val callsMe: (List<String>) -> Boolean = { false },
 ) : Listening {
 
     /** Names of the apps on the phone, so Gemini can spell them right. */
@@ -72,6 +74,9 @@ class ModelListener(
         const val SLOW_OR_FAILED_LIMIT = 2
         /** The voice detector notices a sentence a little after it begins. */
         const val VOICE_TAIL_MS = 200L
+        const val FRESH_MS = 500L
+        /** Of a call, the log shows this much. */
+        const val CALL_SHOWN = 40
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -113,6 +118,9 @@ class ModelListener(
     @Volatile private var voiceEndedAt: Long? = null
     /** What SpaceJump was saying when the sentence being spoken now began. Only on the mic thread. */
     private var startedOver: String? = null
+    /** Whether it began after quiet, not in the middle of talk that was too long for one sentence. Only on the mic thread. */
+    private var startedFresh = true
+    private var cutAt = 0L
 
     override fun voiceEnded() {
         voiceEndedAt = SystemClock.elapsedRealtime()
@@ -225,6 +233,7 @@ class ModelListener(
                 lastPartialAt = SystemClock.elapsedRealtime()
                 partialText = ""
                 startedOver = overNow()
+                startedFresh = lastPartialAt - cutAt > FRESH_MS
                 main.post { if (running && !muted && speaking == null) onVoice() }
             }
             Endpointer.Event.Dropped -> {
@@ -235,7 +244,9 @@ class ModelListener(
                 soFar.clear()
                 main.post { if (running) onSpeechEnd() }
                 val over = startedOver
-                worker.execute { transcribe(event.audio, over) }
+                val fresh = startedFresh
+                if (event.cut) cutAt = SystemClock.elapsedRealtime()
+                worker.execute { transcribe(event.audio, over, fresh) }
             }
             null -> if (endpointer.speaking) maybePartial()
         }
@@ -269,13 +280,30 @@ class ModelListener(
         }
     }
 
-    /** A sentence recorded before this listener's own microphone opened: what followed the agent's name. */
-    fun take(audio: FloatArray) {
-        worker.execute { transcribe(audio, null) }
+    /**
+     * The call that started the session, recorded before this listener's own microphone opened. [whole] has
+     * the name in it, [command] is what came after it. The phone writes it down first: a call counts when
+     * the name is among the words, or when its sound was [sure]. Only then does anything go on from here.
+     */
+    fun takeCall(whole: FloatArray, command: FloatArray?, sure: Boolean, done: (Boolean) -> Unit) {
+        worker.execute {
+            if (!running) return@execute
+            val heard = runCatching { SttEngine.hear(context, language, whole) }.getOrNull()
+            main.post {
+                if (!running) return@post
+                val lines = listOfNotNull(heard?.text, heard?.other).filter { it.isNotBlank() }
+                val named = callsMe(lines)
+                onNote("The call as the phone wrote it: " + lines.joinToString(" or ") { "\u201C${it.trim().take(CALL_SHOWN)}\u201D" }.ifEmpty { "no words" })
+                done(named || sure)
+                if (!running || command == null) return@post
+                if (named) desk.sentence(whole, heard!!.text.trim(), heard.other, heard.english?.text, heard.telugu?.text, null, named = true)
+                else if (sure) worker.execute { transcribe(command, null, fresh = true) }
+            }
+        }
     }
 
     // Worker thread.
-    private fun transcribe(audio: FloatArray, over: String?) {
+    private fun transcribe(audio: FloatArray, over: String?, fresh: Boolean) {
         if (!running) return
         val started = SystemClock.elapsedRealtime()
         val heard = try {
@@ -295,7 +323,7 @@ class ModelListener(
                 (heard.english?.let { e -> heard.telugu?.let { t -> "; English ${e.ms} ms, Telugu ${t.ms} ms" } } ?: "") + ")" +
                 (heard.other?.let { ", other model heard \u201C$it\u201D" } ?: ""))
             fun finish(named: Boolean) = desk.sentence(audio, heard.text.trim(), heard.other, heard.english?.text, heard.telugu?.text, over, named)
-            val sound = nameSound?.takeIf { !muted && missesName(listOfNotNull(heard.text, heard.other)) }
+            val sound = nameSound?.takeIf { fresh && !muted && missesName(listOfNotNull(heard.text, heard.other)) }
             if (sound == null) finish(false)
             else worker.execute {
                 val named = sound(audio)

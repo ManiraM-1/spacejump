@@ -71,7 +71,7 @@ class WakeTest {
         return TaughtName("Chintu", samples)
     }
 
-    private class Heard(var called: Int = 0, var command: FloatArray? = null, var finished: Int = 0)
+    private class Heard(var called: Int = 0, var command: FloatArray? = null, var finished: Int = 0, var whole: FloatArray? = null, var endless: Boolean = false)
 
     private fun play(taught: TaughtName, sureness: Sureness, sound: FloatArray): Heard {
         val spotter = NameSpotter(Endpointer(endSilenceMs = NameSpotter.END_SILENCE_MS), Tones(), taught) { sureness }
@@ -82,6 +82,8 @@ class WakeTest {
             is NameSpotter.Event.Finished -> {
                 out.finished++
                 out.command = e.command
+                out.whole = e.whole
+                out.endless = e.endless
             }
             null -> Unit
         }
@@ -119,19 +121,57 @@ class WakeTest {
     @Test fun theNameIsFoundInASentenceAlreadyRecorded() {
         val command = join(tone(4, 0.5), tone(3, 0.5), tone(5, 0.5))
         val ear = NameInSpeech(Tones(), teach())
-        assertTrue("first", ear.heard(join(quiet(0.3), name(1.1), command, quiet(0.6))))
-        assertTrue("last", ear.heard(join(quiet(0.3), command, name(), quiet(0.6))))
+        assertTrue("first", ear.heard(join(quiet(0.1), name(), command, quiet(0.6))))
+        assertFalse("later on: talk always has something like it somewhere", ear.heard(join(quiet(0.3), command, name(), quiet(0.6))))
         assertFalse("not there", ear.heard(join(quiet(0.3), talk, command, quiet(0.6))))
+    }
+
+    /** Dec 25, 13:51:25: a reel talked on without a stop, and one sound in it came close enough. */
+    @Test fun aNameInTheMiddleOfTalkIsNotACall() {
+        val taught = teach()
+        assertEquals("said in the middle", 0, play(taught, Sureness.NORMAL, join(talk, name(), talk)).called)
+        // Talk that never stops is cut every ten seconds. What follows the cut isn't the start of anything.
+        val finder = Cut(at = 100)
+        val spotter = NameSpotter(finder, Tones(), taught) { Sureness.NORMAL }
+        var called = 0
+        val sound = join(quiet(0.6), tone(4, 1.4), name(), tone(4, 1.0))
+        for (at in 0..sound.size - Endpointer.FRAME step Endpointer.FRAME) if (spotter.feed(sound.copyOfRange(at, at + Endpointer.FRAME)) is NameSpotter.Event.Called) called++
+        assertEquals("right after a cut", 0, called)
+        // The same name after a real pause is one.
+        assertEquals(1, play(taught, Sureness.NORMAL, join(talk, quiet(0.8), name())).called)
+    }
+
+    /** Speaking from 0.6 s on, and cut once after [at] frames, as when talk is too long for one sentence. */
+    private class Cut(private val at: Int) : com.spacejump.app.stt.core.SentenceFinder {
+        private var n = 0
+        override val speaking get() = n >= 30
+        override fun reset() = Unit
+        override fun flush(): Endpointer.Event? = null
+        override fun feed(frame: FloatArray): Endpointer.Event? {
+            n++
+            return when (n) {
+                30, at + 1 -> Endpointer.Event.VoiceStarted
+                at -> Endpointer.Event.Sentence(frame, cut = true)
+                else -> null
+            }
+        }
+    }
+
+    @Test fun theWholeCallIsHandedOverWithWhetherItEnded() {
+        val command = join(tone(4, 0.5), tone(3, 0.5))
+        val heard = play(teach(), Sureness.NORMAL, join(name(), command))
+        assertTrue("the name is in it", heard.whole!!.size > heard.command!!.size + 0.4 * RATE)
+        assertFalse(heard.endless)
     }
 
     @Test fun aMissedCallLeavesItsDistanceForTheLog() {
         val missed = ArrayList<Float>()
         val spotter = NameSpotter(Endpointer(endSilenceMs = NameSpotter.END_SILENCE_MS), Tones(), teach(), { missed.add(it) }) { Sureness.NORMAL }
         for (sound in listOf(talk, name())) {
-            val all = join(quiet(0.6), sound, quiet(1.2))
+            val all = join(quiet(0.6), sound, quiet(0.7))
             for (at in 0..all.size - Endpointer.FRAME step Endpointer.FRAME) spotter.feed(all.copyOfRange(at, at + Endpointer.FRAME))
         }
-        assertEquals("the talk, not the call", 1, missed.size)
+        assertEquals("the talk, not the call: $missed", 1, missed.size)
         assertTrue("$missed", missed[0] > Sureness.NORMAL.first)
     }
 

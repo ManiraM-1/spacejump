@@ -35,7 +35,7 @@ object Consent {
         }
     }
 
-    private const val MAX_WORDS = 5
+    internal const val MAX_WORDS = 5
 
     /** Said to be friendly or to think: they never change what an answer means. */
     internal val fillers = setOf("please", "hey", "um", "uh", "spacejump", "bro", "ra", "andi", "just")
@@ -60,6 +60,10 @@ object Consent {
 
     /** Words that answer yes with another yes after them ("yes, please do it"). "Ok" alone is too loose for that. */
     private val leadingYes = phrases("yes", "yeah", "yep", "yup", "sure", "avunu", "sare", "haan")
+
+    /** A clear yes stands among [words], or a whole phrase of two words or more that agrees ("go do it right"). "Ok" alone is too loose here too. */
+    internal fun hasClearYes(words: List<String>): Boolean = words.any { it in leadingYes } ||
+        (2..words.size).any { n -> (0..words.size - n).any { words.subList(it, it + n).joinToString(" ") in yes } }
 
     private fun phrases(vararg all: String): Set<String> = all.map { p -> Telugu.words(p).joinToString(" ") }.toSet()
 

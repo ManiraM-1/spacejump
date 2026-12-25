@@ -189,51 +189,78 @@ class SpaceJumpService : AccessibilityService() {
         if (newName) wake?.relearn() else wake?.sync()
     }
 
-    /** The user called the agent by its name: the bar shows at once, while they may still be speaking. */
-    private fun calledByName(name: String): Boolean {
-        val problem = begin(woken = true)
+    /** The user called the agent by its name. The bar shows at once, unless it may have been a video or other talk. */
+    private fun calledByName(name: String, call: WakeWatch.Call): Boolean {
+        val problem = begin(woken = true, hidden = !call.plain)
         if (problem != null) {
             SessionBus.add("Heard \u201C$name\u201D, but couldn't start: $problem")
-            android.widget.Toast.makeText(this, problem, android.widget.Toast.LENGTH_LONG).show()
+            if (call.plain) android.widget.Toast.makeText(this, problem, android.widget.Toast.LENGTH_LONG).show()
         }
         return problem == null
     }
 
-    /** What the user said after the name goes in as this session's first command; with nothing after it, SpaceJump answers. */
-    private fun finishedCalling(command: FloatArray?) {
+    /**
+     * The sentence with the name in it is over. The phone writes it down, and only when that was a call do
+     * the words after the name become this session's first command; with none, SpaceJump answers.
+     */
+    private fun finishedCalling(call: WakeWatch.Call, what: com.spacejump.app.wake.NameSpotter.Event.Finished?) {
         if (!awaitingCall) return
         awaitingCall = false
         val listener = speech ?: return
-        val now = SystemClock.elapsedRealtime()
-        pilot?.calledByName()
-        activity?.speech(now)
-        if (listener is ModelListener) {
-            listener.muted = muted
-            listener.start()
-            if (command != null && !muted) listener.take(command) else answerCall()
-            return
-        }
-        val agent = pilot
-        if (command == null || muted || agent == null) {
+        val agent = pilot ?: return
+        activity?.speech(SystemClock.elapsedRealtime())
+        val command = what?.command
+        if (muted || what == null || (command == null && call.plain)) {
+            if (!call.plain) return notCalled("the recording was lost")
+            agent.calledByName()
+            (listener as? ModelListener)?.muted = muted
             answerCall()
             listener.start()
             return
         }
+        // Talk that went on without a stop needs the name among its words, however close the sound was.
+        val sure = call.plain && !what.endless
+        fun done(called: Boolean): Boolean {
+            if (pilot !== agent) return false
+            if (!called) {
+                notCalled("the name isn't in the words")
+                return false
+            }
+            agent.calledByName()
+            appear()
+            if (command == null) answerCall()
+            return true
+        }
+        if (listener is ModelListener) {
+            listener.muted = muted
+            listener.start()
+            listener.takeCall(what.whole, command, sure) { done(it) }
+            return
+        }
         // Without the on-device models, the phone's own recognizer writes the recording down.
         val language = com.spacejump.app.agent.SpeechLanguage.listenAs(AppSettings(this).language)
-        com.spacejump.app.stt.PhoneOnAudio(this).run(command, language, realTime = false, timeoutMs = 6_000) { heard ->
+        com.spacejump.app.stt.PhoneOnAudio(this).run(what.whole, language, realTime = false, timeoutMs = 6_000) { heard ->
             if (pilot !== agent) return@run
-            if (heard.text.isBlank()) {
-                SessionBus.add("The phone's recognizer didn't get what followed the name" + (heard.problem?.let { " ($it)" } ?: ""))
-                answerCall()
-            } else {
+            if (heard.text.isBlank()) SessionBus.add("The phone's recognizer didn't get the call" + (heard.problem?.let { " ($it)" } ?: ""))
+            if (!done(agent.callsMe(listOf(heard.text)) || sure)) return@run
+            if (command != null && heard.text.isNotBlank()) {
                 activity?.speech(SystemClock.elapsedRealtime())
                 SessionBus.heard.value = heard.text
                 overlay?.updateHeard(heard.text)
                 agent.onHeard(heard.text, final = true)
+            } else if (command != null) {
+                answerCall()
             }
             speech?.takeIf { it === listener }?.start()
         }
+    }
+
+    /** It wasn't a call after all: a video, a TV, someone else. The session ends without a word, and nothing was sent. */
+    private fun notCalled(why: String) {
+        SessionBus.add("That wasn't a call: $why. Nothing was sent")
+        if (!byHand) return stopSession()
+        (speech as? ModelListener)?.muted = muted
+        speech?.start()
     }
 
     private fun answerCall() {
@@ -571,15 +598,37 @@ class SpaceJumpService : AccessibilityService() {
 
     /** Starts listening and acting. Returns a problem to show the user, or null when it started. */
     fun startSession(): String? {
-        if (pilot != null) return null
+        if (pilot != null) {
+            // It may be deciding just now, unseen, whether it was called. The user's own tap settles that.
+            byHand = true
+            appear()
+            return null
+        }
         val problem = begin(woken = false)
         // The session has the microphone now; if it didn't start, the phone goes on listening for the name.
         wake?.sync()
         return problem
     }
 
-    /** [woken]: the user called the agent by its name, and may still be saying what they want. */
-    private fun begin(woken: Boolean): String? {
+    /** Puts the session on the screen. Safe to call twice. */
+    private fun appear() {
+        val bar = overlay ?: return
+        if (shown) return
+        shown = true
+        // Before the bar, so the bar and its question card always lie over it.
+        if (AppSettings(this).toy) showToy()
+        bar.show()
+        bar.update(SessionBus.status.value)
+    }
+
+    private var shown = false
+    private var byHand = false
+
+    /**
+     * [woken]: the user called the agent by its name, and may still be saying what they want.
+     * [hidden]: it isn't sure yet that they did, so nothing shows until [appear].
+     */
+    private fun begin(woken: Boolean, hidden: Boolean = false): String? {
         if (pilot != null) return null
         if (disabling) return "Turn on accessibility after leaving the excluded app"
         val listStarted = SystemClock.elapsedRealtime()
@@ -648,9 +697,7 @@ class SpaceJumpService : AccessibilityService() {
             style = barStyle,
         )
         overlay = statusOverlay
-        // Before the bar, so the bar and its question card always lie over it.
-        if (settings.toy) showToy()
-        statusOverlay.show()
+        if (!hidden) appear()
         hands.aside = { away ->
             statusOverlay.stepAside(away)
             bar.stepAside(away)
@@ -817,6 +864,7 @@ class SpaceJumpService : AccessibilityService() {
             heeds = agent::heeds,
             unaddressed = agent::unaddressed,
             missesName = agent::missesName,
+            callsMe = agent::callsMe,
             nameSound = { audio -> nameEar.heard(audio) },
             question = { agent.question },
             onProblem = { problem ->
@@ -1083,6 +1131,8 @@ class SpaceJumpService : AccessibilityService() {
         if (disabling) wake?.stop()
         if (pilot == null) return
         awaitingCall = false
+        shown = false
+        byHand = false
         reader?.release()
         reader = null
         readerOn = false

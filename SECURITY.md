@@ -33,8 +33,12 @@ Please update before reporting.
   screens. Nothing from these checks is sent, and they don't start microphone capture.
 - **Wake by name** is off by default. While it is on, the microphone is open between sessions
   too, with the screen on and unlocked. The sound is compared on the phone with the pattern of
-  the name, kept in memory for seconds and never stored or sent. After the name, a normal
-  session starts. The name's pattern is encrypted on the phone; the recordings are not kept.
+  the name, kept in memory for seconds and never stored or sent. After the name, the phone writes
+  the sentence down itself. Only when the name is among the words, or its sound was clear and the
+  talk ended by itself, does a normal session go on. Otherwise it ends and nothing goes to the AI
+  or to Google with your key. Without the on-device speech download, the phone's own recognizer
+  writes the sentence down, which may work online.
+  The name's pattern is encrypted on the phone; the recordings are not kept.
   The name as it is written goes to the AI and to Google's hearing with your commands, so that it
   knows what it is called. In a session, speech without the name is dropped on the phone, unless a
   task is running or waiting for the user.

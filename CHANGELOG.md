@@ -15,6 +15,23 @@ Code pushes build and test an APK. Releases are published by hand from `main` on
 - The "access is off" message mentions these steps when they may be needed, and **Copy report** says how
   SpaceJump was installed and whether the block may apply.
 
+## Videos don't wake it, and talk isn't a yes · 25 December 2026 (not released)
+
+- A reel woke it: talk that never stops is cut into pieces of ten seconds, and the start of each piece
+  counted as someone starting to speak. Now the name counts only at the start of what is said, after half
+  a second of quiet. On 4.5 hours of recorded talk and room noise, one-syllable names came up 13 times an
+  hour before and once an hour now; longer names from once an hour to once in 14 hours. Real calls are
+  caught as often as before. While a video talks without a pause, a call over it isn't heard.
+- Then the phone writes the sentence down itself. Unless the name is among the words, or its sound was
+  clear and the talk ended by itself, the session ends without a word and nothing is sent.
+- When the sound wasn't clear, or the phone was playing something, nothing shows on the screen until
+  the words have settled it. That takes up to about three seconds.
+- Talk near the phone ("we can do it") was taken for a yes and sent a message. A yes that an AI reads into
+  an answer now counts only when the words bear it out: the button's own word in any form, a clear yes,
+  or "do it". Anything else gets the question once more.
+- When Google can't be reached and both speech models wrote the button's word badly ("పంతో" and "Bamboo"
+  for "పంపు"), it is still understood. A refusal always has one more sound and never fits.
+
 ## The little pilot · 25 December 2026 (not released)
 
 - A small 3D pilot stands on the screen while SpaceJump runs. It thinks while a task is on, throws its
