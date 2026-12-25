@@ -420,13 +420,18 @@ class Kit(val context: Context, width: Int = usableWidth(context)) {
         content.addView(text(title, 50, TEXT, Weight.SEMIBOLD))
         if (sub != null) content.addView(text(sub, 30, SECONDARY, pitch = 42), wide(19))
         body.forEach { content.addView(it) }
+        // The scroll bar of a long one runs in the margin, beside the words.
+        val aside = if (long) px(30) else 0
+        box.clipToPadding = !long
         box.addView(ScrollView(context).apply {
             addView(content)
             if (long) {
                 isVerticalFadingEdgeEnabled = true
                 setFadingEdgeLength(px(90))
+                scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
+                setPaddingRelative(0, 0, aside, 0)
             }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1f))
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, 1f).apply { marginEnd = -aside })
         box.addView(line().apply {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             if (no != null) addView(link(no, LIME, 32, 92, onNo))

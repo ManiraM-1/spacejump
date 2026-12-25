@@ -17,37 +17,48 @@ facts() { echo "FACTS $1: source $(adb shell dumpsys package $PKG | grep -m1 -o 
 front() { adb shell am start -n $PKG/.ui.MainActivity >/dev/null; sleep 3; $UI tap settings >/dev/null; sleep 2; }
 
 echo "ANDROID $(adb shell getprop ro.build.version.release)"
-adb root >/dev/null; sleep 4
 from_file() {
   adb push $APK /sdcard/Download/spacejump.apk >/dev/null
   adb shell content call --uri content://media --method scan_volume --arg external_primary >/dev/null
   sleep 3
   ID=$(adb shell content query --uri content://media/external/file --projection _id:_data | grep "Download/spacejump.apk" | grep -o "_id=[0-9]*" | tail -1 | cut -d= -f2)
   echo "file id ${ID:-none}"
-  adb shell am start -a android.intent.action.VIEW -d "content://media/external/file/$ID" -t application/vnd.android.package-archive --grant-read-uri-permission >/dev/null
-  $UI tap "$1" --wait 20
-  for i in $(seq 30); do sleep 2; adb shell dumpsys package $PKG | grep -q versionName && has "$2" 1 && break; done
-  $UI shot "installed-$1"
+  adb shell am start -a android.intent.action.VIEW -d "content://media/external/file/$ID" -t application/vnd.android.package-archive --grant-read-uri-permission 2>&1 | tail -2
+  sleep 3; $UI shot "installer-$1"
+  if $UI tap "$1" --wait 6; then
+    for i in $(seq 25); do has "$2" 1 && break; sleep 2; done
+    $UI shot "installed-$1"
+  else
+    echo "NOTE the installer's screen didn't work here, so adb installs it"
+    adb push $APK /data/local/tmp/s.apk >/dev/null
+    if ! adb shell pm install -r --package-source 3 /data/local/tmp/s.apk 2>/dev/null | grep -q Success; then
+      adb install -r $APK
+      adb shell cmd appops set $PKG ACCESS_RESTRICTED_SETTINGS deny
+    fi
+  fi
   adb shell input keyevent KEYCODE_HOME; sleep 1
 }
+named() { adb shell dumpsys package $PKG | grep -q "packageSource=[34]"; }
 from_file Install "App installed."
-if ! adb shell pm path $PKG | grep -q package:; then
-  echo "NOTE the installer's screen didn't work here, so adb installs it and the block is set by hand"
-  adb install -r $APK
-  adb shell cmd appops set $PKG ACCESS_RESTRICTED_SETTINGS deny
-fi
 facts "after the install"
 adb shell pm grant $PKG android.permission.RECORD_AUDIO
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
 
 front
-see "Allow restricted settings" "the row is offered after an install from a file"
-$UI shot 1-settings
-$UI tap "Allow restricted settings"; $UI shot 2-step-one
-$UI tap "Open Accessibility"; sleep 2; $UI tap SpaceJump; sleep 1; $UI shot 3-blocked-by-android
+if named; then
+  see "Allow restricted settings" "the row is offered after an install from a file"
+  $UI shot 1-settings
+  $UI tap "Allow restricted settings"; $UI shot 2-step-one
+  $UI tap "Open Accessibility"
+else
+  gone "Allow restricted settings" "not offered before a try when the installer doesn't say it was a file"
+  $UI tap Accessibility
+fi
+sleep 2; $UI tap SpaceJump; sleep 1; $UI shot 3-blocked-by-android
 facts "after the try"
 adb shell input keyevent KEYCODE_BACK; sleep 1
-for i in 1 2 3; do has "Allow it in App info" 1 && break; adb shell input keyevent KEYCODE_BACK; sleep 1; done
+for i in 1 2 3; do has "Allow it in App info" 1 || has "See how" 1 && break; adb shell input keyevent KEYCODE_BACK; sleep 1; done
+has "See how" 1 && ! has "Allow it in App info" 1 && { ok "offered after a try that left the switch off"; $UI tap "Allow restricted settings"; }
 see "Allow it in App info" "back at the steps after the try"
 $UI shot 4-step-two
 $UI tap "Open App info"; sleep 2; $UI tap "More options"; $UI shot 5-app-info-menu
@@ -71,7 +82,7 @@ from_file Update "App installed."
 facts "after an update from a file"
 adb shell settings put secure enabled_accessibility_services '""'; sleep 3
 front
-if adb shell dumpsys package $PKG | grep -q "packageSource=[34]"; then
+if named; then
   see "Allow restricted settings" "offered again after an update from a file"
 else
   echo "NOTE this installer doesn't say the app came from a file"
