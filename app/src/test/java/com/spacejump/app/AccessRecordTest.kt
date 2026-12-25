@@ -70,4 +70,15 @@ class AccessRecordTest {
         AccessRecord.connected(context)
         assertTrue(proven())
     }
+
+    @Test fun theReportNamesEveryAppWhoseSwitchIsOn() {
+        fun line() = AccessRecord.report(context).lines().first { it.startsWith("Android's list") }
+        switch(false)
+        assertTrue(line().endsWith(": none"))
+        Settings.Secure.putString(
+            context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            "example.reader/.Service:example.reader/.Other:example.clicker/example.clicker.Service",
+        )
+        assertTrue(line().endsWith(": example.reader, example.clicker"))
+    }
 }

@@ -17,6 +17,7 @@ Code pushes build and test an APK. Releases are published by hand from `main` on
 - A speech model could be closed while it was still working when one session ended and the next began at
   once, which can crash the app. It now waits.
 - **Copy report** says when the switch is on but SpaceJump isn't running behind it.
+- **Copy report** also lists every app whose Accessibility switch Android has on, by name.
 - A phone that kills SpaceJump and doesn't start it again can still leave the switch on. No app can turn
   itself off while it isn't running. **Settings > Help > Keep SpaceJump on** has the steps against that.
 - A new check opens a pretend payment app on emulators in every state: idle, in a session, after a crash,

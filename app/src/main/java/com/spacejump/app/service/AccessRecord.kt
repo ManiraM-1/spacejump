@@ -111,6 +111,17 @@ object AccessRecord {
         return enabled.split(':').any { ComponentName.unflattenFromString(it.trim()) == mine }
     }
 
+    /**
+     * The apps whose Accessibility switch Android has on, straight from the setting that payment apps
+     * can read too. Only names, and only for the report the user copies.
+     */
+    fun servicesOn(context: Context): List<String> =
+        Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            .split(':').mapNotNull { ComponentName.unflattenFromString(it.trim())?.packageName }.distinct().map { pkg ->
+                val name = runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)) }.toString() }.getOrNull()
+                if (name == null || name == pkg) pkg else "$name ($pkg)"
+            }
+
     /** Android's own record of how SpaceJump's process ended lately (Android 11+). */
     fun exits(context: Context): List<OffReason.Exit> = try {
         context.getSystemService(ActivityManager::class.java)
@@ -164,6 +175,7 @@ object AccessRecord {
             batteryUnrestricted = batteryUnrestricted(context),
             switchOn = on,
             running = SpaceJumpService.instance != null,
+            servicesOn = servicesOn(context),
             restricted = RestrictedAccess.line(restricted(context)),
             lastOff = if (on) lastOff(context) else explain(context)?.kind,
             exits = exits(context),

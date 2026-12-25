@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -32,11 +34,20 @@ jobs:
           ./gradlew assembleDebug -PemulatorAbi=true --stacktrace
           ./gradlew -p tools/pay-check/standin assembleDebug --stacktrace
 
+      # Build 23 was the first with the payment switch-off: the leftover check compares against it.
+      - name: Build build 23
+        run: |
+          git worktree add /tmp/old 05c1e43
+          chmod +x /tmp/old/gradlew
+          (cd /tmp/old && ./gradlew assembleDebug --stacktrace)
+          cp /tmp/old/app/build/outputs/apk/debug/app-debug.apk old.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: pay-check-apps
           retention-days: 1
           path: |
+            old.apk
             app/build/outputs/apk/debug/app-debug.apk
             tools/pay-check/standin/build/outputs/apk/debug/standin-debug.apk
 
@@ -48,7 +59,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [34, 36]
-        group: [open, session, crash, phone]
+        group: [open, session, crash, phone, leftover]
     steps:
       - uses: actions/checkout@v4
 
@@ -69,7 +80,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: bash tools/pay-check/run.sh ${{ matrix.group }}
+          script: bash tools/pay-check/${{ matrix.group == 'leftover' && 'leftover.sh' || format('run.sh {0}', matrix.group) }}
 
       - name: Result
         run: '[ "$(cat shots/failed)" = 0 ]'
