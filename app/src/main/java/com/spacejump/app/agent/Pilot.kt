@@ -2147,6 +2147,8 @@ class Pilot(
                     if (timing.firstMoveAt == null) timing.firstMoveAt = now()
                     log("Plan: ${MoveCodec.encode(move)}")
                     var fresh: Screen? = null
+                    // From here on the page changes because of the step itself.
+                    if (!Landing.goesByScreen(move) && acts(move)) watch?.cancel()
                     if (watched && !touched && Landing.goesByScreen(move)) {
                         if (m.newPage && Landing.tooSoon(move, planned)) {
                             while (!came && now() - m.actedAt < HOLLOW_MS && watch?.isActive == true && seen?.first?.let(Landing::hollow) != false) delay(LAND_LOOK_MS)

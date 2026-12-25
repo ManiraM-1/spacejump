@@ -16,11 +16,11 @@ permissions:
 jobs:
   emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 36]
+        api: ["34", "36", "36.1"]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,11 +57,11 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
-          target: ${{ matrix.api == 36 && 'google_apis' || 'default' }}
+          target: ${{ matrix.api == '34' && 'default' || 'google_apis' }}
           arch: x86_64
           profile: pixel_6
           disable-animations: false
-          script: bash tools/land-check/run.sh
+          script: bash tools/land-check/run.sh ${{ matrix.api == '36.1' && 'real' || '' }}
 
       - name: Result
         run: '[ "$(cat shots/failed)" = 0 ]'

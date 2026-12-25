@@ -35,7 +35,7 @@ class LandingTest {
     private class Page(val key: String, val now: List<String>, val later: List<String> = emptyList(), val loadMs: Long = 0, val spins: Boolean = true)
 
     /** A video app whose pages fill as slowly as [slow] says, with the lists of the real one, names changed. */
-    private class Tube(val slow: Double = 1.0, val spins: Boolean = true) : PhoneControl {
+    private class Tube(val slow: Double = 1.0, val spins: Boolean = true, val searchMs: Long = 0) : PhoneControl {
         val query = "nandini kitchen"
         private val bars = listOf("Home", "Shorts", "Subscriptions", "You")
         private val top = listOf("Navigate up", query, "Clear", "More options")
@@ -78,7 +78,11 @@ class LandingTest {
         override suspend fun perform(move: Move, screen: Screen) {
             done.add(move)
             when (move) {
-                is Move.Search -> open(results)
+                is Move.Search -> {
+                    // The last of it is putting the keyboard away, with the results already there.
+                    open(results)
+                    delay(searchMs)
+                }
                 is Move.Type -> open(results)
                 is Move.Tap -> {
                     val name = screen.element(move.id)?.name.orEmpty()
@@ -178,13 +182,13 @@ class LandingTest {
     }
 
     @Test fun quickPagesAreNotWaitedFor() {
-        val phone = Tube(slow = 0.0)
+        val phone = Tube(slow = 0.0, searchMs = 600)
         val brain = Brain()
         val r = run(goal, phone, brain)
         println("QUICK ${r.ms} ms, ${brain.asked.size} questions")
         assertTrue(brain.played)
         assertEquals(5, brain.asked.size)
-        assertTrue("${r.ms} ms", r.ms < 5 * 250 + 700)
+        assertTrue("${r.ms} ms", r.ms < 600 + 5 * 250 + 700)
     }
 
     @Test fun aPageThatComesWhileTheBrainThinksIsAskedAboutAtOnce() {
