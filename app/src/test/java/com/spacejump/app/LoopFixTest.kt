@@ -92,22 +92,25 @@ class LoopFixTest {
         }
     }
 
-    @Test fun theSameSearchTwiceInOneTaskStopsAndAsks() {
+    @Test fun theSameSearchAThirdTimeInOneTaskStopsAndAsks() {
         val phone = TubePhone()
         val planner = Replay { n ->
             when (n) {
-                0 -> Move.Search("YouTube", "missamma channel")
+                0 -> Move.Search("YouTube", "nandini channel")
                 1 -> Move.Tap(3)
-                2 -> Move.Type("Missamma Channel", submit = true)
+                2 -> Move.Type("Nandini Channel", submit = true)
+                3 -> Move.Tap(4)
+                4 -> Move.Search("YouTube", "Nandini channel")
                 else -> Move.Finish("played")
             }
         }
         session(phone, planner) { pilot, logs ->
-            pilot.onHeard("play the recent videos of the missamma channel", final = true)
+            pilot.onHeard("play the recent videos of the nandini channel", final = true)
             waitUntil { logs.any { it.startsWith("Your turn") } }
             assertTrue(logs.toString(), logs.any { it.startsWith("Going in circles: searching for") })
             assertTrue(logs.toString(), logs.any { it.startsWith("Your turn: I was going in circles") })
-            assertEquals(listOf(Move.Search("YouTube", "missamma channel"), Move.Tap(3)), phone.done)
+            // Once more is fine: a tap that went wrong lost the results. After that it's a circle.
+            assertEquals(listOf(Move.Search("YouTube", "nandini channel"), Move.Tap(3), Move.Type("Nandini Channel", submit = true), Move.Tap(4)), phone.done)
         }
     }
 

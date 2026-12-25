@@ -195,7 +195,7 @@ Rules:
         if (req.allApps.isNotEmpty()) b.append("INSTALLED APPS: ").append(req.allApps.joinToString(", ")).append('\n')
         if (req.apps.isNotEmpty()) b.append("APPS: ").append(req.apps.joinToString(", ")).append('\n')
         b.append("SCREEN: ").append(s.appLabel.ifEmpty { "unknown app" })
-            .append(", keyboard ").append(if (s.keyboard) "open" else "closed").append('\n')
+            .append(", keyboard ").append(if (s.keyboard) "open" else "closed").append(if (s.busy) ", still loading" else "").append('\n')
         b.append("ELEMENTS (id role \"name\" [left,top,right,bottom]):")
         if (s.elements.isEmpty()) b.append(" none")
         for (e in s.elements) {

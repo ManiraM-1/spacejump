@@ -11,6 +11,9 @@ interface PhoneControl {
     suspend fun capture(includeImage: Boolean): Screen
     suspend fun perform(move: Move, screen: Screen)
     suspend fun fingerprint(): Int
+
+    /** The screen as it is now, only to look at: a move still goes by the last [capture]. */
+    suspend fun glance(): Screen = capture(includeImage = false)
     suspend fun waitQuiet()
 
     /** A screenshot of the screen as it is now, or null when it can't be taken. */

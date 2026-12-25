@@ -34,6 +34,8 @@ class Screen(
     val look: LongArray? = null,
     /** What the reading found when an app hides its views, for the session log. */
     val hiddenNote: String? = null,
+    /** The page shows that it is still loading. */
+    val busy: Boolean = false,
 ) {
     val fingerprint: Int = (listOf(pkg) + elements.map { "${it.role}:${it.left},${it.top},${it.right},${it.bottom}" }).hashCode()
 
@@ -44,7 +46,7 @@ class Screen(
 
     /** The same reading with a screenshot added. */
     fun withImage(image: ByteArray?, look: LongArray? = null): Screen =
-        Screen(widthPx, heightPx, elements, appLabel, pkg, keyboard, image, takenAt, pkgs, look ?: this.look, hiddenNote)
+        Screen(widthPx, heightPx, elements, appLabel, pkg, keyboard, image, takenAt, pkgs, look ?: this.look, hiddenNote, busy)
 
     /**
      * The same screen as [other]: the same views, and, when both have a tiny picture, a picture

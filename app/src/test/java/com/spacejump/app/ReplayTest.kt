@@ -125,7 +125,7 @@ class ReplayTest {
             }
             assertEquals(1, early(planner))
             assertTrue("nothing opens while the last word is the app", phone.done.isEmpty())
-            pilot.onHeard("Okay open YouTube and search Missamma and play the latest video.", final = true)
+            pilot.onHeard("Okay open YouTube and search Nandini and play the latest video.", final = true)
             waitUntil { logs.any { it.startsWith("Done") } }
             assertEquals(listOf<Move>(Move.Launch("YouTube")), phone.done)
             assertEquals(1, early(planner))

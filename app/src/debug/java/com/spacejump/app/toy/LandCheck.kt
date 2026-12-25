@@ -3,81 +3,76 @@ package com.spacejump.app.toy
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.graphics.Rect
 import android.os.SystemClock
 import android.util.Log
-import android.view.accessibility.AccessibilityNodeInfo
+import com.spacejump.app.agent.Phase
+import com.spacejump.app.agent.Pilot
 import com.spacejump.app.model.Move
+import com.spacejump.app.model.PlanRequest
+import com.spacejump.app.model.Planner
 import com.spacejump.app.model.Screen
 import com.spacejump.app.phone.AccessibilityPhone
 import com.spacejump.app.service.SpaceJumpService
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-/** For the emulator check, and only in debug builds: how an app's page comes up after a step. */
+/**
+ * For the emulator check, and only in debug builds: does a whole task on a real screen, with a made-up
+ * brain in place of the AI. `app` and `query` say what to search, `want` what to tap: the names that
+ * bring it further, the last step first, with the one that means "done" in front.
+ */
 class LandCheck : BroadcastReceiver() {
+    private class Brain(val app: String, val query: String, val want: List<String>, val thinks: Long) : Planner {
+        override val name = "check"
+        var asked = 0
+        override suspend fun plan(request: PlanRequest, onMove: suspend (Move) -> Unit) {
+            asked++
+            Log.i(TAG, "sees ${request.screen.elements.joinToString(" | ") { it.name.take(40) }}")
+            delay(thinks)
+            onMove(next(request.screen, request.history.isEmpty()))
+        }
+
+        /** As the real one in the logs: with nothing to go on but the bars, it goes for the search box. */
+        private fun next(s: Screen, first: Boolean): Move {
+            fun at(part: String) = s.elements.firstOrNull { part.lowercase() in it.name.lowercase() }
+            if (first) return Move.Search(app, query, "the rest")
+            if (at(want.first()) != null) return Move.Finish("Done")
+            if (s.keyboard) return Move.Type(query, submit = true, left = "the rest")
+            val next = want.drop(1).firstNotNullOfOrNull(::at) ?: at(query) ?: at("Search")
+            return next?.let { Move.Tap(it.id) } ?: Move.Back
+        }
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
-        val done = goAsync()
-        val step = intent.getStringExtra("step").orEmpty().replace('_', ' ')
-        Thread {
-            runCatching { watch(step) }.onFailure { Log.i(TAG, "$step failed: $it") }
-            Log.i(TAG, "END")
-            done.finish()
-        }.start()
-    }
-
-    private fun phone(service: SpaceJumpService): AccessibilityPhone? =
-        SpaceJumpService::class.java.getDeclaredField("phone").apply { isAccessible = true }.get(service) as? AccessibilityPhone
-
-    private fun lastEvent(phone: AccessibilityPhone) =
-        AccessibilityPhone::class.java.getDeclaredField("lastEventAt").apply { isAccessible = true }.getLong(phone)
-
-    private fun watch(step: String) = runBlocking {
-        val service = checkNotNull(SpaceJumpService.instance) { "no service" }
-        val phone = checkNotNull(phone(service)) { "no session" }
-        val before = phone.capture(includeImage = false)
-        val (kind, what) = step.split('|', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
-        val move = when (kind) {
-            "search" -> Move.Search(what.substringBefore('|'), what.substringAfter('|'))
-            "tap" -> Move.Tap(checkNotNull(before.elements.firstOrNull { what.lowercase() in it.name.lowercase() }) { "no \u201C$what\u201D in ${names(before)}" }.id)
-            "back" -> Move.Back
-            else -> error(kind)
+        fun text(key: String) = intent.getStringExtra(key).orEmpty()
+        val brain = Brain(text("app"), text("query"), text("want").split('|'), intent.getIntExtra("thinks", 1000).toLong())
+        val service = SpaceJumpService.instance
+        val phone = service?.let { SpaceJumpService::class.java.getDeclaredField("phone").apply { isAccessible = true }.get(it) as? AccessibilityPhone }
+        if (phone == null) {
+            Log.i(TAG, "END no session")
+            return
         }
-        Log.i(TAG, "STEP $step")
-        val began = SystemClock.elapsedRealtime()
-        phone.perform(move, before)
-        val performed = SystemClock.elapsedRealtime() - began
-        phone.waitQuiet()
-        Log.i(TAG, "performed in $performed ms, quiet after ${SystemClock.elapsedRealtime() - began} ms: the AI would look now")
-        var last = 0
-        while (SystemClock.elapsedRealtime() - began < 9000) {
-            val at = SystemClock.elapsedRealtime() - began
-            val s = runCatching { phone.capture(includeImage = false) }.getOrNull()
-            if (s != null && s.contentPrint != last) {
-                last = s.contentPrint
-                Log.i(TAG, "+$at ms, last event +${lastEvent(phone) - began}: ${s.elements.size} things, ${s.namedCount} named, keyboard ${s.keyboard}, busy ${busy(service)}")
-                names(s).chunked(3000).forEach { Log.i(TAG, "   $it") }
-            }
-            Thread.sleep(80)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        scope.launch {
+            val end = CompletableDeferred<String>()
+            val began = SystemClock.elapsedRealtime()
+            val pilot = Pilot(
+                phone, brain, scope,
+                onStatus = { if (it.phase == Phase.DONE || it.phase == Phase.ERROR) end.complete(it.detail) },
+                log = { Log.i(TAG, it) }, selfPkg = context.packageName,
+            )
+            pilot.onHeard("Search ${brain.app} for ${brain.query} and play the newest one there", final = true)
+            val how = withTimeoutOrNull(60_000) { end.await() } ?: "no end in a minute"
+            Log.i(TAG, "END ${if (how == "Done") "ok" else "failed"} after ${SystemClock.elapsedRealtime() - began} ms, asked ${brain.asked} times: $how")
+            pilot.shutdown()
+            scope.cancel()
         }
-    }
-
-    private fun names(s: Screen) = s.elements.joinToString(" | ") { "${it.id} ${it.role} ${it.name.ifEmpty { "#" + it.ref }.take(60)}" }
-
-    /** Everything on screen that says it is working on something. */
-    private fun busy(service: SpaceJumpService): String {
-        val out = mutableListOf<String>()
-        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { service.rootInActiveWindow?.let(::add) }
-        var n = 0
-        while (queue.isNotEmpty() && n++ < 900) {
-            val node = queue.removeFirst()
-            val id = node.viewIdResourceName?.substringAfter(":id/").orEmpty()
-            val cls = node.className?.toString()?.substringAfterLast('.').orEmpty()
-            if (node.isVisibleToUser && (cls == "ProgressBar" || listOf("progress", "loading", "shimmer", "skeleton", "ghost").any { it in id.lowercase() })) {
-                out.add("$cls#$id${Rect().also(node::getBoundsInScreen).toShortString()} range ${node.rangeInfo?.let { "${it.min}-${it.max}:${it.current}" }}")
-            }
-            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
-        }
-        return "$out of $n views"
     }
 
     private companion object {

@@ -66,6 +66,22 @@ enum class QuickCommand {
             return matchTelugu(utterance)
         }
 
+        /** What to act on when the user meant to go on with a task but was only half written down. */
+        const val CARRY_ON = "carry on"
+        private const val CUT_MIN = 6
+
+        /**
+         * The command [utterance] is the first half of, when a speech model lost its end ("కొనసాగ" for
+         * "కొనసాగించు"). Null when it's too short to tell or could be the start of two commands.
+         */
+        fun begun(utterance: String): QuickCommand? {
+            val said = Words.of(utterance).joinToString(" ")
+            // Telugu writes the vowel "a" after a consonant that lost the rest of its word.
+            val loose = Telugu.words(utterance).joinToString(" ").removeSuffix("a")
+            fun starts(phrase: String, by: String) = by.length >= CUT_MIN && by.length < phrase.length && by.length * 2 >= phrase.length && phrase.startsWith(by)
+            return entries.filter { c -> phrases[c].orEmpty().any { starts(it, said) } || telugu[c].orEmpty().any { starts(it, loose) } }.singleOrNull()
+        }
+
         private fun matchTelugu(utterance: String): QuickCommand? {
             val loose = Telugu.words(utterance).filter { it !in teluguFillers }
             if (loose.isEmpty() || loose.size > 4) return null

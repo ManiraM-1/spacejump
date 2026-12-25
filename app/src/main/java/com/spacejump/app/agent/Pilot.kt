@@ -141,6 +141,21 @@ class Pilot(
         const val SHOWS_MS = 1000L
         /** How long to wait for a search's results before the brain is asked to look. */
         const val RESULTS_MS = 800L
+        /** After a step, how long the screen may take to answer it at all, and an empty page with a spinner to fill. */
+        const val ANSWER_MS = 900L
+        const val LOAD_MS = 4000L
+        const val LAND_LOOK_MS = 100L
+        /** A page that shows this many things can be worked with, spinner or not. */
+        const val USABLE = 12
+        /** While the brain plans, pages are watched this long after a step, and looked at this often. */
+        const val WATCH_MS = 6000L
+        const val WATCH_LOOK_MS = 200L
+        /** A step planned on a page with nothing between its bars waits this long after that page opened, in case it fills. */
+        const val HOLLOW_MS = 1500L
+        /** A look at the screen that is younger than this still counts as now. */
+        const val SEEN_FRESH_MS = 300L
+        /** After one step, how many times a plan gives way to a new one because the page came up only then. */
+        const val MAX_LOOK_AGAINS = 2
         /** How a sent message stands in the history. */
         const val SENT = "ok, sent"
         /** The same for sends that were stopped before asking: the wrong chat, or not a message at all. */
@@ -211,6 +226,22 @@ class Pilot(
         var guesses: List<String> = emptyList()
         /** A plan made while Gemini was still listening to this task's sentence, if it still fits. */
         var early: Early? = null
+        /** When the task began or last touched the phone: pages are still coming up for a while after that. */
+        var actedAt = 0L
+        /** The last step brought up another page, and that page may still fill. */
+        var newPage = false
+        /** Plans dropped since the last step because the page only came up while they were made. */
+        var lookAgains = 0
+        /** A plan for a page that came up while the brain was still busy with the empty one. */
+        var ahead: Ahead? = null
+        /** What the last steps touched, for the log. */
+        val touched = mutableListOf<String>()
+        /** From here on in [history], a search that comes a second time is a circle. */
+        var circlesFrom = 0
+        /** One search was already done a second time, after the task had lost its results. */
+        var redone = false
+        /** It stopped for something only the user can do, and not because it was stuck. */
+        var theirPart = false
         /** The model's own short plan for the task, kept from round to round. */
         var plan: String? = null
         /** Summaries of tasks finished a little before this one. */
@@ -258,6 +289,12 @@ class Pilot(
         /** How it ended, as the user reads it. A note the brain wrote in English for a Telugu task gives way to the last step. */
         fun result(): String = answer ?: noteShown ?: if (lines.fits(note)) note else stepsShown.lastOrNull().orEmpty()
 
+        /** The user has spoken: what was done before is no circle any more when it's done again. */
+        fun newTry() {
+            circlesFrom = history.size
+            redone = false
+        }
+
         fun goal(): String = (earlier + hearing).filter { it.isNotBlank() }.joinToString("\n")
     }
 
@@ -300,7 +337,13 @@ class Pilot(
         }
     }
 
-    private enum class RoundEnd { FINISHED, STEP_DONE, LOOK_AGAIN, WAIT_FOR_SPEECH }
+    /** The plan for [screen], a page that came up while the plan before it was still being made. */
+    private class Ahead(val screen: Screen) {
+        val moves = Channel<Move>(Channel.UNLIMITED)
+        var job: Job? = null
+    }
+
+    private enum class RoundEnd { FINISHED, STEP_DONE, LOOK_AGAIN, PAGE_CAME, WAIT_FOR_SPEECH }
 
     /** Moves in the current step, and in the whole goal. */
     private class Budget {
@@ -312,7 +355,7 @@ class Pilot(
     private class AlreadySent(message: String, val shown: String) : Exception(message)
 
     /** The user has to take over. The message is for the log and the brain; [shown] is what the user reads and hears. */
-    private class HandBack(message: String, val shown: String) : Exception(message)
+    private class HandBack(message: String, val shown: String, val theirPart: Boolean = false) : Exception(message)
 
     /** What was said after the task had nothing to do with it. */
     private class NotAboutIt(why: String = "that wasn't about the task") : Exception(why)
@@ -814,7 +857,14 @@ class Pilot(
      * the word means nothing here (not a command, not a yes or no, not an app on the phone).
      */
     private fun shortCommand(heard: String): String {
-        val expected = ShortWords.expected(asking = asking != null, paused = resumable() != null)
+        val paused = resumable() != null
+        // With no word from Gemini, "carry on" can stand in the other model's line, or be cut off at its end.
+        if (paused && asking == null) nextGuesses.firstOrNull { QuickCommand.match(it) == null && QuickCommand.begun(it) == QuickCommand.RESUME }?.let { line ->
+            log("Heard \u201C$line\u201D as the start of \u201Ccarry on\u201D")
+            return QuickCommand.CARRY_ON
+        }
+        if (paused && asking == null) nextGuesses.firstOrNull { QuickCommand.match(it) == QuickCommand.RESUME }?.let { return it }
+        val expected = ShortWords.expected(asking = asking != null, paused = paused)
         val apps = appList.orEmpty()
         val meant = ShortWords.soundsLike(heard, expected) { word ->
             QuickCommand.match(word) != null || Consent.parse(word) != null ||
@@ -856,11 +906,13 @@ class Pilot(
                 release()
             }
             // Its word list is English: "Ravi to" is a whole phrase in Telugu ("with Ravi").
-            !typed && !nextTelugu && Utterance.unfinished(said) -> hold(bound, said)
+            // The other model's line can be the one that was said, so both have to stop short.
+            !typed && !nextTelugu && Utterance.unfinished(said) && nextGuesses.all(Utterance::unfinished) -> hold(bound, said)
             bound != null -> {
                 heardLine(said, linesFor(said, bound.lines))
                 bound.hearing = said
                 bound.lines = linesFor(said, bound.lines)
+                bound.guesses = if (typed || nextGuesses.size < 2) emptyList() else nextGuesses.map { Utterance.join(bound.lead, it) }
                 bound.lead = ""
                 bound.final = true
                 bound.alsoHeard = nextAlso
@@ -1205,7 +1257,8 @@ class Pilot(
         onStep(m.lines.head("Carry on"), m.goalSteps.getOrNull(m.stepAt) ?: "")
         m.pausedAt = null
         m.earlier.add(m.hearing)
-        m.hearing = "I've done my part. Carry on from where you stopped."
+        m.hearing = (if (m.theirPart) "I've done my part. " else "") + "Carry on from where you stopped."
+        m.newTry()
         m.final = true
         m.endedAt = null
         m.answer = null
@@ -1257,6 +1310,7 @@ class Pilot(
             current.finishChecked = false
             current.heldAfter = null
             current.pausedAt = null
+            current.newTry()
             current.typedGoal = typed
             current.noteShown = null
             current.wrongSends = 0
@@ -1600,6 +1654,7 @@ class Pilot(
             val text = e.message ?: ""
             m.problem = "it needs you: $text"
             m.pausedAt = now()
+            m.theirPart = e.theirPart
             // No "carry on" or "done" in it: SpaceJump's own voice must not pick the task up again.
             say(m.lines.yourTurnAloud(e.shown))
             log("Your turn: $text")
@@ -1710,6 +1765,7 @@ class Pilot(
 
     private suspend fun fly(m: Mission) {
         val budget = Budget()
+        m.actedAt = now()
         m.fast?.let { ask ->
             m.fast = null
             if (quickPath(m, ask, budget)) return
@@ -1820,7 +1876,7 @@ class Pilot(
                 log("Screen unchanged after a step that worked: asking whether the task is done")
             }
             val read = now()
-            if (Guard.handBack(screen)) throw m.handBack { pin }
+            if (Guard.handBack(screen)) throw HandBack(EnglishLines.pin, m.lines.pin, theirPart = true)
             val askedWith = m.hearing
             rounds++
             totalRounds++
@@ -1832,9 +1888,21 @@ class Pilot(
             val historyAt = m.history.size
             val fits = !speaking && stuck == 0 && !doneCheck && before == null
             val ready = m.early?.let { m.early = null; takeEarly(it, m, screen, fits) }
-            val end = round(m, screen, speaking, budget, timing, before?.lastOrNull(), doneCheck, reuse, ready)
-            log(timing.line(now()) + (if (reuse != null) " (no model call)" else (planner.lastTiming?.let { " ($it)" } ?: "")) +
-                if (ready != null) " (planned while Gemini listened)" else "")
+            val ahead = m.ahead?.takeIf { fits && ready == null && reuse == null && screen.jpeg == null && it.screen.pkg == screen.pkg && !Landing.arrived(it.screen, screen) }
+            if (ahead == null) m.ahead?.job?.cancel()
+            m.ahead = null
+            val page = pageLine(screen, last, m)
+            m.touched.clear()
+            val end = round(m, screen, speaking, budget, timing, before?.lastOrNull(), doneCheck, reuse, ready, ahead)
+            if (end == RoundEnd.PAGE_CAME) {
+                // Nothing was done, so it doesn't count: the page only came up while the brain was thinking.
+                rounds--
+                totalRounds--
+            }
+            log(timing.line(now(), page, m.touched) + (if (reuse != null) " (no model call)" else (planner.lastTiming?.let { " ($it)" } ?: "")) +
+                (if (ready != null) " (planned while Gemini listened)" else "") +
+                (if (ahead != null) " (planned as the page came up)" else "") +
+                (if (end == RoundEnd.PAGE_CAME) ". The page came up only then, so that plan was dropped" else ""))
             if (!speaking) {
                 val did = m.history.drop(historyAt).filter { acts(it.first) }.joinToString(", ") { MoveCodec.encode(it.first) }
                 // A round that only waited or answered isn't a circle: the stuck check covers those.
@@ -1854,7 +1922,7 @@ class Pilot(
                     doneChecked = false
                     budget.moves = 0
                 }
-                RoundEnd.LOOK_AGAIN -> Unit
+                RoundEnd.LOOK_AGAIN, RoundEnd.PAGE_CAME -> Unit
                 RoundEnd.WAIT_FOR_SPEECH -> {
                     lastScreen = null
                     awaitChangeFrom(m, askedWith)
@@ -1878,7 +1946,7 @@ class Pilot(
         if (screen.pkgs.contains(found.app.pkg)) return
         val move = Move.Launch(found.app.label)
         log("Quick: opening ${found.app.label} first")
-        carryOut(move, m, screen, budget)
+        if (carryOut(move, m, screen, budget)) land(m, screen, move)
     }
 
     /** "Open X" or "search for Y on X" without the model. False when it didn't work, so the model takes over. */
@@ -1999,9 +2067,10 @@ class Pilot(
     private class Timing(val round: Int, val settleMs: Long, val readMs: Long, val askedAt: Long) {
         var firstMoveAt: Long? = null
 
-        fun line(doneAt: Long): String {
-            val first = firstMoveAt?.let { "first move ${secs(it - askedAt)}" } ?: "no moves"
-            return "Round $round: settle ${secs(settleMs)}, read ${secs(readMs)}, $first, total ${secs(doneAt - askedAt + settleMs + readMs)}"
+        fun line(doneAt: Long, page: String, touched: List<String>): String {
+            val first = (firstMoveAt?.let { "first move ${secs(it - askedAt)}" } ?: "no moves") +
+                if (touched.isEmpty()) "" else ", tapped " + touched.joinToString(", ")
+            return "Round $round on $page: settle ${secs(settleMs)}, read ${secs(readMs)}, $first, total ${secs(doneAt - askedAt + settleMs + readMs)}"
         }
 
     }
@@ -2013,9 +2082,16 @@ class Pilot(
         reuse: Move.Launch? = null,
         /** The plan made while Gemini was listening, used instead of asking the model. */
         ready: Ready? = null,
+        /** The plan made when this page came up, used instead of asking the model. */
+        ahead: Ahead? = null,
     ): RoundEnd {
         /** The screen the moves were planned on: element ids belong to it. */
-        val planned = ready?.early?.screen ?: screen
+        val planned = ready?.early?.screen ?: ahead?.screen ?: screen
+        /** Whether the page can still change under the plan, and has to be looked at before the first step. */
+        val watched = !speaking && reuse == null && ready == null
+        /** Another page came up after the plan was asked for. */
+        var came = false
+        var seen: Pair<Screen, Long>? = null
         var end = RoundEnd.LOOK_AGAIN
         var touched = false
         /** The search that is all the goal still asked for, and the screen it was made on. */
@@ -2033,7 +2109,7 @@ class Pilot(
                     } else if (ready != null) {
                         ready.first.forEach { moves.send(it) }
                         for (move in ready.early.moves) moves.send(move)
-                    } else {
+                    } else if (ahead == null || !relay(ahead, moves)) {
                         gate.asked()
                         planner.plan(request(m, screen, speaking, beenHere, doneCheck)) { moves.send(it) }
                     }
@@ -2043,6 +2119,21 @@ class Pilot(
                     throw e
                 } catch (e: Exception) {
                     moves.close(e)
+                }
+            }
+            val watch = if (!watched) null else launch {
+                var newest = planned
+                while (now() - m.actedAt < WATCH_MS) {
+                    delay(WATCH_LOOK_MS)
+                    var page = glance() ?: break
+                    seen = page to now()
+                    if (m.lookAgains >= MAX_LOOK_AGAINS || !Landing.arrived(newest, page)) continue
+                    came = true
+                    phone.waitQuiet()
+                    page = glance() ?: break
+                    newest = page
+                    m.lookAgains++
+                    planAhead(m, page)
                 }
             }
             try {
@@ -2055,6 +2146,22 @@ class Pilot(
                     m.guesses = emptyList()
                     if (timing.firstMoveAt == null) timing.firstMoveAt = now()
                     log("Plan: ${MoveCodec.encode(move)}")
+                    var fresh: Screen? = null
+                    if (watched && !touched && Landing.goesByScreen(move)) {
+                        if (m.newPage && Landing.tooSoon(move, planned)) {
+                            while (!came && now() - m.actedAt < HOLLOW_MS && watch?.isActive == true && seen?.first?.let(Landing::hollow) != false) delay(LAND_LOOK_MS)
+                        }
+                        watch?.cancel()
+                        fresh = seen?.takeIf { now() - it.second < SEEN_FRESH_MS }?.first ?: glance()
+                        if (!came && m.lookAgains < MAX_LOOK_AGAINS && fresh != null && Landing.arrived(planned, fresh)) {
+                            came = true
+                            m.lookAgains++
+                        }
+                        if (came && !(move is Move.Finish && openedByTouch(m))) {
+                            end = RoundEnd.PAGE_CAME
+                            break
+                        }
+                    }
                     awaitGate()
                     val leading = first
                     first = false
@@ -2127,7 +2234,7 @@ class Pilot(
                                 }
                             }
                         }
-                        is Move.YourTurn -> throw Replies.clean(move.text).let { HandBack(it, it) }
+                        is Move.YourTurn -> throw Replies.clean(move.text).let { HandBack(it, it, theirPart = true) }
                         Move.Look -> {
                             m.wantLook = true
                             break
@@ -2156,8 +2263,22 @@ class Pilot(
                                 // The tap before it may have opened another box: whether this is a search
                                 // or a message, and to whom, depends on the screen as it is now.
                                 base = withBox(screen.pkg) ?: screen
-                            } else if (planned.contentPrint != screen.contentPrint && dependsOnLayout(move)) {
-                                act = Anchor.follow(move, planned, screen) ?: break
+                            } else if (!touched && dependsOnLayout(move)) {
+                                if (fresh != null && fresh.contentPrint != screen.contentPrint) base = lookNow() ?: break
+                                if (planned.contentPrint != base.contentPrint) {
+                                    val there = Anchor.follow(move, planned, base) ?: if (watched) Landing.moved(move, planned, base) else null
+                                    if (there != null) {
+                                        act = there
+                                    } else if (watched && m.lookAgains < MAX_LOOK_AGAINS) {
+                                        m.lookAgains++
+                                        end = RoundEnd.PAGE_CAME
+                                        break
+                                    } else if (planned === screen) {
+                                        base = screen
+                                    } else {
+                                        break
+                                    }
+                                }
                             }
                             // The model said it was done, then wants the same tap again: the first one
                             // worked, the screen just didn't show it (a camera's shutter). Don't do it twice.
@@ -2182,7 +2303,7 @@ class Pilot(
                             lastBase = base
                             // Every action is given time to land before the next one: a page that
                             // opens, a box that gets focus, a list that loads.
-                            if (ok) phone.waitQuiet()
+                            if (ok) land(m, base, act)
                             if (ok && act.lastSearch != null && Guard.messageBox(base) == null) search = act to base
                             if (!ok) break
                         }
@@ -2191,7 +2312,13 @@ class Pilot(
                 }
             } finally {
                 producer.cancel()
+                watch?.cancel()
                 ready?.early?.job?.cancel()
+                ahead?.job?.cancel()
+                if (end != RoundEnd.PAGE_CAME) {
+                    m.ahead?.job?.cancel()
+                    m.ahead = null
+                }
             }
         }
         search?.let { (move, from) ->
@@ -2205,6 +2332,93 @@ class Pilot(
         }
         if (speaking && end != RoundEnd.FINISHED) end = RoundEnd.WAIT_FOR_SPEECH
         return end
+    }
+
+    /** Hands on the moves of [ahead]. False when it brought none, so the brain has to be asked after all. */
+    private suspend fun relay(ahead: Ahead, moves: Channel<Move>): Boolean {
+        var any = false
+        try {
+            for (move in ahead.moves) {
+                any = true
+                moves.send(move)
+            }
+        } catch (e: PlannerException) {
+            if (any) throw e
+        }
+        return any
+    }
+
+    /** Asks the brain about a page the moment it has come up. Nothing it says is done before the page has been looked at again. */
+    private fun planAhead(m: Mission, page: Screen) {
+        m.ahead?.job?.cancel()
+        m.ahead = null
+        if (needsPicture(page, m) || Guard.handBack(page)) return
+        val a = Ahead(page)
+        m.ahead = a
+        a.job = scope.launch {
+            try {
+                gate.asked()
+                planner.draft(request(m, page, speaking = false, beenHere = null, doneCheck = false)) { a.moves.send(it) }
+                a.moves.close()
+            } catch (c: CancellationException) {
+                a.moves.close()
+                throw c
+            } catch (e: Exception) {
+                a.moves.close(e as? PlannerException ?: PlannerException(e.message.orEmpty()))
+            }
+        }
+    }
+
+    /**
+     * Gives a step time to show before anyone looks again. A screen that answers at once costs nothing
+     * more; an empty page with a spinner is waited for, as a person would.
+     */
+    private suspend fun land(m: Mission, before: Screen, act: Move) {
+        phone.waitQuiet()
+        val began = now()
+        var waited = false
+        m.newPage = false
+        while (Landing.opens(act)) {
+            val page = glance() ?: break
+            m.newPage = page.contentPrint != before.contentPrint
+            val spent = now() - began
+            val waits = when {
+                page.busy && page.namedCount < USABLE -> spent < LOAD_MS
+                page.contentPrint == before.contentPrint && !oneShot(act, before) -> spent < ANSWER_MS
+                else -> false
+            }
+            if (!waits) break
+            waited = true
+            delay(LAND_LOOK_MS)
+        }
+        if (waited) phone.waitQuiet()
+        m.actedAt = now()
+        m.lookAgains = 0
+    }
+
+    /** The screen now, only to look at. Null when it can't be read. */
+    private suspend fun glance(): Screen? = try {
+        phone.glance()
+    } catch (e: PhoneException) {
+        null
+    }
+
+    /** The screen now, for a step to go by. Null when it can't be read. */
+    private suspend fun lookNow(): Screen? = try {
+        phone.capture(includeImage = false)
+    } catch (e: PhoneException) {
+        null
+    }
+
+    /** The last step opened something by itself: "done" can be said before every part of the page is there. */
+    private fun openedByTouch(m: Mission): Boolean = m.history.lastOrNull { acts(it.first) }?.first.let { it is Move.Tap || it is Move.TapAt || it is Move.Launch }
+
+    /** For the log: which page it was, by numbers only, because what a page says can be private. */
+    private fun pageLine(screen: Screen, last: Screen?, m: Mission): String {
+        val query = m.history.lastOrNull { searched(it.first) != null }?.first?.let(::searched)
+        return "${screen.appLabel.substringBefore(" (").ifEmpty { "an unknown app" }} (${screen.namedCount} things, ${Landing.new(last, screen)} new" +
+            (if (query != null) ", ${Results.fitting(query, screen)} fit the search" else "") +
+            (if (screen.keyboard) ", keyboard open" else "") + (if (screen.busy) ", still loading" else "") + ")"
     }
 
     private suspend fun showsResults(query: String, before: Screen): Boolean {
@@ -2532,8 +2746,20 @@ class Pilot(
         }
         // The same search, or the same app opened again: the task is going in circles, so stop and ask.
         val openedJustNow = move is Move.Launch && lastAct?.first == move && lastAct.second.startsWith("ok")
+        // Once, the way back to results it has lost is fine: a tap that went wrong isn't a circle yet.
         if (!openedJustNow && message == null) repeatOf(move, m)?.let { again ->
             val what = EnglishLines.again()
+            val query = searched(move)
+            if (query != null && !m.redone) {
+                m.redone = true
+                if (!Results.on(query, screen)) {
+                    log("Not on the results any more, so $what once more")
+                    return@let
+                }
+                remember(m, move, "skipped: the results of this search are on the screen now. Pick from them, or scroll")
+                log("Skipped: the results of $what are on the screen already")
+                return false
+            }
             remember(m, move, "refused: $what was already done in this task")
             log("Going in circles: $what again, so I stopped")
             onStep(m.lines.head("Refused"), if (m.lines.telugu) m.lines.again() else "$what again")
@@ -2601,6 +2827,7 @@ class Pilot(
         show(AgentStatus(Phase.ACTING, m.lines.label(move), m.hearing), m.lines)
         val what = targetName(move, screen)
         return try {
+            touchedLine(move, screen, details)?.let { m.touched.add(it) }
             phone.perform(move, screen)
             m.unseenSend = false
             if (message != null && key != null) delivered(message, key, move, m, screen) else remember(m, move, "ok$what")
@@ -2647,11 +2874,11 @@ class Pilot(
     private fun repeatOf(move: Move, m: Mission): (Lines.() -> String)? {
         val query = searched(move)
         if (query != null) {
-            val again = m.history.any { (before, outcome) -> outcome.startsWith("ok") && !outcome.startsWith(SENT) && searched(before) == query }
+            val again = m.history.drop(m.circlesFrom).any { (before, outcome) -> outcome.startsWith("ok") && !outcome.startsWith(SENT) && searched(before) == query }
             return if (again) ({ searchingFor(query) }) else null
         }
         if (move is Move.Launch) {
-            for ((before, outcome) in m.history.asReversed()) {
+            for ((before, outcome) in m.history.drop(m.circlesFrom).asReversed()) {
                 if (!outcome.startsWith("ok")) continue
                 val app = opensApp(before) ?: continue
                 return if (app.equals(move.app, ignoreCase = true)) ({ openingAgain(move.app) }) else null
@@ -2712,6 +2939,16 @@ class Pilot(
         val name = screen.targetOf(move)?.name?.take(40)?.replace("\"", "'").orEmpty()
         return if (name.isEmpty()) "" else " (tapped \"$name\")"
     }
+
+    /** What a tap hits, for the log. In a chat or mail app only what kind of thing: its name is the message. */
+    private fun touchedLine(move: Move, screen: Screen, details: Veil): String? {
+        if (move !is Move.Tap && move !is Move.TapAt) return null
+        val e = screen.targetOf(move) ?: return "a place with nothing listed"
+        val name = if (Guard.isChatApp(screen.pkg)) "" else details.hide(e.name).replace(longNumber, "#").take(40)
+        return (if (name.isEmpty()) "a ${e.role}" else "\u201C$name\u201D") + if (e.ref.isEmpty()) "" else " (${e.ref})"
+    }
+
+    private val longNumber = Regex("\\d[\\d -]{2,}\\d")
 
     private fun remember(m: Mission, move: Move, outcome: String) {
         if (mission === m && !m.cancelled) m.history.add(move to outcome)

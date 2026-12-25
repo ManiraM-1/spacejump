@@ -109,6 +109,13 @@ class AccessibilityPhone(
 
     private fun bounds(): Rect = Rect(service.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds)
 
+    override suspend fun glance(): Screen {
+        val size = bounds()
+        val (roots, active) = roots(size)
+        awaitWindows()
+        return read(size, roots, active, includeImage = false, keep = false)
+    }
+
     override suspend fun capture(includeImage: Boolean): Screen {
         val size = bounds()
         val (roots, active) = roots(size)
@@ -122,7 +129,7 @@ class AccessibilityPhone(
         }
     }
 
-    private suspend fun read(size: Rect, roots: List<AccessibilityNodeInfo>, active: String, includeImage: Boolean): Screen {
+    private suspend fun read(size: Rect, roots: List<AccessibilityNodeInfo>, active: String, includeImage: Boolean, keep: Boolean = true): Screen {
         roots.forEach { checkPackage(it.packageName?.toString()) }
         val reading = withContext(Dispatchers.Default) { ScreenReader(size).read(roots) }
         awaitWindows()
@@ -130,8 +137,10 @@ class AccessibilityPhone(
         val pkgs = roots.map { it.packageName?.toString().orEmpty() }.filter { it.isNotEmpty() }.distinct()
         val pkg = active.ifEmpty { pkgs.firstOrNull().orEmpty() }
         val takenAt = SystemClock.elapsedRealtimeNanos()
-        readings[takenAt] = reading
-        while (readings.size > 4) readings.remove(readings.keys.first())
+        if (keep) {
+            readings[takenAt] = reading
+            while (readings.size > 4) readings.remove(readings.keys.first())
+        }
         val label = if (pkgs.size > 1) pkgs.joinToString(" and ") { labelOf(it) } + ", split screen" else labelOf(pkg)
         return Screen(
             widthPx = size.width(),
@@ -144,6 +153,7 @@ class AccessibilityPhone(
             takenAt = takenAt,
             pkgs = pkgs.ifEmpty { listOf(pkg) },
             hiddenNote = if (reading.elements.count { it.name.isNotBlank() } < HIDDEN_NAMED) describeHidden(roots) else null,
+            busy = reading.busy,
         )
     }
 
@@ -219,7 +229,7 @@ class AccessibilityPhone(
         return SplitState.isSplit(windowsNow(), b.width(), b.height())
     }
 
-    override suspend fun fingerprint(): Int = capture(includeImage = false).fingerprint
+    override suspend fun fingerprint(): Int = glance().fingerprint
 
     override suspend fun screenshot(): ByteArray? = shot(bounds())?.first
 

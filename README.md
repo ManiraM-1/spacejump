@@ -301,7 +301,8 @@ Run through this once after setup:
 - [ ] Say **"stop"**. The pill shows **Stopped**, then **Listening**.
 
 If a step fails, open SpaceJump's settings and tap **Session log** under **Help**. It shows
-what was heard, what the AI replied, and any error.
+what was heard, what the AI replied, the name of what was tapped, and any error. In chat apps
+the names are left out.
 
 ---
 

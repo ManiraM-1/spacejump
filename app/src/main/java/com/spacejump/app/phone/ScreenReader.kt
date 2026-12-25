@@ -13,6 +13,8 @@ class Reading(
     val elements: List<Element>,
     val nodes: Map<Int, AccessibilityNodeInfo>,
     val scroller: AccessibilityNodeInfo?,
+    /** A spinner is on screen: something is still loading. */
+    val busy: Boolean = false,
 )
 
 class ScreenReader(private val screen: Rect) {
@@ -20,6 +22,7 @@ class ScreenReader(private val screen: Rect) {
     private val nodes = mutableMapOf<Int, AccessibilityNodeInfo>()
     private var scroller: AccessibilityNodeInfo? = null
     private var scrollerArea = 0L
+    private var busy = false
 
     private var pkg = ""
 
@@ -31,7 +34,7 @@ class ScreenReader(private val screen: Rect) {
             pkg = root.packageName?.toString().orEmpty()
             visit(root, insideControl = false)
         }
-        return Reading(found.toList(), nodes.toMap(), scroller)
+        return Reading(found.toList(), nodes.toMap(), scroller, busy)
     }
 
     private fun visit(node: AccessibilityNodeInfo, insideControl: Boolean) {
@@ -48,6 +51,8 @@ class ScreenReader(private val screen: Rect) {
         }
 
         val cls = node.className?.toString()?.substringAfterLast('.') ?: ""
+        // A bar with a range shows how far something is, like a download or a video. One without only spins.
+        if (onScreen && cls == "ProgressBar" && node.rangeInfo.let { it == null || it.max <= it.min }) busy = true
         val editable = node.isEditable || cls.contains("EditText")
         val toggle = node.isCheckable
         val control = editable || toggle || node.isClickable || node.isLongClickable

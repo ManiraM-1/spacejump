@@ -139,7 +139,7 @@ class TalkBackTest {
      * started the task again with "అే" as a new command.
      */
     @Test fun replayEchoInTheOtherVersionIsSpaceJumpsOwnVoice() {
-        val saying = "I'll search YouTube for the Missamma channel, open it, and play its latest video."
+        val saying = "I'll search YouTube for the Nandini channel, open it, and play its latest video."
         val own = { t: String -> Echo.isEcho(t, saying) }
         assertTrue(Echo.anyVersion("అే", listOf("And?"), own))
     }

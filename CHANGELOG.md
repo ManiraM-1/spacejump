@@ -3,6 +3,25 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## It waits for the page, not for the clock · 25 December 2026 (not released)
+
+- "Play the newest video in that channel" went in circles. Many apps show an empty page first, only its
+  bars and a spinner, and fill it a second or more later. SpaceJump looked too early, so the AI saw only
+  the bars, tapped the search box again and lost the results.
+- After a step it now waits while the page says it is still loading, and while nothing has changed yet.
+  If the page fills while the AI is thinking, that plan is dropped and the AI is asked again at once.
+  A page that is there at once is not waited for.
+- Something that moved while the AI was thinking is tapped where it is now.
+- Losing the results by a wrong tap no longer counts as going in circles: the search runs once more. After
+  that it still stops and asks.
+- "Carry on" after it stopped starts with a clean slate, and no longer tells the AI that you did your part
+  when you didn't. It is understood when it's cut short, and in either language's line.
+- When Google's hearing doesn't answer in time, both speech models' lines go to the AI. Before, an English
+  line that seemed unfinished could push out a good Telugu one.
+- The session log says how many things the page showed, whether it was still loading, and what was tapped.
+  It doesn't say what else is on the page. In chat apps the name is left out, and long numbers always are.
+- A new check does a whole task in a pretend app with slow pages, on emulators, before and after this change.
+
 ## Allow restricted settings is always there · 25 December 2026 (not released)
 
 - **Settings > Allow restricted settings** now always shows under Accessibility on Android 13 and newer.
