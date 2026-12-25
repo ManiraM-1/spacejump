@@ -44,8 +44,9 @@ class LandCheck : BroadcastReceiver() {
             if (first) return Move.Search(app, query, "the rest")
             if (at(want.first()) != null) return Move.Finish("Done")
             if (s.keyboard) return Move.Type(query, submit = true, left = "the rest")
-            val next = want.drop(1).firstNotNullOfOrNull(::at) ?: at(query) ?: at("Search")
-            return next?.let { Move.Tap(it.id) } ?: Move.Back
+            want.drop(1).firstNotNullOfOrNull(::at)?.let { return Move.Tap(it.id) }
+            if (s.namedCount >= FULL) return Move.Scroll(Move.Dir.DOWN)
+            return (at(query) ?: at("Search"))?.let { Move.Tap(it.id) } ?: Move.Back
         }
     }
 
@@ -77,5 +78,7 @@ class LandCheck : BroadcastReceiver() {
 
     private companion object {
         const val TAG = "LandCheck"
+        /** A page with this many things has more on it than its bars, so what's missing may be further down. */
+        const val FULL = 12
     }
 }

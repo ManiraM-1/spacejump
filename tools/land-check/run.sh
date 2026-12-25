@@ -40,14 +40,14 @@ app() { # app APK
 }
 echo "ANDROID $(adb shell getprop ro.build.version.release)"
 if [ "${1:-}" = real ]; then
-  # The same in a real video app, where the image has one: search, open the first video. Only to look at.
+  # The same in a real video app, where the image has one: search, open the channel. Only to look at.
   adb shell pm grant com.google.android.youtube android.permission.POST_NOTIFICATIONS
   for v in before now; do
     [ $v = before ] && app old.apk || app app/build/outputs/apk/debug/app-debug.apk
     for n in 1 2 3; do
       adb shell am force-stop com.google.android.youtube
       adb shell input keyevent KEYCODE_HOME; sleep 2; adb logcat -c
-      adb shell "am broadcast -f 0x20 -n $PKG/.toy.LandCheck --es app YouTube --es query 'blender open movie' --es want 'Video player|views'" >/dev/null
+      adb shell "am broadcast -f 0x20 -n $PKG/.toy.LandCheck --es app YouTube --es query 'blender official channel' --es want 'Videos. VIDEOS|View Channel|Go to channel'" >/dev/null
       for i in $(seq 70); do adb logcat -d -s LandCheck | grep -q " END" && break; sleep 1; done
       adb logcat -d -v time -s LandCheck | sed 's/^[0-9-]* \([0-9:.]*\) I\/\([A-Za-z]*\) *([ 0-9]*): /\1 \2 /' > "$OUT/log"
       echo "==== real $v, time $n"; cut -c1-700 "$OUT/log"; echo "RESULT real $v, time $n: $(grep END "$OUT/log" | sed 's/.*END //')"
