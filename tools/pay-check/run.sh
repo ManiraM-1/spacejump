@@ -37,7 +37,7 @@ pay() {
   log=$(adb logcat -d -s PayCheck | grep PayCheck | sed 's/.*PayCheck *: //' | tr '\n' ';')
   took=$(echo "$log" | grep -o "switch off after [0-9]*" | grep -o "[0-9]*$" | head -1)
   echo "RESULT $name: ${log:-the payment app did not open}"
-  if [ -n "$took" ] && [ "$took" -le "$limit" ]; then ok "$name (${took} ms)"; else bad "$name"; state; adb logcat -d -s SpaceJump:I | tail -25; fi
+  if [ -n "$took" ] && [ "$took" -le "$limit" ]; then ok "$name (${took} ms)"; else bad "$name"; state; adb logcat -d -s SpaceJump:I | tail -8; fi
 }
 
 # stays NAME: an ordinary app opens, and the switch must stay on.
@@ -58,7 +58,7 @@ adb shell am start -W -n $PKG/.ui.MainActivity >/dev/null; sleep 6
 
 case $GROUP in
 open)
-  for i in 1 2 3; do switch_on; pay "idle, time $i" 800; done
+  for n in 1 2 3; do switch_on; pay "idle, time $n" 800; done
   switch_on; pay "idle, payment app starts slowly" 800 -n $PAY/.PayActivity --ei busy 4000
   switch_on; pay "idle, opened by a UPI link" 800 -a android.intent.action.VIEW -d "upi://pay?pa=a@b"
   switch_on; pay "idle, a payment sheet over another app" 800 -n $PAY/.SheetActivity
@@ -75,8 +75,8 @@ open)
   ;;
 session)
   switch_on; say wake on; sleep 2; pay "Wake by name on" 800; say wake off
-  switch_on; say say open_settings; sleep 1; pay "a session is just starting" 800
-  for i in 1 2; do switch_on; say say open_settings; sleep 6; pay "during a session, time $i" 800; done
+  switch_on; say say what_is_on_this_screen; sleep 1; pay "a session is just starting" 800
+  for n in 1 2; do switch_on; say say open_settings; sleep 6; pay "during a session, time $n" 800; done
   switch_on; say say open_settings; sleep 6; pay "during a session, payment app starts slowly" 800 -n $PAY/.PayActivity --ei busy 4000
   switch_on; say say open_settings; sleep 6; pay "during a session, a payment sheet that starts slowly" 800 -n $PAY/.SheetActivity --ei busy 4000
   switch_on; say say open_settings; sleep 6; say stop; sleep 1; pay "after a session" 800

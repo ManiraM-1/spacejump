@@ -3,6 +3,25 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## The payment switch-off can't be left behind · 25 December 2026 (not released)
+
+- Google Pay blocked a payment because an app's Accessibility was still on. On emulators the old code
+  failed in three ways: after SpaceJump crashed twice, its switch stayed on with nothing running to turn it
+  off; in a session it went off two seconds late; and a payment window that was slow to start kept it on
+  for over four seconds.
+- Now the switch goes off before anything else is done, and SpaceJump checks that it really went off. If
+  Android refuses, it asks again, and then tells you to do it by hand.
+- A payment app is recognised by its window's name, before the app itself answers. Asking the app happens
+  on its own thread, so a slow one no longer holds up the switch-off. WhatsApp still stays on for chats.
+- After an error of its own, SpaceJump turns its access off and says so. Turn it back on from the notice.
+- A speech model could be closed while it was still working when one session ended and the next began at
+  once, which can crash the app. It now waits.
+- **Copy report** says when the switch is on but SpaceJump isn't running behind it.
+- A phone that kills SpaceJump and doesn't start it again can still leave the switch on. No app can turn
+  itself off while it isn't running. **Settings > Help > Keep SpaceJump on** has the steps against that.
+- A new check opens a pretend payment app on emulators in every state: idle, in a session, after a crash,
+  a kill, an update and sleep.
+
 ## Correcting a task without the name · 25 December 2026 (not released)
 
 - With Wake by name on, a correction of the task that has just ended needs no name for 20 seconds: "send

@@ -498,7 +498,6 @@ class SpaceJumpService : AccessibilityService() {
         if (payments.protects(pkg)) return turnOffAccess(trigger = pkg)
         // A window's title needs no answer from the app. Asking the app itself does, and one that is still
         // starting can take seconds, so that happens on a thread of its own and never holds up the next event.
-        if (com.spacejump.app.BuildConfig.DEBUG && changed) android.util.Log.i("SpaceJump", "EVENT ${event.eventType} $pkg ${event.className} | " + windows.joinToString { "${it.type}:${it.title}" })
         if (changed) {
             watch.named()?.let { return turnOffAccess(trigger = it) }
             watch.look()
