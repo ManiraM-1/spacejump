@@ -39,6 +39,12 @@ class SentenceDesk(
     private val onNote: (String) -> Unit,
     /** What SpaceJump is waiting for an answer to, so Gemini can hear the sentence as that answer. */
     private val question: () -> Question? = { null },
+    /** Whether these words are only the agent's name: answered at once, with nothing to check. */
+    private val justMyName: (String) -> Boolean = { false },
+    /** Whether a sentence is for SpaceJump at all, when it only answers to its name. */
+    private val heeds: (List<String>, Boolean) -> Boolean = { _, _ -> true },
+    /** A sentence without the name that calls SpaceJump: "Bob, open YouTube" is as quick as "open YouTube". */
+    private val unaddressed: (String) -> String = { it },
 ) {
     companion object {
         /** After a used-up free allowance or no internet, Gemini rests a while. */
@@ -62,7 +68,13 @@ class SentenceDesk(
     fun sentence(audio: FloatArray, text: String, other: String?, english: String? = null, telugu: String? = null,
         /** What SpaceJump was saying when this sentence began, or null when it was quiet. */
         over: String? = null,
+        /** The sound of the agent's name is in it, whatever was written down. */
+        named: Boolean = false,
     ) {
+        if (!muted() && !soundsLikeMe(text, listOfNotNull(other)) && !heeds(listOfNotNull(text, other, english, telugu).distinct(), named)) {
+            onFinal("", emptyList(), null)
+            return
+        }
         val lines = guesses(english, telugu).ifEmpty { guesses(text, other) }
         val asked = question()
         if (asked != null) {
@@ -79,8 +91,13 @@ class SentenceDesk(
             }
         }
         val torn = asked != null && asked.settles(text) != null && asked.settles(listOfNotNull(text, other)) == null
+        val name = if (asked == null && !quick(text)) listOfNotNull(text, other).firstOrNull { justMyName(it) } else null
+        if (name != null) {
+            deliver(name, listOfNotNull(text, other) - name, null)
+            return
+        }
         if (audio.size < MIN_EAR_SAMPLES || (quick(text) && !torn)) {
-            if (waiting.isNotEmpty() && QuickCommand.match(text) in takesBack && !muted() && !soundsLikeMe(text, listOfNotNull(other))) {
+            if (waiting.isNotEmpty() && QuickCommand.match(unaddressed(text)) in takesBack && !muted() && !soundsLikeMe(text, listOfNotNull(other))) {
                 dropWaiting("you said \u201C${text.trim()}\u201D")
             }
             deliver(text, listOfNotNull(other), if (asked != null) SecondEar(++count, lines, overVoice = over != null) else null)
@@ -187,8 +204,9 @@ class SentenceDesk(
     }
 
     /** Words that are safe and quick to act on at once, even from the on-device model. */
-    private fun quick(text: String): Boolean {
-        if (text.isBlank()) return false
+    private fun quick(said: String): Boolean {
+        if (said.isBlank()) return false
+        val text = unaddressed(said)
         return QuickCommand.match(text) != null || FastPath.parse(text) != null ||
             Consent.parse(text) != null || ShortWords.onlyFiller(text)
     }

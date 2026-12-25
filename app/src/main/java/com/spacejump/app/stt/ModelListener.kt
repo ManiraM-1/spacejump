@@ -43,6 +43,15 @@ class ModelListener(
     private val question: () -> com.spacejump.app.agent.Question? = { null },
     /** The sentence that was waiting won't come after all. */
     private val onUnheard: (Long) -> Unit = {},
+    /** Whether these words are only the agent's name. */
+    private val justMyName: (String) -> Boolean = { false },
+    /** Whether a sentence is for SpaceJump at all, when it only answers to its name. */
+    private val heeds: (List<String>, Boolean) -> Boolean = { _, _ -> true },
+    /** A sentence without the name that calls SpaceJump. */
+    private val unaddressed: (String) -> String = { it },
+    /** Whether these words lack the name and need it. Then [nameSound] listens for it in the recording. */
+    private val missesName: (List<String>) -> Boolean = { false },
+    private val nameSound: ((FloatArray) -> Boolean)? = null,
 ) : Listening {
 
     /** Names of the apps on the phone, so Gemini can spell them right. */
@@ -150,6 +159,9 @@ class ModelListener(
         onFinal = onFinal,
         onNote = onNote,
         question = question,
+        justMyName = justMyName,
+        heeds = heeds,
+        unaddressed = unaddressed,
     )
 
     override fun dropWaiting() = desk.dropWaiting("you pressed Stop")
@@ -282,7 +294,13 @@ class ModelListener(
             onNote("$which: \u201C${heard.text.trim()}\u201D ($seconds s of speech, written in $ms ms" +
                 (heard.english?.let { e -> heard.telugu?.let { t -> "; English ${e.ms} ms, Telugu ${t.ms} ms" } } ?: "") + ")" +
                 (heard.other?.let { ", other model heard \u201C$it\u201D" } ?: ""))
-            desk.sentence(audio, heard.text.trim(), heard.other, heard.english?.text, heard.telugu?.text, over)
+            fun finish(named: Boolean) = desk.sentence(audio, heard.text.trim(), heard.other, heard.english?.text, heard.telugu?.text, over, named)
+            val sound = nameSound?.takeIf { !muted && missesName(listOfNotNull(heard.text, heard.other)) }
+            if (sound == null) finish(false)
+            else worker.execute {
+                val named = sound(audio)
+                main.post { if (running) finish(named) }
+            }
         }
     }
 

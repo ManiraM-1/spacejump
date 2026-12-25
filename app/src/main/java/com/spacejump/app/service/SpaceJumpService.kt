@@ -203,6 +203,7 @@ class SpaceJumpService : AccessibilityService() {
         awaitingCall = false
         val listener = speech ?: return
         val now = SystemClock.elapsedRealtime()
+        pilot?.calledByName()
         activity?.speech(now)
         if (listener is ModelListener) {
             listener.muted = muted
@@ -234,9 +235,21 @@ class SpaceJumpService : AccessibilityService() {
     }
 
     private fun answerCall() {
-        val callName = com.spacejump.app.data.ProfileStore.of(this).profile.callName
-        speaker?.say(if (callName != null) "Yes, $callName?" else "Yes?")
+        speaker?.say(com.spacejump.app.agent.EnglishLines.called(com.spacejump.app.data.ProfileStore.of(this).profile.callName))
     }
+
+    /** Listens for the name in sentences that were already recorded. */
+    private val nameEar by lazy {
+        com.spacejump.app.wake.NameEar(
+            open = { com.spacejump.app.wake.WakeModels.printer(this) },
+            taught = { com.spacejump.app.data.NameStore.of(this).taught },
+            note = { problem -> handler.post { SessionBus.add(problem) } },
+        )
+    }
+
+    /** The name the user gave the agent, while Wake by name is on. */
+    private fun agentName(): String? =
+        if (AppSettings(this).wakeByName) com.spacejump.app.data.NameStore.of(this).taught?.name else null
 
     /** The notice while the phone listens for [name], with a way to turn it off. Null takes it away. */
     private fun wakeNotice(name: String?) {
@@ -646,6 +659,8 @@ class SpaceJumpService : AccessibilityService() {
             // The profile stays on the phone: the AI gets labels like [phone number] in its place.
             planner = com.spacejump.app.profile.VeiledPlanner(planner, { profiles.veil }, com.spacejump.app.profile.Cover::paint),
             veil = { profiles.veil },
+            agentName = ::agentName,
+            userName = { profiles.profile.callName },
             scope = sessionScope,
             onStatus = { status ->
                 SessionBus.status.value = status
@@ -682,22 +697,28 @@ class SpaceJumpService : AccessibilityService() {
             statusOverlay.keepScreenOn(true)
         }
 
-        fun phoneListener(): SpeechListener = SpeechListener(
-            context = this,
-            language = settings.language,
-            onPartial = { text ->
+        val onPartialWords = { text: String ->
+            // Talk that isn't for an agent that waits for its name doesn't show on its bar.
+            if (!agent.missesName(listOf(text))) {
                 heardSpeech()
                 SessionBus.heard.value = text
                 statusOverlay.updateHeard(text)
                 agent.onHeard(text, final = false)
-            },
+            }
+        }
+
+        fun phoneListener(): SpeechListener = SpeechListener(
+            context = this,
+            language = settings.language,
+            onPartial = { text -> onPartialWords(text) },
             onFinal = { text, others ->
-                if (text.isNotBlank()) {
+                val forMe = text.isBlank() || agent.heeds(listOf(text) + others)
+                if (text.isNotBlank() && forMe) {
                     heardSpeech()
                     SessionBus.heard.value = text
                     statusOverlay.updateHeard(text)
                 }
-                agent.onHeard(text, final = true, alsoHeard = others)
+                agent.onHeard(if (forMe) text else "", final = true, alsoHeard = if (forMe) others else emptyList())
             },
             onProblem = { problem ->
                 SessionBus.add(problem)
@@ -720,12 +741,6 @@ class SpaceJumpService : AccessibilityService() {
             onSpeechEnd = { activity.speechEnded(SystemClock.elapsedRealtime()) },
         )
 
-        val onPartialWords = { text: String ->
-            heardSpeech()
-            SessionBus.heard.value = text
-            statusOverlay.updateHeard(text)
-            agent.onHeard(text, final = false)
-        }
         // The models know only English and Telugu. For any other language the phone's own recognizer
         // listens, whether they're downloaded or not.
         val modelLanguage = SpeechModels.languageFor(settings.language)
@@ -743,7 +758,7 @@ class SpaceJumpService : AccessibilityService() {
         // With a Google AI Studio key, Gemini hears each command too: the on-device model alone gets
         // accents and words like "biryani" wrong. The recording goes to Google with the key.
         val googleKey = SecretStore(this).geminiKey
-        val ear = googleKey.takeIf { it.isNotBlank() }?.let { com.spacejump.app.stt.core.GeminiEar(it, hide = { words -> profiles.veil.hideOwn(words) }) }
+        val ear = googleKey.takeIf { it.isNotBlank() }?.let { com.spacejump.app.stt.core.GeminiEar(it, hide = { words -> profiles.veil.hideOwn(words) }, called = ::agentName) }
         if (useModels) {
             SessionBus.add(
                 if (ear != null) "Gemini hears each command too (your Google key; commands are sent to Google)"
@@ -766,6 +781,11 @@ class SpaceJumpService : AccessibilityService() {
             },
             onWaiting = { sentence, lines, mayPlan -> agent.onGuess(sentence, lines, mayPlan) },
             onUnheard = { sentence -> agent.onUnheard(sentence) },
+            justMyName = agent::justMyName,
+            heeds = agent::heeds,
+            unaddressed = agent::unaddressed,
+            missesName = agent::missesName,
+            nameSound = { audio -> nameEar.heard(audio) },
             question = { agent.question },
             onProblem = { problem ->
                 SessionBus.add(problem)
@@ -849,10 +869,11 @@ class SpaceJumpService : AccessibilityService() {
         }
 
         // The phone itself says the user's name. No AI is involved.
-        if (!woken) voice.say(profiles.profile.callName?.let { "Hi $it, I'm listening." } ?: "I'm listening.")
+        if (!woken) voice.say(com.spacejump.app.agent.EnglishLines.greeting(profiles.profile.callName, agentName()))
         SessionBus.running.value = true
         scanStats.summary() // Counts this session's checks only.
         SessionBus.add("Session started, SpaceJump ${com.spacejump.app.BuildConfig.VERSION_NAME}, with ${main.name}" + (backup?.let { ", backup ${it.name}" } ?: ""))
+        SessionBus.add(if (woken) "Started by its name" else "Started by hand. ${WakeWatch.report(this, wake)}")
         SessionBus.add("Payment app list ready in $listMs ms")
         SessionBus.add(
             "Keys: OpenRouter ${ApiKeys.describe(keys.openRouter, ApiKeys.Kind.OPENROUTER)}" +
@@ -1044,6 +1065,7 @@ class SpaceJumpService : AccessibilityService() {
         activity = null
         speech?.stop()
         speech = null
+        nameEar.close()
         speaker?.shutdown()
         speaker = null
         pilot?.shutdown()

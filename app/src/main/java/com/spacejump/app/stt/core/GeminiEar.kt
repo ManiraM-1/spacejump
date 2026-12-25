@@ -31,6 +31,8 @@ class GeminiEar(
     timeoutMs: Long = TIMEOUT_MS,
     /** Swaps the user's saved details for their labels in every word that goes along with the recording. */
     private val hide: (String) -> String = { it },
+    /** The name the user gave SpaceJump, so it is written the way they spell it. */
+    private val called: () -> String? = { null },
 ) {
     /** Why a hearing failed: only a used-up allowance or no internet is a reason to stop asking for a while. */
     enum class Trouble { QUOTA, NETWORK, SLOW, OTHER }
@@ -63,7 +65,7 @@ class GeminiEar(
                 "contents", JSONArray().put(
                     JSONObject().put(
                         "parts", JSONArray()
-                            .put(JSONObject().put("text", prompt(guesses.map(hide), apps, englishOnly, question?.let(hide))))
+                            .put(JSONObject().put("text", prompt(guesses.map(hide), apps, englishOnly, question?.let(hide), called())))
                             .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "audio/wav").put("data", Base64.getEncoder().encodeToString(wav(audio)))))
                     )
                 )
@@ -118,7 +120,7 @@ class GeminiEar(
         const val MAX_TIMEOUT_MS = 6000L
         private const val MAX_APPS = 80
 
-        fun prompt(guesses: List<String>, apps: List<String>, englishOnly: Boolean, question: String? = null): String = buildString {
+        fun prompt(guesses: List<String>, apps: List<String>, englishOnly: Boolean, question: String? = null, called: String? = null): String = buildString {
             if (question == null) append("The recording is a short voice command spoken to SpaceJump, an assistant that works the user's Android phone. ")
             else append("SpaceJump, an assistant that works the user's Android phone, had just asked the user: \"").append(question.replace("\"", "'")).append("\". The recording is their answer, often only a word or two. ")
             append("The speaker has an Indian accent")
@@ -134,6 +136,7 @@ class GeminiEar(
                 append("A weak on-device recognizer guessed: \"").append(lines.firstOrNull().orEmpty()).append("\". It is often wrong; trust what you hear. ")
             }
             if (apps.isNotEmpty() && question == null) append("Apps on the phone: ").append(apps.take(MAX_APPS).joinToString(", ")).append(". ")
+            called?.takeIf { it.isNotBlank() }?.let { append("The user has named the assistant \"").append(it.replace("\"", "'")).append("\" and may call it so: when that name is said, spell it like this. ") }
             append("Write exactly what was said. English words in English letters, Telugu words in Telugu script, app names as listed. ")
             if (!englishOnly) append("Set telugu to true when the sentence is Telugu, also with many English words in it; false when it's an English sentence, even with Telugu names. ")
             append("Don't answer or carry out the command, only write it down. ")

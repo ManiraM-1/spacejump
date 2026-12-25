@@ -15,6 +15,8 @@ class NameSpotter(
     private val finder: SentenceFinder,
     private val printer: SoundPrinter,
     private val taught: TaughtName,
+    /** Someone stopped speaking without the name being recognised: how close the nearest moment came. */
+    private val onMissed: (Float) -> Unit = {},
     private val sureness: () -> Sureness,
 ) {
     sealed interface Event {
@@ -36,6 +38,8 @@ class NameSpotter(
     private var closest = 0f
     private var settling = 0
     private val after = ArrayList<FloatArray>()
+    /** The nearest anything in this voice came to the name, for [onMissed]. */
+    private var nearest = Float.MAX_VALUE
 
     fun reset() {
         finder.reset()
@@ -49,6 +53,7 @@ class NameSpotter(
         recent.forEach { it.clear() }
         filled = 0
         called = false
+        nearest = Float.MAX_VALUE
         after.clear()
     }
 
@@ -68,6 +73,10 @@ class NameSpotter(
             return null
         }
         if (finder.speaking) return take(frame)
+        if (nearest != Float.MAX_VALUE) {
+            onMissed(nearest)
+            nearest = Float.MAX_VALUE
+        }
         lead.addLast(frame)
         while (lead.size > LEAD_FRAMES) lead.removeFirst()
         return null
@@ -104,6 +113,7 @@ class NameSpotter(
         val order = best.indices.sortedBy { best[it] }
         val first = best[order[0]]
         val second = best.getOrElse(order.getOrElse(1) { 0 }) { first }
+        if (first < nearest) nearest = first
         val want = sureness()
         val opening = paths[order[0]].began <= OPENING_STEPS
         val limit = if (opening || want == Sureness.EASY) want.first else minOf(want.first, Sureness.STRICT.first)

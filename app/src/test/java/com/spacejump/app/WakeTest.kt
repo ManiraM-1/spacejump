@@ -1,6 +1,7 @@
 package com.spacejump.app
 
 import com.spacejump.app.stt.core.Endpointer
+import com.spacejump.app.wake.NameInSpeech
 import com.spacejump.app.wake.NameSpotter
 import com.spacejump.app.wake.Path
 import com.spacejump.app.wake.Sample
@@ -113,6 +114,25 @@ class WakeTest {
         val seconds = heard.command!!.size / RATE
         // The whole command, a moment before it, and the quiet that ended it.
         assertTrue("$seconds s", seconds in 1.5..2.6)
+    }
+
+    @Test fun theNameIsFoundInASentenceAlreadyRecorded() {
+        val command = join(tone(4, 0.5), tone(3, 0.5), tone(5, 0.5))
+        val ear = NameInSpeech(Tones(), teach())
+        assertTrue("first", ear.heard(join(quiet(0.3), name(1.1), command, quiet(0.6))))
+        assertTrue("last", ear.heard(join(quiet(0.3), command, name(), quiet(0.6))))
+        assertFalse("not there", ear.heard(join(quiet(0.3), talk, command, quiet(0.6))))
+    }
+
+    @Test fun aMissedCallLeavesItsDistanceForTheLog() {
+        val missed = ArrayList<Float>()
+        val spotter = NameSpotter(Endpointer(endSilenceMs = NameSpotter.END_SILENCE_MS), Tones(), teach(), { missed.add(it) }) { Sureness.NORMAL }
+        for (sound in listOf(talk, name())) {
+            val all = join(quiet(0.6), sound, quiet(1.2))
+            for (at in 0..all.size - Endpointer.FRAME step Endpointer.FRAME) spotter.feed(all.copyOfRange(at, at + Endpointer.FRAME))
+        }
+        assertEquals("the talk, not the call", 1, missed.size)
+        assertTrue("$missed", missed[0] > Sureness.NORMAL.first)
     }
 
     @Test fun oneSampleAloneIsNotEnough() {

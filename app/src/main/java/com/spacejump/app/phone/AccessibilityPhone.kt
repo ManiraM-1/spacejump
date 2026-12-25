@@ -66,6 +66,22 @@ class AccessibilityPhone(
         }
     }
 
+    /**
+     * While one app gives way to another, Android names no app in front for a moment. That moment is
+     * waited out here, and [checkWindows] still has the last word: a protected app ends everything at
+     * once, and a screen that stays unknown is still refused.
+     */
+    private suspend fun awaitWindows() {
+        val until = SystemClock.elapsedRealtime() + WINDOWS_WAIT_MS
+        while (SystemClock.elapsedRealtime() < until) {
+            val active = frontPackage()
+            val apps = appPackages()
+            if (invalid || payments.protects(active) || apps.any(payments::protects) || payments.permits(active, apps)) break
+            delay(WINDOWS_LOOK_MS)
+        }
+        checkWindows()
+    }
+
     private fun checkPackage(pkg: String?) {
         if (payments.protects(pkg)) stopForPayment(protectedApp = true)
         if (pkg.isNullOrBlank()) throw PhoneException("Unknown app")
@@ -93,10 +109,10 @@ class AccessibilityPhone(
     override suspend fun capture(includeImage: Boolean): Screen {
         val size = bounds()
         val (roots, active) = roots(size)
-        checkWindows()
+        awaitWindows()
         roots.forEach { checkPackage(it.packageName?.toString()) }
         val reading = withContext(Dispatchers.Default) { ScreenReader(size).read(roots) }
-        checkWindows()
+        awaitWindows()
         if (Guard.paymentScreen(reading.elements)) stopForPayment()
         val pkgs = roots.map { it.packageName?.toString().orEmpty() }.filter { it.isNotEmpty() }.distinct()
         val pkg = active.ifEmpty { pkgs.firstOrNull().orEmpty() }
@@ -215,7 +231,7 @@ class AccessibilityPhone(
     }
 
     override suspend fun perform(move: Move, screen: Screen) {
-        checkWindows()
+        awaitWindows()
         screen.pkgs.forEach(::checkPackage)
         if (Guard.paymentAction(move, screen)) stopForPayment()
         when (move) {
@@ -310,7 +326,7 @@ class AccessibilityPhone(
     var aside: ((Boolean) -> Unit)? = null
 
     private suspend fun stroke(path: Path, ms: Long) {
-        checkWindows()
+        awaitWindows()
         val moved = aside
         if (moved != null) {
             withContext(Dispatchers.Main) { moved(true) }
@@ -603,6 +619,7 @@ class AccessibilityPhone(
             if (i >= 0) entry = nodes[i]
         }
         val found = entry ?: throw PhoneException("Opened $name, but no search bar showed on its first screen. Find the search on the screen")
+        awaitWindows()
         checkNode(found)
         if (!found.isEditable && !clickNode(found)) {
             val r = Rect()
@@ -760,7 +777,7 @@ class AccessibilityPhone(
         for (attempt in 1..3) {
             val wait = SHOT_GAP_MS - (SystemClock.elapsedRealtime() - lastShotAt)
             if (wait > 0) delay(wait)
-            checkWindows()
+            awaitWindows()
             val bitmap = try {
                 grab()
             } catch (e: ShotFailed) {
@@ -835,6 +852,9 @@ class AccessibilityPhone(
         const val SHOT_GAP_MS = 350L
         /** The screen counts as settled after this long with no accessibility events... */
         const val QUIET_GAP_MS = 200L
+        /** How long Android may take to name the app in front while one app gives way to another. */
+        const val WINDOWS_WAIT_MS = 800L
+        const val WINDOWS_LOOK_MS = 40L
         /** How long typing waits for a field that a tap has just opened. */
         const val FIELD_WAIT_MS = 2500L
         /** Time for Android to see SpaceJump's windows as moved aside before the touch lands. */

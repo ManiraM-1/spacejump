@@ -58,6 +58,10 @@ class Pilot(
     private val gate: EarlyGate = EarlyGate(sharedKey = false, clock = clock),
     /** The user's saved details: moves carry only their labels until they run. */
     private val veil: () -> Veil = { Veil.NONE },
+    /** The name the user gave the agent, null when they gave none. */
+    private val agentName: () -> String? = { null },
+    /** What to call the user, when they said. */
+    private val userName: () -> String? = { null },
 ) {
     companion object {
         /** Rounds for one task (or one step of a longer goal) with no finish: then it stops and says what got done. */
@@ -84,6 +88,8 @@ class Pilot(
         const val MAX_HUSH_MS = 8000L
         /** After a pause that turned out to be noise, more noise is ignored for this long. */
         const val NOISE_QUIET_MS = 5000L
+        /** After a question or its name, how long the user may take to answer without saying the name again. */
+        const val REPLY_WINDOW_MS = 10_000L
         /** After a "no", the next sentence still counts as a fix to the same task for this long. */
         const val FIX_WINDOW_MS = 30_000L
         /** Finished tasks stay in the model's view for this long, so "close it" or "I asked you to" make sense. */
@@ -179,6 +185,8 @@ class Pilot(
         var stuckRounds = 0
         /** The user said "no": the next sentence fixes this task, even a little later. */
         var waitingFix = false
+        /** It gave up and asked for another way: what the user says next is that. */
+        var asksBack = false
         /** Finish was refused once because the screen hadn't changed yet. */
         var finishChecked = false
         /** The finish that waited for a check, and the tap it followed, so that tap isn't simply repeated. */
@@ -465,7 +473,7 @@ class Pilot(
             !mayPlan || lines.isEmpty() -> return
             !first || early != null -> "an earlier sentence is still being checked"
             running != null || live != null || asking != null || countingDown || holdOn -> "a task is running"
-            lines.any(::needsNoBrain) || lines.all(Utterance::unfinished) -> return
+            lines.any { needsNoBrain(unaddressed(it)) || named?.alone(it) == true } || lines.all(Utterance::unfinished) -> return
             else -> gate.closed()
         }
         if (why != null) {
@@ -527,7 +535,7 @@ class Pilot(
             allApps = if (!Telugu.mentions(all, appWords)) emptyList() else apps.map { it.label }.sorted().take(150),
             guesses = if (one) emptyList() else e.lines, englishOnly = !speaksTelugu,
             memory = memory.relevant(all).map { it.line }, steps = task?.goalSteps?.toList().orEmpty(), stepAt = task?.stepAt ?: 0,
-            learning = memory.learning,
+            learning = memory.learning, agentName = agentName(),
         )
         gate.asked()
         try {
@@ -578,7 +586,7 @@ class Pilot(
 
     fun onHeard(text: String, final: Boolean, alsoHeard: List<String> = emptyList(), ear: SecondEar? = null) {
         if (!final) {
-            hear(text, final = false, alsoHeard)
+            if (!missesName(listOf(text))) hear(unaddressed(text), final = false, alsoHeard)
             return
         }
         if (ear != null && beingChecked.remove(ear.sentence)) {
@@ -588,8 +596,10 @@ class Pilot(
         spokenIn(ear) {
             if (asking != null && answered(text.trim(), alsoHeard, ear, answer)) return@spokenIn
             answer?.job?.cancel()
+            if (text.isNotBlank()) calledAt = null
+            if (called(text, alsoHeard, ear)) return@spokenIn
             offered = checkEarly(text, ear)
-            hear(text, final = true, alsoHeard)
+            hear(unaddressed(text), final = true, alsoHeard.map(::unaddressed))
             dropEarly(offered, "it wasn't needed")
             offered = null
         }
@@ -598,13 +608,109 @@ class Pilot(
     /** Handles a sentence with what [ear] knows of it: its language, and the guesses for it when Gemini gave no words. */
     private fun spokenIn(ear: SecondEar?, handle: () -> Unit) {
         nextTelugu = ear?.telugu == true
-        nextGuesses = if (ear != null && !ear.answered && ear.lines.size > 1) ear.lines else emptyList()
+        nextGuesses = if (ear != null && !ear.answered && ear.lines.size > 1) ear.lines.map(::unaddressed) else emptyList()
         try {
             handle()
         } finally {
             nextTelugu = false
             nextGuesses = emptyList()
         }
+    }
+
+    private var nameFor: Pair<String, AgentName>? = null
+
+    /** The agent's name, ready to look for in what is said. */
+    private val named: AgentName?
+        get() {
+            val name = agentName()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            return (nameFor?.takeIf { it.first == name } ?: (name to AgentName(name)).also { nameFor = it }).second
+        }
+
+    /** [line] without the agent's name, where the name only calls it. */
+    fun unaddressed(line: String): String = named?.without(line) ?: line
+
+    /** Whether [line] only calls the agent, going by what is being talked about now. */
+    fun justMyName(line: String): Boolean {
+        val name = named ?: return false
+        if (live != null || asking != null) return false
+        return !awaitsReply() && name.alone(line)
+    }
+
+    /** The task isn't over between the two of them: it waits for the user's part, for a correction, or for the answer to its question. */
+    private fun awaitsReply(): Boolean {
+        val m = mission ?: return false
+        if (running != null || m.cancelled) return false
+        val ended = m.endedAt ?: return false
+        return resumable() === m || (m.waitingFix && now() - ended < FIX_WINDOW_MS) ||
+            ((m.asksBack || m.answer?.trimEnd()?.endsWith("?") == true) && sinceSpoken(ended) < REPLY_WINDOW_MS)
+    }
+
+    /** How long the user has had to reply to what was said at [at]: the time SpaceJump itself still spoke doesn't count. */
+    private fun sinceSpoken(at: Long): Long = if (saying != null) 0 else now() - maxOf(at, quietSince)
+
+    /** Its name was called with nothing after it, so the next sentence is for it. */
+    private var calledAt: Long? = null
+
+    fun calledByName() {
+        calledAt = now()
+    }
+
+    /** A command is being carried out without a task: closing the apps. */
+    private var closing = false
+
+    /** In the middle of something nobody has to say the name: a task runs, or waits for the user. */
+    private fun inTheMiddle(lines: List<String>): Boolean =
+        running != null || asking != null || countingDown || holdOn || closing || live != null || beingChecked.isNotEmpty() || awaitsReply() ||
+            calledAt?.let { sinceSpoken(it) < REPLY_WINDOW_MS } == true ||
+            // Its voice can always be stopped.
+            (saying != null && lines.any { QuickCommand.match(it).let { c -> c == QuickCommand.STOP || c == QuickCommand.QUIET } })
+
+    /**
+     * Whether these words need the name and none of them has it. Someone who gave the agent a name wants it
+     * to start something only when called. Without a name this is never so.
+     */
+    fun missesName(lines: List<String>): Boolean {
+        val name = named ?: return false
+        return !inTheMiddle(lines) && lines.none(name::calls)
+    }
+
+    /**
+     * Whether a finished sentence is for the agent. [lines] are the phone's ways of writing it, and
+     * [byVoice] says that the name's own sound was in it. One that isn't is dropped here, on the phone.
+     */
+    fun heeds(lines: List<String>, byVoice: Boolean = false): Boolean {
+        val name = named ?: return true
+        if (missesName(lines) && !byVoice) {
+            // How it began shows a name written down wrong, and no more of other people's talk than that.
+            val began = lines.filter { it.isNotBlank() }.joinToString(" or ") { "\u201C${Words.of(it).take(2).joinToString(" ")}\u2026\u201D" }
+            log("Ignored: \u201C${agentName()}\u201D wasn't said, and nothing was going on. It began $began")
+            return false
+        }
+        if (byVoice && lines.none(name::calls)) log("Heard \u201C${agentName()}\u201D by its sound")
+        calledAt = null
+        return true
+    }
+
+    /**
+     * The user only called the agent by its name: it answers at once and leaves everything as it is, a
+     * running task too. False when they said more, or when the name may be the answer to a question
+     * ("Who should I message?"), as a contact can have the same name.
+     */
+    private fun called(text: String, others: List<String>, ear: SecondEar?): Boolean {
+        // With Gemini's words there is one text to go by. Without them either of the phone's two may have it.
+        val heard = justMyName(text) || (ear?.answered != true && !needsNoBrain(text) && others.any(::justMyName))
+        if (!heard) return false
+        if (countingDown) abandonCountdown()
+        dropEarly(early, "you only called me")
+        early = null
+        val l = linesNow(text)
+        val answer = l.called(userName())
+        log("Heard: $text (my name)")
+        say(answer, always = true)
+        calledByName()
+        release()
+        tick()
+        return true
     }
 
     private fun hear(text: String, final: Boolean, alsoHeard: List<String>) {
@@ -674,8 +780,8 @@ class Pilot(
 
     /** A command typed instead of spoken. It is always a whole sentence and needs no guessing. */
     fun onTyped(text: String) {
-        val typed = text.trim()
-        if (typed.isEmpty()) return
+        if (text.isBlank() || (asking == null && called(text.trim(), emptyList(), null))) return
+        val typed = if (asking == null) unaddressed(text.trim()) else text.trim()
         dropEarly(early, "a typed command came first")
         early = null
         if (asking != null) {
@@ -1087,6 +1193,7 @@ class Pilot(
             current.problem = null
             current.problemShown = null
             current.waitingFix = false
+            current.asksBack = false
             current.finishChecked = false
             current.heldAfter = null
             current.pausedAt = null
@@ -1276,11 +1383,11 @@ class Pilot(
         }
         log("Command: $heard")
         if (command == QuickCommand.CLOSE_ALL) {
-            replaceJob { closeAll(heard, l) }
+            replaceJob { whileClosing { closeAll(heard, l) } }
             return
         }
         if (command == QuickCommand.CLOSE_APP) {
-            replaceJob { closeApp(heard, l) }
+            replaceJob { whileClosing { closeApp(heard, l) } }
             return
         }
         if (move == null) return
@@ -1302,6 +1409,15 @@ class Pilot(
     private fun couldnt(e: Exception, l: Lines): AgentStatus {
         log("${EnglishLines.couldnt}: ${e.message}")
         return AgentStatus(Phase.ERROR, l.couldnt, if (l.telugu) "" else e.message ?: "")
+    }
+
+    private suspend fun whileClosing(work: suspend () -> Unit) {
+        closing = true
+        try {
+            work()
+        } finally {
+            closing = false
+        }
     }
 
     /** "Close everything": the recent apps screen, then its Clear all button (with the countdown), then home. */
@@ -1428,6 +1544,7 @@ class Pilot(
             onStep(m.lines.head("Not done"), e.approval.shown)
             show(AgentStatus(Phase.DONE, if (e.timedOut) m.lines.noAnswer else m.lines.notDone, e.approval.shown), m.lines)
         } catch (e: Halt) {
+            m.asksBack = e.title == EnglishLines.gaveUp
             say(if (e.title == EnglishLines.gaveUp) m.lines.gaveUpAloud else e.shown)
             fail(m, e.title, e.message ?: "", e.shownTitle, e.shown)
         } catch (e: PlannerException) {
@@ -1700,6 +1817,12 @@ class Pilot(
         }
         val apps = appList ?: phone.installedApps().also { appList = it }
         val found = if (apps.isEmpty()) null else AppMatch.find(name, apps)
+        if (found != null && found !is AppMatch.Result.Found) otherGuess(m, apps)?.let { (said, other) ->
+            log("Quick path: \u201C$name\u201D isn't an app on this phone, but the other guess, \u201C$said\u201D, names one")
+            m.alsoHeard = listOf(m.hearing)
+            m.hearing = said
+            return quickPath(m, other, budget)
+        }
         if (found != null && found !is AppMatch.Result.Found) {
             log("Quick path: \u201C$name\u201D isn't an app on this phone, asking the model")
             return false
@@ -1727,6 +1850,19 @@ class Pilot(
         m.note = EnglishLines.did()
         m.noteShown = m.lines.did()
         return true
+    }
+
+    /**
+     * The same sentence as the other speech model wrote it, when it asks for an app that is on this phone.
+     * One model knows only English and the other only Telugu, so the app's name can be right in just one.
+     */
+    private fun otherGuess(m: Mission, apps: List<AppMatch.App>): Pair<String, FastPath.Ask>? {
+        val fits = m.alsoHeard.mapNotNull { said ->
+            val ask = FastPath.parse(said) ?: return@mapNotNull null
+            val name = if (ask is FastPath.Ask.Open) ask.app else (ask as FastPath.Ask.Search).app
+            (AppMatch.find(name, apps) as? AppMatch.Result.Found)?.let { Triple(it.app.pkg, said, ask) }
+        }
+        return fits.takeIf { it.map { f -> f.first }.distinct().size == 1 }?.first()?.let { it.second to it.third }
     }
 
     /** The newest step that touched the phone went through. */
@@ -1988,7 +2124,7 @@ class Pilot(
             guesses = if (two) m.guesses else emptyList(), englishOnly = !speaksTelugu, telugu = m.lines.telugu,
             memory = memory.relevant(all).map { it.line }, steps = m.goalSteps.toList(), stepAt = m.stepAt,
             typed = m.typedGoal, learning = memory.learning, stuck = m.stuckRounds >= STRONGER_AFTER,
-            doneCheck = doneCheck,
+            doneCheck = doneCheck, agentName = agentName(),
         )
     }
 

@@ -22,6 +22,9 @@ import com.spacejump.app.wake.Sureness
 import com.spacejump.app.wake.TaughtName
 import com.spacejump.app.wake.WakeModels
 import com.spacejump.app.wake.WakeRules
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
@@ -93,6 +96,7 @@ class WakeWatch(
     /** Looks at how things are now, and starts or stops listening to match. Safe to call at any time. */
     fun sync() {
         if (!settings.wakeByName || turningOff()) {
+            noted(if (turningOff()) "accessibility was being turned off" else "it was turned off")
             stop()
             return
         }
@@ -115,6 +119,7 @@ class WakeWatch(
             if (!(name == null && rules.inSession)) notice(name)
             noticeFor = name
         }
+        noted(rules.resting)
         if (called) return
         if (!rules.listen) close() else if (SystemClock.elapsedRealtime() >= notBefore) open(taught!!)
     }
@@ -163,7 +168,12 @@ class WakeWatch(
         opener.execute {
             val made = runCatching {
                 val prints = WakeModels.printer(context)
-                Ear(taught, prints, NameSpotter(WakeModels.finder(context), prints, taught) { Sureness.of(settings.wakeSureness) })
+                val spotter = NameSpotter(
+                    WakeModels.finder(context), prints, taught,
+                    onMissed = { closeness -> main.post { missed(closeness) } },
+                    sureness = { Sureness.of(settings.wakeSureness) },
+                )
+                Ear(taught, prints, spotter)
             }
             main.post {
                 val fresh = made.getOrNull()
@@ -224,8 +234,43 @@ class WakeWatch(
     /** Tries again later, each time further apart, so a phone that says no isn't asked all day. */
     private fun failed(why: String) {
         failures++
+        trouble = why
         notBefore = SystemClock.elapsedRealtime() + minOf(RETRY_MS shl minOf(failures, 6), LONGEST_RETRY_MS)
         if (failures <= LOGGED_FAILURES) SessionBus.add("Wake by name: $why")
+    }
+
+    /** When listening began and why it ended, the last few times. Only for the log. */
+    private val times = ArrayDeque<String>()
+    private var restingFor: String? = ""
+    private var voices = 0
+    private var nearest = Float.MAX_VALUE
+    private var trouble: String? = null
+
+    private fun noted(why: String?) {
+        if (why == restingFor) return
+        restingFor = why
+        val at = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        times.addLast(if (why == null) "$at listening" else "$at resting, $why")
+        while (times.size > TIMES_KEPT) times.removeFirst()
+    }
+
+    private fun missed(closeness: Float) {
+        voices++
+        if (closeness < nearest) nearest = closeness
+    }
+
+    /** What happened since the last session, in one line. */
+    private fun summary(): String {
+        val limit = Sureness.of(settings.wakeSureness)
+        val heard = when {
+            voices == 0 -> "heard no voice"
+            else -> "heard $voices voice${if (voices == 1) "" else "s"}, the closest to the name was ${"%.2f".format(Locale.US, nearest)} and it takes under ${"%.2f".format(Locale.US, limit.first)}"
+        }
+        val line = times.joinToString("; ") + ". While listening it $heard" + (trouble?.let { ". Last problem: $it" } ?: "")
+        voices = 0
+        nearest = Float.MAX_VALUE
+        trouble = null
+        return line
     }
 
     private fun wake(event: NameSpotter.Event.Called) {
@@ -257,6 +302,19 @@ class WakeWatch(
     }
 
     companion object {
+        private const val TIMES_KEPT = 5
+
+        /** Whether the name could have started a session, and what became of it, for the session log. */
+        fun report(context: Context, watch: WakeWatch?): String {
+            val settings = AppSettings(context)
+            if (!settings.wakeByName) return "Wake by name is off"
+            fun yes(fact: Boolean) = if (fact) "yes" else "no"
+            return "Wake by name is on. Name taught: ${yes(NameStore.of(context).taught != null)}, " +
+                "download ready: ${yes(WakeModels.ready(context))}, " +
+                "microphone allowed: ${yes(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)}. " +
+                (watch?.summary() ?: "It wasn't started")
+        }
+
         /** A second phone feature that listens for "Hey Google" and the like. It shares the microphone. */
         private const val HOTWORD = 1999
         private const val LOOK_EVERY_MS = 2_000L

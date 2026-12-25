@@ -15,10 +15,18 @@ object RecentsScreen {
     fun clearAll(screen: Screen): Element? {
         val buttons = screen.elements.filter { !it.editable && !it.toggle }
         for (name in names) {
-            buttons.firstOrNull { Words.of(it.name) == name || Words.of(it.ref) == name }?.let { return it }
+            buttons.firstOrNull { said(it) == name || Words.of(it.ref) == name }?.let { return it }
         }
         return null
     }
+
+    /** A button's name. Some phones write what it is into it as well: "Clear all , button". */
+    private fun said(e: Element): List<String> {
+        val words = Words.of(e.name)
+        return if (words.size > 1 && words.last() == Words.of(ROLE).single()) words.dropLast(1) else words
+    }
+
+    private const val ROLE = "button"
 
     /** What the recent apps screen showed, for the session log when no button was found. */
     fun describe(screen: Screen): String =

@@ -34,6 +34,9 @@ Please update before reporting.
   too, with the screen on and unlocked. The sound is compared on the phone with the pattern of
   the name, kept in memory for seconds and never stored or sent. After the name, a normal
   session starts. The name's pattern is encrypted on the phone; the recordings are not kept.
+  The name as it is written goes to the AI and to Google's hearing with your commands, so that it
+  knows what it is called. In a session, speech without the name is dropped on the phone, unless a
+  task is running or waiting for the user.
 - **Your profile** is encrypted with its own Android Keystore key and left out of backups. Its
   details are swapped for labels in AI requests, the words sent with your voice to Google, and
   the session log, and painted over in screenshots where SpaceJump finds them. It can miss a

@@ -35,6 +35,9 @@ interface Lines {
     /** The heading of a line in the app's list of steps, by its English name. */
     fun head(name: String): String
 
+    /** The answer to its own name. [user] is what to call the user, when they said. */
+    fun called(user: String?): String
+
     // How a task ended.
     val done: String
     fun doneAll(steps: Int): String
@@ -162,6 +165,13 @@ object EnglishLines : Lines {
 
     override val thinking = "Thinking"
     override val answer = "Answer"
+    override fun called(user: String?) = if (user != null) "Yes, $user?" else "Yes?"
+    /** The first words of a session. An [agent] with a name says that it answers to it. */
+    fun greeting(user: String?, agent: String?): String = when {
+        agent != null -> (if (user != null) "Hi $user, say " else "Say ") + "$agent, and then what you need."
+        user != null -> "Hi $user, I'm listening."
+        else -> "I'm listening."
+    }
     override fun label(move: Move) = move.label
 
     private val going = listOf("Opening ", "Searching ", "Splitting screen with ", "Closing ")
@@ -349,6 +359,7 @@ object TeluguLines : Lines {
 
     override val thinking = "ఆలోచిస్తున్నాను"
     override val answer = "జవాబు"
+    override fun called(user: String?) = if (user != null) "చెప్పండి, $user" else "చెప్పండి"
 
     private const val OPENING = " తెరుస్తున్నాను"
     private const val SEARCHING = " లో వెతుకుతున్నాను"

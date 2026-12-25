@@ -55,6 +55,9 @@ enum class QuickCommand {
         )
         private val teluguFillers = setOf("bro", "ra", "andi", "please", "plis", "konchem", "ok", "okay")
 
+        /** A word that adds nothing to a command. */
+        fun filler(word: String): Boolean = word in fillers || Telugu.loose(word) in teluguFillers
+
         fun match(utterance: String): QuickCommand? {
             val kept = Words.of(utterance).filter { it !in fillers }
             val collapsed = kept.filterIndexed { i, w -> i == 0 || kept[i - 1] != w }.joinToString(" ")

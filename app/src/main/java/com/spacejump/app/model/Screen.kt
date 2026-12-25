@@ -124,6 +124,8 @@ data class PlanRequest(
     val answer: AnswerCheck? = null,
     /** The labels of the details in the user's profile, such as [phone number]. The details themselves stay on the phone. */
     val profile: List<String> = emptyList(),
+    /** The name the user gave SpaceJump. */
+    val agentName: String? = null,
 )
 
 /** SpaceJump asked [question] before doing [step], and the user's answer was written down as [lines]. */

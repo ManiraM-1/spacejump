@@ -3,6 +3,25 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## It knows its name · 25 December 2026 (not released)
+
+- With Wake by name on, SpaceJump starts something new only when you say its name: "Chintu, open
+  YouTube", or the name alone and then what you need. Other talk is dropped on the phone and never sent.
+  With the setting off, it takes every command as before.
+- In the middle of something nobody has to say the name. While a task runs, or waits for your part, your
+  yes, a correction or an answer, what you say goes to that task. Typing never needs the name.
+- The name alone gets a short answer at once and is never searched for. It is known by how it's
+  written, in either script, and by the sound you taught, so a name that is written down wrong still
+  counts. "Message Bob" still means a contact.
+- Asked for its name, it says the one you gave it.
+- A session started by hand notes in the log whether the name was being listened for, and if not, why.
+- "Open YouTube" heard wrong by one speech model opens YouTube when the other one got it right,
+  without asking the AI and without asking you what you meant.
+- "Close everything" finds a Clear all button that the phone describes as "Clear all , button".
+- For the moment one app gives way to another, Android names no app in front. SpaceJump waits up to 0.8 s
+  for it, where a step used to fail with "Cannot verify the active app". Payment apps still end
+  everything at once, and a screen that stays unknown is still refused.
+
 ## Wake by name, and your profile · 25 December 2026 (not released)
 
 ### Call it by a name you choose

@@ -22,4 +22,20 @@ data class WakeRules(
     /** The setting is on and could work: the notice shows. */
     val standingBy get() = on && ready && micAllowed && !turningOff && !inSession
     val listen get() = standingBy && screenOn && !locked && !inCall && !micTaken && !beingTaught
+
+    /** What keeps it from listening, for the session log; null when nothing does. */
+    val resting: String?
+        get() = when {
+            !on -> "it's off"
+            !ready -> "no name is taught yet, or its small download is missing"
+            !micAllowed -> "the microphone isn't allowed"
+            turningOff -> "accessibility is being turned off"
+            inSession -> "a session was on"
+            !screenOn -> "the screen was off"
+            locked -> "the phone was locked"
+            inCall -> "a call was on"
+            micTaken -> "another app was using the microphone"
+            beingTaught -> "the page for teaching the name was open"
+            else -> null
+        }
 }
