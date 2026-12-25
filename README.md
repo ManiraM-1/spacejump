@@ -161,8 +161,9 @@ downloads free English and Telugu speech models once, about 207 MB, best on Wi-F
 on your phone. Until the download finishes, your phone's own recognizer is used. For Hindi, Tamil
 and Kannada, it's always used.
 
-**Gemini hears your commands.** With a Google key saved, the recording of each spoken command goes
-to Google too. This fixes most mishearing of accents, names and food words.
+**Gemini hears your commands.** Once on-device speech is downloaded and a Google key is saved, the
+recording of each spoken command goes to Google too. This fixes most mishearing of accents, names
+and food words.
 
 ### Choose a paid model (optional)
 

@@ -21,13 +21,20 @@ Please update before reporting.
 
 ## What SpaceJump sends, and where
 
-- **Microphone.** During a voice session, SpaceJump sends speech to the Android speech
-  recognizer. Depending on the recognizer, speech may be processed online. On compatible
-  Android 13+ devices, Android filters speaker echo locally first. SpaceJump does not save
-  microphone recordings to disk or send raw audio to OpenRouter.
-- **AI requests.** SpaceJump can send transcripts, alternate guesses, on-screen items and
-  screenshots to OpenRouter and the selected model provider. Keep private information
-  out of bug reports, including transcripts and screenshots.
+- **Microphone.** With the on-device speech download, English and Telugu speech is turned into
+  text on the phone. Without it, and in Hindi, Tamil and Kannada, SpaceJump uses the phone's own
+  speech recognizer, which may work online. With both the download and a Google key saved, the
+  recording of each spoken command is also sent to Google, on the free and the paid setup. No
+  recording is sent to OpenRouter or DeepSeek, and SpaceJump doesn't save recordings to disk. On
+  compatible Android 13+ devices, Android filters speaker echo on the phone first.
+- **AI requests.** During a session, SpaceJump can send transcripts, alternate guesses, on-screen
+  items, the names of your apps, the remembered lines a request needs and screenshots to the AI you
+  chose. On the free setup that is Google. On the paid setup it is OpenRouter, which passes them to
+  the company that runs the model, or DeepSeek. If the main AI doesn't answer, they can go to your
+  backup: your paid model on the free setup, or Google or the backup you picked on the paid one.
+- **Google's free plan.** Google may use what is sent to improve its products, and people may
+  read it. Keep private information out of sessions, and out of bug reports too, including
+  transcripts and screenshots.
 - **Between sessions**, the enabled Accessibility service checks on the phone which app is open
   and looks for payment words on the screen, to turn itself off for excluded apps and payment
   screens. Nothing from these checks is sent, and they don't start microphone capture.
@@ -47,8 +54,8 @@ Please update before reporting.
   details are swapped for labels in AI requests, the words sent with your voice to Google, and
   the session log, and painted over in screenshots where SpaceJump finds them. It can miss a
   detail shown in part, in another form or inside a picture.
-- **Your OpenRouter key** is encrypted with the Android Keystore on your phone and is only
-  sent to OpenRouter.
+- **Your AI keys** (Google, OpenRouter or DeepSeek) are encrypted with the Android Keystore on your
+  phone. Each key is only sent to the service it belongs to.
 - SpaceJump has **no servers, accounts, analytics or tracking** of its own.
 
 ## Safety features
