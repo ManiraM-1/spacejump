@@ -6,7 +6,7 @@ following.
 
 ## Expected
 
-- Be respectful and patient, especially with people who are new to Android or open source.
+- Be respectful and patient, especially with people who are new to Android.
 - Give feedback about the work, not the person.
 - Assume good intent, and ask before assuming the worst.
 - Accept that maintainers make the final call on what is merged.

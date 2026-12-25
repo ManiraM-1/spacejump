@@ -10,7 +10,7 @@
   <a href="https://github.com/ManiraM-1/spacejump/releases/latest"><img alt="Download the latest APK" src="https://img.shields.io/badge/download-latest%20APK-9BEA2E?style=for-the-badge&logo=android&logoColor=white"></a>
   <a href="https://github.com/ManiraM-1/spacejump/actions/workflows/build-apk.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/ManiraM-1/spacejump/build-apk.yml?branch=main&label=build&style=for-the-badge"></a>
   <img alt="Android 11 or newer" src="https://img.shields.io/badge/android-11%2B-3FB045?style=for-the-badge&logo=android&logoColor=white">
-  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-232552?style=for-the-badge"></a>
+  <a href="LICENSE"><img alt="All rights reserved" src="https://img.shields.io/badge/license-all%20rights%20reserved-232552?style=for-the-badge"></a>
 </p>
 
 <h3 align="center">Say what you want. Watch your phone do it.</h3>
@@ -364,7 +364,10 @@ Each task is limited to 30 moves and 20 rounds, so it can't run away.
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+**All rights reserved.** You may install and use the official APK for free. You may not copy, change,
+share or sell the app or its code without written permission. See [LICENSE](LICENSE). Parts made by
+others keep their own licenses, listed in [THIRD_PARTY.md](THIRD_PARTY.md). Versions already
+published under the Apache License 2.0 stay under it.
 
 SpaceJump is experimental. It acts on your phone for you, so keep an eye on it, especially in
 apps where a wrong tap matters.
