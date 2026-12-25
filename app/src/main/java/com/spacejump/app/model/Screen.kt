@@ -105,6 +105,8 @@ data class PlanRequest(
     val guesses: List<String> = emptyList(),
     /** The phone can't speak Telugu, so replies must be in English. */
     val englishOnly: Boolean = false,
+    /** The user is speaking Telugu, though the words may have arrived in English letters. */
+    val telugu: Boolean = false,
     /** What the user told SpaceJump before that bears on this goal, in plain lines. */
     val memory: List<String> = emptyList(),
     /** The goal's steps, when it has several parts, and which one is being worked on. */

@@ -115,7 +115,6 @@ class Pilot(
         const val EARLY_GUESS_WAIT_MS = 800L
         const val EARLY_MOVE_WAIT_MS = 2500L
         /** An answer read as a yes from the phone's written lines alone waits this long for Gemini, who hears the sound of it. */
-        const val YES_WAIT_MS = 2000L
         /** The longest an answer's meaning may take before it counts as unclear. */
         const val MEANING_WAIT_MS = 4000L
         /** Questions about a send in one task without a yes, before SpaceJump says what is missing and waits. */
@@ -203,6 +202,8 @@ class Pilot(
         var unnamed: String? = null
         /** The step the user has just corrected: it isn't put to them again as it was. */
         var corrected: String? = null
+        /** The step the user has said no to: it comes back only when they ask for it after all. */
+        var refused: String? = null
         /** Things learned during the task, offered to remember once it's done. */
         val proposals = mutableListOf<Fact>()
 
@@ -288,13 +289,11 @@ class Pilot(
     private var toldUnclear = false
 
     /** An answer that isn't a plain yes or no, while its meaning is worked out from the phone's written lines. */
-    private class Answering(val about: CompletableDeferred<Boolean>, val lines: List<String>, val at: Long) {
+    private class Answering(val about: CompletableDeferred<Boolean>, val at: Long) {
         val meaning = CompletableDeferred<Consent.Meaning>()
         var job: Job? = null
     }
     private val answering = LinkedHashMap<Long, Answering>()
-    /** Sentences already taken as an answer from their written lines, before Gemini was done with them. */
-    private val taken = HashSet<Long>()
     /** Answers whose meaning is being waited for: the question's time doesn't run out meanwhile. */
     private var weighing = 0
     private var lastStatus: AgentStatus? = null
@@ -322,6 +321,8 @@ class Pilot(
     private val beingChecked = LinkedHashSet<Long>()
     /** The phone's guesses for the sentence being handled, when Gemini gave no words for it. */
     private var nextGuesses: List<String> = emptyList()
+    /** Gemini heard the sentence being handled as Telugu, though it may have written it in English letters. */
+    private var nextTelugu = false
 
     /** False when the phone has no Telugu voice: replies are then in English. */
     var speaksTelugu = true
@@ -382,12 +383,13 @@ class Pilot(
     }
 
     /**
-     * The language to answer [said] in. A word or two without Telugu letters ("stop", an app's name)
+     * The language to answer [said] in: the one it was spoken in, by Gemini's ear, or else the one
+     * whose letters it is written in. A word or two without Telugu letters ("stop", an app's name)
      * doesn't change the language [before] of the task it belongs to.
      */
     private fun linesFor(said: String, before: Lines = EnglishLines): Lines = when {
         !speaksTelugu -> EnglishLines
-        Telugu.has(said) -> TeluguLines
+        Telugu.has(said) || nextTelugu -> TeluguLines
         before.telugu && Words.of(said).size <= 2 -> before
         else -> EnglishLines
     }
@@ -465,7 +467,6 @@ class Pilot(
     /** The sentence Gemini was listening to won't come: it wasn't meant for SpaceJump, or it was taken back. */
     fun onUnheard(sentence: Long) {
         beingChecked.remove(sentence)
-        taken.remove(sentence)
         answering.remove(sentence)?.job?.cancel()
         early?.takeIf { it.sentence == sentence }?.let {
             early = null
@@ -497,7 +498,7 @@ class Pilot(
             goal = if (one) all else soFar, speaking = false, history = task?.history?.toList().orEmpty(), screen = screen,
             apps = AppMatch.nearest(all, apps, MAX_APPS_SHOWN).map { it.label },
             earlier = task?.before ?: earlierTasks(), plan = task?.plan,
-            allApps = if (Words.of(all).none { it in appWords }) emptyList() else apps.map { it.label }.sorted().take(150),
+            allApps = if (!Telugu.mentions(all, appWords)) emptyList() else apps.map { it.label }.sorted().take(150),
             guesses = if (one) emptyList() else e.lines, englishOnly = !speaksTelugu,
             memory = memory.relevant(all).map { it.line }, steps = task?.goalSteps?.toList().orEmpty(), stepAt = task?.stepAt ?: 0,
             learning = memory.learning,
@@ -542,7 +543,8 @@ class Pilot(
         e.right = if (ear.answered) SameWords.matching(heard, ear) else e.lines.indices.toSet()
         e.exact = e.right.filter { SameWords.same(heard, e.lines[it]) }.toSet()
         if (e.right.isEmpty()) {
-            dropEarly(e, "Gemini heard other words than the phone, so planning again", misfit = true)
+            val claim = if (ear.sameAs > 0) " (it takes guess ${ear.sameAs} for the same, but the sounds differ)" else ""
+            dropEarly(e, "Gemini heard other words than the phone$claim, so planning again", misfit = true)
             return null
         }
         return e
@@ -556,27 +558,33 @@ class Pilot(
         if (ear != null && beingChecked.remove(ear.sentence)) {
             gate.heard(ear, together = early?.sentence == ear.sentence)?.let(log)
         }
-        if (ear != null && taken.remove(ear.sentence)) {
-            log("Already answered: Gemini's words for it (\u201C$text\u201D) came later")
-            return
-        }
         val answer = ear?.let { answering.remove(it.sentence) }
-        if (asking != null) {
-            if (answered(text.trim(), alsoHeard, ear, answer)) return
+        spokenIn(ear) {
+            if (asking != null && answered(text.trim(), alsoHeard, ear, answer)) return@spokenIn
+            answer?.job?.cancel()
+            offered = checkEarly(text, ear)
+            hear(text, final = true, alsoHeard)
+            dropEarly(offered, "it wasn't needed")
+            offered = null
         }
-        answer?.job?.cancel()
-        offered = checkEarly(text, ear)
+    }
+
+    /** Handles a sentence with what [ear] knows of it: its language, and the guesses for it when Gemini gave no words. */
+    private fun spokenIn(ear: SecondEar?, handle: () -> Unit) {
+        nextTelugu = ear?.telugu == true
         nextGuesses = if (ear != null && !ear.answered && ear.lines.size > 1) ear.lines else emptyList()
-        hear(text, final = true, alsoHeard)
-        nextGuesses = emptyList()
-        dropEarly(offered, "it wasn't needed")
-        offered = null
+        try {
+            handle()
+        } finally {
+            nextTelugu = false
+            nextGuesses = emptyList()
+        }
     }
 
     private fun hear(text: String, final: Boolean, alsoHeard: List<String>) {
         val heard = if (final) shortCommand(text.trim()) else text.trim()
         if (final) nextAlso = alsoHeard.filter { !Words.same(it, heard) }.take(3)
-        if (final && !speaksTelugu && !toldNoTelugu && Telugu.has(heard)) {
+        if (final && !speaksTelugu && !toldNoTelugu && (Telugu.has(heard) || nextTelugu)) {
             toldNoTelugu = true
             say("This phone has no Telugu voice, so I'll answer in English.")
         }
@@ -669,7 +677,8 @@ class Pilot(
                 answerStatus(heard)
                 release()
             }
-            !typed && Utterance.unfinished(said) -> hold(bound, said)
+            // Its word list is English: "Ravi to" is a whole phrase in Telugu ("with Ravi").
+            !typed && !nextTelugu && Utterance.unfinished(said) -> hold(bound, said)
             bound != null -> {
                 heardLine(said, linesFor(said, bound.lines))
                 bound.hearing = said
@@ -716,7 +725,8 @@ class Pilot(
      */
     private fun answered(text: String, others: List<String>, ear: SecondEar?, by: Answering?, typed: Boolean = false): Boolean {
         val waiting = asking ?: return false
-        val heard = if (typed) text else shortCommand(text)
+        // Gemini judged the sound itself: a lone odd word isn't turned into a yes by what it resembles.
+        val heard = if (typed || ear?.means != null) text else shortCommand(text)
         if (heard.isEmpty()) return true
         // An answer to an earlier question can take this one back, but never approve it.
         val late = by != null && by.about !== waiting
@@ -728,7 +738,8 @@ class Pilot(
             log("Ignored, it could be my own voice asking: $heard")
             return true
         }
-        val plain = question.settles(heard) ?: Consent.Answer.NO.takeIf { others.any { question.settles(it) == Consent.Answer.NO } }
+        // A no in either line counts, unless the other line says yes: then only the sound can tell.
+        val plain = question.settles(listOf(heard) + others)?.takeIf { it == Consent.Answer.NO || question.settles(heard) != null }
         val sure = when (plain) {
             Consent.Answer.YES -> Consent.Meaning.YES
             Consent.Answer.NO -> Consent.Meaning.NO
@@ -752,13 +763,12 @@ class Pilot(
             }
             else -> {
                 val a = by ?: weigh(--typedAnswers, lines, waiting)
-                a.job?.takeIf { by != null }?.cancel()
                 weighing++
                 scope.launch {
                     try {
                         val left = a.at + MEANING_WAIT_MS - now()
                         val meaning = withTimeoutOrNull(left.coerceAtLeast(1)) { a.meaning.await() } ?: Consent.Meaning.UNCLEAR
-                        if (asking === waiting) meant(meaning.unlessOver(over), heard, lines, waiting, late, typed)
+                        if (asking === waiting) spokenIn(ear) { meant(meaning.unlessOver(over), heard, lines, waiting, late, typed) }
                     } finally {
                         weighing--
                     }
@@ -775,14 +785,14 @@ class Pilot(
     private var typedAnswers = 0L
 
     /**
-     * Asks the brain what an answer means, from the lines the phone wrote down. When a sentence is
-     * still with Gemini, a no counts at once and a yes after [YES_WAIT_MS], so a slow answer from
-     * Google doesn't leave the question hanging.
+     * Asks the brain what an answer means, from the lines the phone wrote down, while Gemini listens
+     * to the sound of it. Written lines can turn a yes into a no ("ఆ పంపు" came with "Aapam tu."), so
+     * this counts only once Gemini has failed or gave no words, and is then there without more waiting.
      */
     private fun weigh(sentence: Long, lines: List<String>, about: CompletableDeferred<Boolean>): Answering {
-        val a = Answering(about, lines, now())
+        val a = Answering(about, now())
         val approval = asked
-        scope.launch {
+        a.job = scope.launch {
             val meaning = try {
                 meaningOf(lines, approval)
             } catch (c: CancellationException) {
@@ -793,18 +803,7 @@ class Pilot(
             }
             a.meaning.complete(meaning)
         }
-        if (sentence > 0) {
-            answering[sentence] = a
-            a.job = scope.launch {
-                val meaning = a.meaning.await()
-                if (meaning != Consent.Meaning.NO && meaning != Consent.Meaning.YES) return@launch
-                if (meaning == Consent.Meaning.YES) delay((a.at + YES_WAIT_MS - now()).coerceAtLeast(0))
-                if (asking !== about || answering.remove(sentence) == null) return@launch
-                beingChecked.remove(sentence)
-                taken.add(sentence)
-                meant(meaning, lines.joinToString(" / "), lines, about, late = false, typed = false)
-            }
-        }
+        if (sentence > 0) answering[sentence] = a
         return a
     }
 
@@ -1061,7 +1060,8 @@ class Pilot(
             current.wrongSends = 0
             current.unnamed = null
             current.corrected = null
-            current.lines = linesFor(heard, current.lines)
+            // Two guesses and no word yet on which was said: the task keeps its language until the brain tells.
+            if (nextGuesses.size < 2) current.lines = linesFor(heard, current.lines)
             current
         } else {
             Mission().also {
@@ -1734,7 +1734,7 @@ class Pilot(
 
     /** The whole app list, only when the user asks about the apps on the phone. */
     private suspend fun allAppsIfAsked(said: String): List<String> {
-        if (Words.of(said).none { it in appWords }) return emptyList()
+        if (!Telugu.mentions(said, appWords)) return emptyList()
         val list = appList ?: phone.installedApps().also { appList = it }
         return list.map { it.label }.sorted().take(150)
     }
@@ -1830,6 +1830,8 @@ class Pilot(
                         }
                         is Move.Plan -> {
                             m.plan = move.text.take(200)
+                            // Telugu typed in English letters: the brain, writing its plan in Telugu, is the one to tell.
+                            if (m.typedGoal && speaksTelugu && Words.of(move.text).let { w -> w.count(Telugu::has) * 2 > w.size }) m.lines = TeluguLines
                             log("Plan for the task: ${m.plan}")
                             if (m.lines.fits(move.text)) say(Replies.clean(move.text))
                         }
@@ -1933,7 +1935,7 @@ class Pilot(
             speaking = speaking, history = m.history.toList(), screen = screen,
             apps = appsFor(all), earlier = m.before, askOnly = m.askOnly,
             plan = m.plan, beenHere = beenHere, allApps = allAppsIfAsked(all), alsoHeard = if (two) emptyList() else m.alsoHeard,
-            guesses = if (two) m.guesses else emptyList(), englishOnly = !speaksTelugu,
+            guesses = if (two) m.guesses else emptyList(), englishOnly = !speaksTelugu, telugu = m.lines.telugu,
             memory = memory.relevant(all).map { it.line }, steps = m.goalSteps.toList(), stepAt = m.stepAt,
             typed = m.typedGoal, learning = memory.learning, stuck = m.stuckRounds >= STRONGER_AFTER,
             doneCheck = doneCheck,
@@ -2159,6 +2161,9 @@ class Pilot(
             if (m.corrected == stepKey(approval)) {
                 return wrongSend(m, move, "the user has just corrected exactly this step. Read their LATEST words again")
             }
+            if (m.refused == stepKey(approval) && !move.wantedAgain) {
+                return wrongSend(m, move, "the user said no to exactly this. Unless their LATEST words ask for it after all (then add \"again\":true), answer them and finish")
+            }
             if (m.asks >= MAX_ASKS) {
                 m.asks = 0
                 log("Asked $MAX_ASKS times without a yes, so I stopped")
@@ -2166,7 +2171,17 @@ class Pilot(
             }
             m.asks++
             askedMove = move
-            confirm(approval)
+            try {
+                confirm(approval)
+            } catch (e: Declined) {
+                m.refused = stepKey(approval)
+                m.history.add(
+                    move to (if (e.timedOut) "not done: the user gave no answer" else "not done: the user said no") +
+                        ". It stays closed unless their LATEST words ask for it after all; then add \"again\":true to it",
+                )
+                throw e
+            }
+            m.refused = null
             m.asks = 0
             m.wrongSends = 0
         }

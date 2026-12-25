@@ -708,7 +708,7 @@ class SpaceJumpService : AccessibilityService() {
         voice.say("I'm listening.")
         SessionBus.running.value = true
         scanStats.summary() // Counts this session's checks only.
-        SessionBus.add("Session started with ${main.name}" + (backup?.let { ", backup ${it.name}" } ?: ""))
+        SessionBus.add("Session started, SpaceJump ${com.spacejump.app.BuildConfig.VERSION_NAME}, with ${main.name}" + (backup?.let { ", backup ${it.name}" } ?: ""))
         SessionBus.add("Payment app list ready in $listMs ms")
         SessionBus.add(
             "Keys: OpenRouter ${ApiKeys.describe(keys.openRouter, ApiKeys.Kind.OPENROUTER)}" +

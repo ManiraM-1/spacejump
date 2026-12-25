@@ -12,6 +12,12 @@ class Question(val spoken: String, val step: String, private val yes: String, pr
      */
     fun settles(heard: String): Consent.Answer? = Consent.parse(heard) ?: button(heard)
 
+    /**
+     * The same for one answer written down by both speech models. Null also when one line says yes
+     * and the other no: then only the sound can tell.
+     */
+    fun settles(lines: List<String>): Consent.Answer? = lines.mapNotNull(::settles).distinct().singleOrNull()
+
     /** The words on the card said back, also with a friendly word stuck on the end ("పంపబ్రో"). */
     fun button(heard: String): Consent.Answer? = when {
         says(no, heard) -> Consent.Answer.NO
@@ -22,11 +28,15 @@ class Question(val spoken: String, val step: String, private val yes: String, pr
     private fun says(label: String, heard: String): Boolean {
         val want = stem(Telugu.words(label))
         if (want.length < MIN_STEM) return false
-        val words = Telugu.words(heard).filter { it !in Consent.fillers }
+        val all = Telugu.words(heard).filter { it !in Consent.fillers }
+        val words = all.dropLast(1).dropWhile(::leadsIn) + all.takeLast(1)
         if (stem(words) == want) return true
         val last = words.lastOrNull() ?: return false
         return Consent.fillers.any { f -> f.length >= 2 && last.length > f.length && last.endsWith(f) && stem(words.dropLast(1) + last.dropLast(f.length)) == want }
     }
+
+    /** A yes in front of the button's word ("అవును పంపు"), or a lone vowel, the breath of a spoken one ("ఆ పంపు"). */
+    private fun leadsIn(word: String) = (word.length == 1 && word[0] in "aeiou") || Consent.parse(word) == Consent.Answer.YES
 
     /**
      * The words run together, without the last vowel, which speech models often get wrong. All else

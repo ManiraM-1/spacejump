@@ -20,9 +20,9 @@ object Brief {
     fun extras(req: PlanRequest): List<String> {
         val extra = mutableListOf<String>()
         val said = (listOf(req.goal) + req.guesses).joinToString("\n")
-        val goal = said.lowercase()
+        val goal = Telugu.toLatin(said).lowercase()
         if (req.guesses.size > 1) extra += TWO_GUESSES
-        if (Telugu.has(said)) extra += TELUGU
+        if (Telugu.has(said) || req.telugu) extra += TELUGU
         if (splitWords.any { it in goal }) extra += SPLIT
         if (req.memory.isNotEmpty() || req.learning || memoryWords.any { it in goal }) extra += MEMORY
         if (req.earlier.isNotEmpty()) extra += EARLIER
@@ -97,7 +97,7 @@ Rules:
     private const val DONE_CHECK = "DONE CHECK: the last step worked, but some screens look the same afterwards (a camera after a photo, a chat after a message, a switch). Read the history: if the request is already done, finish now and say so. Only if it plainly isn't done, try one different step, never the same one again."
     private const val BEEN_HERE = "BEEN HERE: the task was on this exact screen before and what was done didn't help. Try a different way, or reply that you can't and finish."
     private const val INSTALLED = "INSTALLED APPS is every app on the phone: answer questions about the user's apps from it."
-    private const val TYPED = "TYPED: the user typed the goal, so it has no speech mistakes."
+    private const val TYPED = "TYPED: the user typed the goal, so it has no speech mistakes. Telugu may be typed in English letters: then write plan, reply, steps, your_turn and finish notes in simple Telugu in Telugu script, unless VOICE says English only."
 
     /** The meaning of an answer, for when Gemini didn't hear it or isn't there. */
     private fun answer(a: AnswerCheck): String = buildString {
@@ -109,6 +109,7 @@ Rules:
             if (Telugu.has(line)) append(" (in Latin letters: ").append(Telugu.toLatin(line)).append(')')
             append('\n')
         }
+        if (a.lines.size > 1) append("One recognizer knows only English and one knows only Telugu, so the line in the other language is nonsense: don't read a refusal or a yes into it.\n")
         append("They speak Telugu, English or a mix. The lines are of the same answer, and one or both can be nonsense: ")
         append("short answers get wrong letters, words run together, and a friendly word like \"bro\" stuck on the end.\n")
         append("Reply with exactly one line, {\"do\":\"answer\",\"means\":\"...\"}, where means is:\n").append(ANSWERS)
@@ -148,6 +149,9 @@ Rules:
         if (req.typed) b.append("TYPED: the user typed this goal\n")
         val lines = req.goal.lines().map { it.trim() }.filter { it.isNotEmpty() }
         if (lines.size > 1 && !twoWays) b.append("LATEST (corrects anything above): ").append(lines.last()).append('\n')
+        if (req.telugu && !twoWays && !Telugu.has(lines.lastOrNull().orEmpty())) {
+            b.append("SPOKEN IN TELUGU, though written here in English letters: write plan, reply, steps, your_turn and finish notes in Telugu script\n")
+        }
         if (req.askOnly) b.append("This is a question about your own work: answer it with reply and finish, no other moves.\n")
         b.append("HEARING: ").append(if (req.speaking) "the user is still talking" else "the user has finished").append('\n')
         b.append("HISTORY:")

@@ -3,6 +3,21 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Telugu from the first word to the last · 25 December 2026 (not released)
+
+- SpaceJump answers in the language you spoke, not by the letters the words were written in. Gemini
+  sometimes writes Telugu in English letters, and then the steps, the question and the final note
+  came in English.
+- A yes or no that has to be worked out waits for Gemini to hear the sound of it. Before, the phone's
+  written lines alone could turn "ఆ పంపు" into a no. The words on the card, and a plain yes or no,
+  still count at once, and now also with a yes in front ("అవును పంపు", "ఆ పంపు"). When one of the
+  phone's two lines says yes and the other no, neither counts.
+- A step you said no to doesn't come back by itself. It is asked about again only when you ask for it.
+- The plan made while Gemini listens is kept when only the spelling differs ("message", "మెసేజ్").
+- An app's notes, the rules for remembering, and the list of your apps are now found when the words
+  come in Telugu letters. Telugu typed in English letters gets Telugu steps.
+- The session log starts with the version of SpaceJump.
+
 ## Answers, the right person, and asking out loud · 24 December 2026 (not released)
 
 ### Your answer is understood

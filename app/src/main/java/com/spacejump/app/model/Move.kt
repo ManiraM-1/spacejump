@@ -13,11 +13,12 @@ sealed interface Move {
 
     /**
      * [to] is who a sensitive move reaches, as the model read it from the screen. [self] is
-     * whether the user meant themselves, as the model understood the whole request.
+     * whether the user meant themselves, as the model understood the whole request. [again]: the
+     * user has come back to a step they said no to, by the model's reading of their latest words.
      */
-    data class Tap(val id: Int, val sensitive: Boolean = false, val to: String? = null, val self: Boolean = false) : Move
-    data class TapAt(val gx: Int, val gy: Int, val sensitive: Boolean = false, val to: String? = null, val self: Boolean = false) : Move
-    data class Type(val text: String, val submit: Boolean = false, val sensitive: Boolean = false, val to: String? = null, val self: Boolean = false) : Move
+    data class Tap(val id: Int, val sensitive: Boolean = false, val to: String? = null, val self: Boolean = false, val again: Boolean = false) : Move
+    data class TapAt(val gx: Int, val gy: Int, val sensitive: Boolean = false, val to: String? = null, val self: Boolean = false, val again: Boolean = false) : Move
+    data class Type(val text: String, val submit: Boolean = false, val sensitive: Boolean = false, val to: String? = null, val self: Boolean = false, val again: Boolean = false) : Move
     data class Scroll(val dir: Dir) : Move
     data class Launch(val app: String) : Move
     /** Open an app straight on its search results, for apps that support a search link. */
@@ -71,6 +72,15 @@ sealed interface Move {
             is Tap -> self
             is TapAt -> self
             is Type -> self
+            else -> false
+        }
+
+    /** The user asks after all for what they refused, by the model's understanding of their latest words. */
+    val wantedAgain: Boolean
+        get() = when (this) {
+            is Tap -> again
+            is TapAt -> again
+            is Type -> again
             else -> false
         }
 

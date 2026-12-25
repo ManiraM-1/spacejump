@@ -10,6 +10,9 @@ import com.spacejump.app.agent.Phase
 import com.spacejump.app.agent.Pilot
 import com.spacejump.app.agent.Question
 import com.spacejump.app.agent.Risk
+import com.spacejump.app.agent.SameWords
+import com.spacejump.app.agent.SecondEar
+import com.spacejump.app.agent.Telugu
 import com.spacejump.app.agent.TeluguLines
 import com.spacejump.app.agent.Utterance
 import com.spacejump.app.model.Brief
@@ -116,7 +119,7 @@ class WhatsAppSendTest {
         }
     }
 
-    private class Heard(val said: String?, val ms: Long, val means: Consent.Meaning? = null)
+    private class Heard(val said: String?, val ms: Long, val means: Consent.Meaning? = null, val telugu: Boolean = false, val sameAs: Int = 0)
 
     private inner class Run(val phone: WhatsApp, val brain: Brain, scope: CoroutineScope, askMs: Long) {
         val logs = mutableListOf<String>()
@@ -127,15 +130,15 @@ class WhatsAppSendTest {
         var geminiCalls = 0
         private val line = Mutex()
         val pilot = Pilot(
-            phone, brain, scope, onStatus = { statuses.add(it) }, log = { logs.add(it) }, selfPkg = "com.spacejump.app",
+            phone, brain, scope, onStatus = { statuses.add(it) }, onStep = { a, b -> shown.add("$a $b") }, log = { logs.add(it) }, selfPkg = "com.spacejump.app",
             clock = { System.nanoTime() / 1_000_000 }, speak = { spoken.add(it) }, askTimeoutMs = askMs,
         )
         private var current: Heard? = null
         val desk = SentenceDesk(
-            hear = { _, _, _, _ ->
+            hear = { _, _, _, asked ->
                 val h = current!!
                 if (h.said == null) GeminiEar.Result.Failed("no answer within ${h.ms} ms", GeminiEar.Trouble.SLOW)
-                else GeminiEar.Result.Heard(h.said, true, h.ms, 0, h.means)
+                else GeminiEar.Result.Heard(h.said, true, h.ms, h.sameAs, h.means.takeIf { asked != null }, h.telugu)
             },
             background = { work ->
                 scope.launch {
@@ -154,6 +157,12 @@ class WhatsAppSendTest {
             onFinal = { text, others, ear -> pilot.onHeard(text, final = true, alsoHeard = others, ear = ear) },
             onNote = { logs.add(it) }, question = { pilot.question },
         )
+
+        /** What the user reads as the steps, one line each. */
+        val shown = mutableListOf<String>()
+
+        /** One spoken sentence, as the phone's two models wrote it: [english] is the line of the one that knows only English. */
+        fun hear(english: String, telugu: String, over: String? = null) = desk.sentence(FloatArray(16_000), english, telugu, english, telugu, over)
 
         /** One spoken sentence, as the phone's two models wrote it. */
         fun say(picked: String, other: String? = null, over: String? = null) = desk.sentence(FloatArray(16_000), picked, other, other, picked, over)
@@ -241,7 +250,7 @@ class WhatsAppSendTest {
 
     @Test fun aRefusalThatSoundsLikeTheButtonIsNeverAYes() {
         val q = Question("", "", TeluguLines.yesLabel(Risk.SEND), TeluguLines.noLabel)
-        for (no in listOf("పంపకు", "పంపకు బ్రో", "పంపొద్దు", "పంపవద్దు", "పంపొద్దు బ్రో", "పంపలేదు", "పంపాలా", "వద్దు పంపకు", "పంపు వద్దు", "పంపడం వద్దు", "don't send", "not send")) {
+        for (no in listOf("పంపకు", "పంపకు బ్రో", "పంపొద్దు", "పంపవద్దు", "పంపొద్దు బ్రో", "పంపలేదు", "పంపాలా", "వద్దు పంపకు", "పంపు వద్దు", "పంపడం వద్దు", "don't send", "not send", "ఆ పంపకు", "అవును పంపకు", "ఆ వద్దు పంపు")) {
             assertTrue(no, q.settles(no) != Consent.Answer.YES)
         }
     }
@@ -250,15 +259,14 @@ class WhatsAppSendTest {
 
     private val yesInAnyWords = { lines: List<String> -> if (lines.any { it in setOf("పంపుగ్రో", "వెల్లు", "go do it right") }) Consent.Meaning.YES else Consent.Meaning.UNCLEAR }
 
-    @Test fun aBadlyWrittenYesIsUnderstoodEvenWhenGeminiIsTooSlow() = run(sends(yesInAnyWords)) {
+    @Test fun aBadlyWrittenYesIsUnderstoodEvenWhenGeminiFails() = run(sends(yesInAnyWords)) {
         commandTo(toLatha)
+        gemini.add(Heard(null, 600))
         val before = System.nanoTime()
         say("పంపుగ్రో", "Omko Gro,")
         until("sent") { phone.sent.isNotEmpty() }
-        assertTrue("without waiting for Gemini's 5 seconds", (System.nanoTime() - before) / 1_000_000 < 2600)
+        assertTrue("the brain's reading was ready by then", (System.nanoTime() - before) / 1_000_000 < 900)
         assertEquals(1, brain.answers.size)
-        delay(3200)
-        assertEquals("Gemini's late words start nothing", 1, phone.sent.size)
         assertEquals("one question, no new task", 1, asks)
     }
 
@@ -443,6 +451,258 @@ class WhatsAppSendTest {
         until("stops") { statuses.last().canResume }
         assertEquals(1, asks)
         assertTrue(phone.sent.isEmpty())
+    }
+
+    // ---- The session of Dec 25, 09:22 ----
+
+    /** A brain that writes Telugu only when the request tells it to, and goes to the user's own chat. */
+    private fun toOwnChat(meaning: (List<String>) -> Consent.Meaning? = { null }, afterNo: (PlanRequest) -> List<Move> = { listOf(hi(self = true)) }) =
+        Brain(meaning = meaning) { r ->
+            val rules = Brief.extras(r).any { "Telugu script" in it && !it.startsWith("TYPED") } && (Telugu.has(r.goal) || "SPOKEN IN TELUGU" in Brief.user(r))
+            val telugu = rules || r.guesses.isNotEmpty()
+            val which = if (r.guesses.size > 1) listOf(Move.HeardAs(2)) else emptyList()
+            which + when {
+                r.history.any { it.first is Move.Type && it.second.startsWith("ok") } -> listOf(Move.Finish(if (telugu) "మీకు హాయ్ పంపాను" else "Sent hi to you"))
+                r.history.any { "not done" in it.second } -> afterNo(r)
+                r.screen.pkg == "home" -> listOf(Move.Plan(if (telugu) "వాట్సాప్‌లో మీకు హాయ్ పంపుతాను." else "I'll send you hi on WhatsApp."), Move.Launch("WhatsApp"))
+                r.screen.elements.none { it.ref == "entry" } -> listOf(Move.Tap(3))
+                else -> listOf(hi(self = true))
+            }
+        }
+
+    private val ownAloud = "మీ సొంత చాట్ కి “హాయ్” అని పంపాలా, వద్దా?"
+
+    @Test fun theMorningSessionGoesInTeluguAndSendsOnTheFirstYes() = run(toOwnChat({ Consent.Meaning.NO })) {
+        gemini.add(Heard("WhatsApp lo naku hi message pampu", 300, telugu = true, sameAs = 2))
+        hear("Watch a planner, hi message, wombura.", "వాట్సాప్ లో నాకు హాయి మెసేజ్ పంప్")
+        until("it asks") { asking }
+        assertTrue("the early plan counts: only the letters differ", logs.any { it.startsWith("Early plan used") })
+        assertTrue(spoken.toString(), spoken.any { it.startsWith("వాట్సాప్‌లో మీకు") })
+        assertEquals(ownAloud, spoken.last())
+        assertEquals("పంపు", statuses.last().approval!!.yesLabel)
+        hear("Aapam tu.", "ఆ పంపు")
+        until("sent") { phone.sent.isNotEmpty() }
+        assertEquals("neither AI was needed for the yes", 0, brain.answers.size)
+        assertEquals(1, geminiCalls)
+        until("done") { statuses.last().phase == Phase.DONE }
+        assertEquals("మీకు హాయ్ పంపాను", statuses.last().detail)
+        assertTrue("every spoken line is Telugu: $spoken", spoken.all(Telugu::has))
+        assertTrue("every step shown is Telugu: $shown", shown.drop(1).all(Telugu::has))
+        assertEquals(listOf(own to "హాయ్"), phone.sent)
+    }
+
+    @Test fun aNoReadFromTheWrittenLinesWaitsForTheSound() {
+        // The card is in English here, so its button doesn't settle "ఆ చేసెయ్", as "ఆ పంపు" wasn't on the 25th.
+        run(toOwnChat({ Consent.Meaning.NO })) {
+            commandTo("Send me hi on WhatsApp")
+            gemini.add(Heard("ఆ చేసెయ్", 700, Consent.Meaning.YES, telugu = true))
+            hear("Aa, chase it.", "ఆ చేసయ్")
+            delay(500)
+            assertTrue("the brain said no by now, and the question is still open", asking && brain.answers.size == 1)
+            until("sent") { phone.sent.isNotEmpty() }
+            assertEquals(1, asks)
+        }
+        // And the other way round: a yes read from the lines sends nothing when the sound says no.
+        run(toOwnChat({ Consent.Meaning.YES })) {
+            commandTo("Send me hi on WhatsApp")
+            gemini.add(Heard("ఒద్దులే", 2600, Consent.Meaning.NO, telugu = true))
+            hear("Odd duel.", "అద్దులే")
+            until("dropped") { !asking && !pilot.busy }
+            assertTrue(phone.sent.isEmpty())
+        }
+        // Without Gemini the lines are all there is.
+        run(toOwnChat({ Consent.Meaning.NO })) {
+            commandTo("Send me hi on WhatsApp")
+            gemini.add(Heard(null, 100))
+            hear("Odd duel.", "అద్దులే")
+            until("dropped") { !asking && !pilot.busy }
+            assertTrue(phone.sent.isEmpty())
+        }
+    }
+
+    @Test fun whenOneLineSaysYesAndTheOtherNoTheSoundDecides() {
+        for ((means, sends) in listOf(Consent.Meaning.YES to true, Consent.Meaning.NO to false)) run(toOwnChat()) {
+            commandTo(toMe)
+            gemini.add(Heard("ఆ అలాగే", 150, means))
+            hear("No,", "పంపు")
+            delay(60)
+            assertTrue("not settled by either line", asking)
+            until("settled") { !asking && !pilot.busy }
+            assertEquals(sends, phone.sent.isNotEmpty())
+        }
+    }
+
+    @Test fun aLoneOddWordThatGeminiCantPlaceIsNotAYes() = run(toOwnChat()) {
+        commandTo("Send me hi on WhatsApp")
+        gemini.add(Heard("Yash", 50, Consent.Meaning.UNCLEAR))
+        hear("Yash", "యాష్")
+        until("asked again") { toldAgain(spoken) }
+        assertTrue(asking && phone.sent.isEmpty())
+    }
+
+    private fun toldAgain(spoken: List<String>) = spoken.any { "catch" in it || "అర్థం కాలేదు" in it }
+
+    @Test fun aRefusedMessageDoesntComeBackByItself() {
+        // The brain of the 25th: whatever is said next, it tries the same send again.
+        run(toOwnChat()) {
+            commandTo(toMe)
+            hear("What do", "వద్దు")
+            until("dropped") { !asking && !pilot.busy }
+            gemini.add(Heard("Hello,", 100))
+            hear("Hello,", "హలో")
+            until("over") { statuses.last().canResume || (!pilot.busy && logs.any { it == "Heard: Hello," }) }
+            assertEquals("never asked again", 1, asks)
+            assertTrue(phone.sent.isEmpty())
+        }
+        // A brain that reads its history answers the hello, and brings the message back when asked to.
+        val fair = toOwnChat(afterNo = { r ->
+            assertTrue(r.history.any { "no" in it.second && "\"again\":true" in it.second })
+            if ("చెప్పా" in (r.goal + r.guesses)) listOf(hi(self = true).copy(again = true)) else listOf(Move.Reply("చెప్పండి"), Move.Finish(""))
+        })
+        run(fair) {
+            commandTo(toMe)
+            hear("What do", "వద్దు")
+            until("dropped") { !asking && !pilot.busy }
+            gemini.add(Heard("Hello,", 100))
+            hear("Hello,", "హలో")
+            until("answered") { spoken.last() == "చెప్పండి" && !pilot.busy }
+            assertEquals(1, asks)
+            gemini.add(Heard("పంపమని చెప్పా కదా", 100, telugu = true))
+            hear("Bombaman ship, Perra,", "పంపమని చెప్పా కదా")
+            until("asks after all") { asks == 2 && asking }
+            hear("Aapam tu.", "ఆ పంపు")
+            until("sent") { phone.sent.isNotEmpty() }
+        }
+    }
+
+    // ---- Telugu at every stage, whatever letters it arrives in ----
+
+    /** One sentence as spoken, as Gemini may write it, next to the English model's nonsense for it. */
+    private class Said(val nonsense: String, val line: String, vararg val written: String)
+
+    private val command = Said("Watch a planner, hi message, wombura.", "వాట్సాప్ లో నాకు హాయ్ మెసేజ్ పంప్",
+        "వాట్సాప్‌లో నాకు హాయ్ మెసేజ్ పంపు", "WhatsApp lo naku hi message pampu", "WhatsApp లో నాకు hi message పంపు")
+    private val correction = Said("Kadu Hello Annie, pump it.", "కాదు హలో అని పంప్",
+        "కాదు హలో అని పంపు", "kadu hello ani pampu", "కాదు hello అని పంపు")
+    private val yes = Said("Aapam tu.", "ఆ పంపు", "ఆ పంపు", "aa pampu", "ఆ send చెయ్యి")
+
+    @Test fun everyStageIsTeluguInEveryWriting() {
+        for (n in 0..2) for (geminiWorks in listOf(true, false)) {
+            val brain = Brain(meaning = { Consent.Meaning.CHANGE }) { r ->
+                val asked = Brief.user(r)
+                val telugu = "Telugu script" in asked && (r.guesses.isNotEmpty() || Telugu.has(r.goal) || "SPOKEN IN TELUGU" in asked)
+                val hello = listOf("హలో", "hello").any { it in (r.goal + r.guesses).lowercase() }
+                val which = if (r.guesses.size > 1) listOf(Move.HeardAs(2)) else emptyList()
+                which + when {
+                    r.history.any { it.first is Move.Type && it.second.startsWith("ok") } -> listOf(Move.Finish(if (telugu) "పంపాను" else "Sent"))
+                    r.screen.pkg == "home" -> listOf(Move.Plan(if (telugu) "మీకు హాయ్ పంపుతాను." else "I'll send you hi."), Move.Launch("WhatsApp"))
+                    r.screen.elements.none { it.ref == "entry" } -> listOf(Move.Tap(3))
+                    else -> listOf(Move.Type(if (hello) "హలో" else "హాయ్", submit = true, sensitive = true, to = "You", self = true))
+                }
+            }
+            run(brain) {
+                val where = "writing $n, Gemini ${if (geminiWorks) "works" else "fails"}"
+                fun ear(s: Said, means: Consent.Meaning? = null) =
+                    gemini.add(if (geminiWorks) Heard(s.written[n], 150, means, telugu = true) else Heard(null, 150))
+                ear(command)
+                hear(command.nonsense, command.line)
+                until("$where: it asks") { asking }
+                assertEquals(where, ownAloud, spoken.last())
+                ear(correction, Consent.Meaning.CHANGE)
+                hear(correction.nonsense, correction.line)
+                until("$where: asks about the corrected words") { asks == 2 && asking }
+                assertEquals(where, "మీ సొంత చాట్ కి “హలో” అని పంపాలా, వద్దా?", spoken.last())
+                ear(yes, Consent.Meaning.YES)
+                hear(yes.nonsense, yes.line)
+                until("$where: sent") { phone.sent.isNotEmpty() }
+                assertEquals(where, listOf(own to "హలో"), phone.sent)
+                until("$where: done") { statuses.last().phase == Phase.DONE }
+                assertEquals(where, "పంపాను", statuses.last().detail)
+                assertTrue("$where, all spoken lines: $spoken", spoken.all(Telugu::has))
+                assertTrue("$where, every card", statuses.filter { it.phase == Phase.ACTING || it.phase == Phase.CONFIRMING }.all { it.lines.telugu })
+            }
+        }
+    }
+
+    @Test fun everyWritingOfAYesSettlesTheTeluguCardAtOnce() {
+        for (answer in listOf("పంపు", "పంప్", "ఆ పంపు", "aa pampu", "pampu bro", "అవును పంపు", "avunu pampu")) run(toOwnChat()) {
+            commandTo(toMe)
+            hear("Come to grow.", answer)
+            until("$answer sends") { phone.sent.isNotEmpty() }
+            assertEquals(answer, 0, brain.answers.size + geminiCalls)
+        }
+    }
+
+    @Test fun teluguTypedInEnglishLettersIsAnsweredInTelugu() {
+        val brain = Brain { r ->
+            assertTrue(Brief.extras(r).any { it.startsWith("TYPED") && "Telugu script" in it })
+            when {
+                r.history.any { it.first is Move.Type && it.second.startsWith("ok") } -> listOf(Move.Finish("పంపాను"))
+                r.screen.pkg == "home" -> listOf(Move.Plan("వాట్సాప్‌లో మీకు హాయ్ పంపుతాను."), Move.Launch("WhatsApp"))
+                r.screen.elements.none { it.ref == "entry" } -> listOf(Move.Tap(3))
+                else -> listOf(hi(self = true))
+            }
+        }
+        run(brain) {
+            commandTo("whatsapp lo naku hi message pampu")
+            assertEquals(ownAloud, spoken.last())
+        }
+    }
+
+    @Test fun aTeluguPhraseThatEndsLikeAnEnglishOneIsWhole() = run(Brain { listOf(Move.Reply("సరే"), Move.Finish("")) }) {
+        gemini.add(Heard("matladali Ravi to", 50, telugu = true))
+        hear("Matt, Ravi too.", "మాట్లాడాలి రవితో")
+        until("answered at once", 900) { spoken.contains("సరే") }
+        assertTrue(logs.none { "waiting for the rest" in it })
+    }
+
+    @Test fun englishStaysEnglish() = run(toOwnChat()) {
+        gemini.add(Heard("Send me hi on WhatsApp", 200, sameAs = 1))
+        hear("Send me hi on WhatsApp.", "సెండ్ మీ హాయ్ ఆన్ వాట్సాప్")
+        until("it asks") { asking }
+        assertEquals("Should I send “హాయ్” to your own chat?", spoken.last())
+        assertTrue(brain.plans.none { it.telugu })
+        val r = brain.plans.last()
+        assertTrue("no Telugu rules in an English request", "Telugu script" !in Brief.user(r.copy(guesses = emptyList(), history = emptyList())))
+        hear("Yes, send it.", "ఎస్ సెండ్ ఇట్")
+        until("sent") { phone.sent.isNotEmpty() }
+        assertEquals("no AI for the answer", 0, brain.answers.size)
+        until("done") { statuses.last().phase == Phase.DONE }
+        assertEquals("Sent hi to you", statuses.last().detail)
+        assertTrue(spoken.none { it.any { c -> c in "పంచవ" } && "Should" !in it })
+    }
+
+    @Test fun theSameWordsInOtherLettersAreTheSameWordsButOtherNamesAndNumbersNever() {
+        for ((a, b) in listOf(
+            "WhatsApp lo naku hi message pampu" to "వాట్సాప్ లో నాకు హాయి మెసేజ్ పంప్", "Ravi ki message cheyyi" to "రవికి మెసేజ్ చెయ్యి",
+            "gallery open cheyyi" to "గ్యాలరీ ఓపెన్ చెయ్యి", "daggarlo petrol bunk ekkada undi" to "దగ్గర్లో పెట్రోల్ బంక్ ఎక్కడ ఉంది",
+        )) assertTrue("$a = $b", SameWords.soundsSame(a, b))
+        for ((a, b) in listOf(
+            "Rani ki message cheyyi" to "రవికి మెసేజ్ చెయ్యి", "7 ki alarm pettu" to "8 కి అలారం పెట్టు",
+            "naku message pampaku" to "నాకు మెసేజ్ పంపు", "Ravi ki message pampu" to "నాకు మెసేజ్ పంపు",
+        )) assertFalse("$a isn't $b", SameWords.soundsSame(a, b))
+        val lines = listOf("Watch a planner", "వాట్సాప్ లో నాకు హాయి మెసేజ్ పంప్")
+        assertTrue("Gemini has to say so too", SameWords.matching("WhatsApp lo naku hi message pampu", SecondEar(1, lines, answered = true)).isEmpty())
+    }
+
+    @Test fun rulesForAnAppOrAWordReachTheBrainInEitherScript() {
+        val home = Screen(1000, 2000, emptyList(), "Home", "home", false, null, 0)
+        fun rules(goal: String) = Brief.extras(PlanRequest(goal, false, emptyList(), home)).joinToString("\n")
+        for (goal in listOf("whatsapp lo hi pampu", "వాట్సాప్‌లో హాయ్ పంపు", "వాట్సాప్ లో hi పంపు")) assertTrue(goal, "APP NOTES, WhatsApp" in rules(goal))
+        for (goal in listOf("idi gurtu pettuko", "ఇది గుర్తు పెట్టుకో")) assertTrue(goal, "MEMORY lists" in rules(goal))
+        assertFalse("APP NOTES" in rules("రవికి కాల్ చెయ్యి") || "MEMORY lists" in rules("రవికి కాల్ చెయ్యి"))
+        assertTrue(Telugu.mentions("నా ఫోన్‌లో ఏ యాప్స్ ఉన్నాయి", setOf("apps")))
+        assertFalse(Telugu.mentions("ఆపు", setOf("app", "apps")))
+    }
+
+    @Test fun geminiIsAskedWhichLanguageItHeard() {
+        assertTrue("\"telugu\"" in GeminiEar.prompt(listOf("a", "b"), emptyList(), englishOnly = false))
+        assertFalse("\"telugu\"" in GeminiEar.prompt(listOf("a"), emptyList(), englishOnly = true))
+        fun parse(json: String) = GeminiEar.parse("""{"candidates":[{"content":{"parts":[{"text":${org.json.JSONObject.quote(json)}}]}}]}""", 5) as GeminiEar.Result.Heard
+        assertTrue(parse("""{"said":"naku hi pampu","same_as":2,"for_me":true,"telugu":true}""").telugu)
+        assertFalse("not said, so not Telugu by that", parse("""{"said":"hi"}""").telugu)
+        val again = Move.Type("hi", submit = true, sensitive = true, to = "You", self = true, again = true)
+        assertEquals(again, MoveCodec.decode(MoveCodec.encode(again)))
     }
 
     // ---- Its own voice ----

@@ -72,12 +72,14 @@ class SentenceDesk(
                 return
             }
             // The phone's own words settle it, in either language's line: no need to ask anyone.
-            both.firstOrNull { asked.settles(it) == Consent.Answer.NO || asked.button(it) != null }?.let { answer ->
+            // Unless one line says yes and the other no.
+            both.takeIf { asked.settles(it) != null }?.firstOrNull { asked.settles(it) == Consent.Answer.NO || asked.button(it) != null }?.let { answer ->
                 deliver(answer, both - answer, SecondEar(++count, both, overVoice = over != null))
                 return
             }
         }
-        if (audio.size < MIN_EAR_SAMPLES || quick(text)) {
+        val torn = asked != null && asked.settles(text) != null && asked.settles(listOfNotNull(text, other)) == null
+        if (audio.size < MIN_EAR_SAMPLES || (quick(text) && !torn)) {
             if (waiting.isNotEmpty() && QuickCommand.match(text) in takesBack && !muted() && !soundsLikeMe(text, listOfNotNull(other))) {
                 dropWaiting("you said \u201C${text.trim()}\u201D")
             }
@@ -125,7 +127,7 @@ class SentenceDesk(
                     result.said.isBlank() -> deliver(text, listOfNotNull(other), SecondEar(id, lines, ms = result.ms, overVoice = overVoice))
                     else -> deliver(
                         result.said, listOfNotNull(text.takeIf { it.isNotBlank() }, other),
-                        SecondEar(id, lines, answered = true, sameAs = result.sameAs, ms = result.ms, means = result.means, overVoice = overVoice),
+                        SecondEar(id, lines, answered = true, sameAs = result.sameAs, ms = result.ms, means = result.means, overVoice = overVoice, telugu = result.telugu),
                     )
                 }
             }

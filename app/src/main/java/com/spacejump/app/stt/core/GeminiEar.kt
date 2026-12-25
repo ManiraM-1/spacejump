@@ -35,7 +35,10 @@ class GeminiEar(
 
     sealed interface Result {
         /** [sameAs] is the number of the guess that has the same words, 0 when none does. [means]: only for an answer to a question. */
-        data class Heard(val said: String, val forMe: Boolean, val ms: Long, val sameAs: Int = 0, val means: Consent.Meaning? = null) : Result
+        data class Heard(val said: String, val forMe: Boolean, val ms: Long, val sameAs: Int = 0, val means: Consent.Meaning? = null,
+            /** The sentence was spoken in Telugu, however it is written here. */
+            val telugu: Boolean = false,
+        ) : Result
         /** [today]: the allowance that is used up is the day's, so it won't be back in a minute. */
         data class Failed(val why: String, val kind: Trouble = Trouble.OTHER, val today: Boolean = false) : Result
     }
@@ -130,16 +133,18 @@ class GeminiEar(
             }
             if (apps.isNotEmpty() && question == null) append("Apps on the phone: ").append(apps.take(MAX_APPS).joinToString(", ")).append(". ")
             append("Write exactly what was said. English words in English letters, Telugu words in Telugu script, app names as listed. ")
+            if (!englishOnly) append("Set telugu to true when the sentence is Telugu, also with many English words in it; false when it's an English sentence, even with Telugu names. ")
             append("Don't answer or carry out the command, only write it down. ")
             append("Set for_me to false when it's talk in the room, a TV, or words not meant for the assistant. ")
+            val language = if (englishOnly) "" else ",\"telugu\":false"
             if (question != null) {
                 append("Set means to what the answer means. ").append(Brief.ANSWERS)
-                append(" Reply with JSON only: {\"said\":\"...\",\"means\":\"unclear\",\"for_me\":true}")
+                append(" Reply with JSON only: {\"said\":\"...\",\"means\":\"unclear\",\"for_me\":true").append(language).append("}")
             } else if (lines.isNotEmpty()) {
                 append("Set same_as to the number of the guess that has the very same words, even if spelled or written in other letters; 0 when any word differs. ")
-                append("Reply with JSON only: {\"said\":\"...\",\"same_as\":0,\"for_me\":true}")
+                append("Reply with JSON only: {\"said\":\"...\",\"same_as\":0,\"for_me\":true").append(language).append("}")
             } else {
-                append("Reply with JSON only: {\"said\":\"...\",\"for_me\":true}")
+                append("Reply with JSON only: {\"said\":\"...\",\"for_me\":true").append(language).append("}")
             }
         }
 
@@ -147,7 +152,7 @@ class GeminiEar(
             val text = JSONObject(body).getJSONArray("candidates").getJSONObject(0)
                 .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
             val json = JSONObject(text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
-            Result.Heard(json.optString("said").trim(), json.optBoolean("for_me", true), ms, json.optInt("same_as", 0), if (answering) Consent.Meaning.of(json.optString("means")) else null)
+            Result.Heard(json.optString("said").trim(), json.optBoolean("for_me", true), ms, json.optInt("same_as", 0), if (answering) Consent.Meaning.of(json.optString("means")) else null, json.optBoolean("telugu", false))
         } catch (e: Exception) {
             Result.Failed("couldn't read Gemini's answer")
         }

@@ -76,6 +76,16 @@ object Telugu {
     fun words(text: String): List<String> = Words.of(toLatin(text)).map { loose(it) }
 
     /**
+     * Whether [text] has one of these [english] words, in either script: "WhatsApp", "వాట్సాప్",
+     * or with a Telugu ending joined on, "వాట్సాప్‌లో".
+     */
+    fun mentions(text: String, english: Set<String>): Boolean = Words.of(text).any { word ->
+        if (!has(word)) return@any word in english
+        val sound = skeleton(word)
+        english.any { e -> skeleton(e).let { it.length >= 3 && sound.startsWith(it) && sound.length - it.length <= 2 } }
+    }
+
+    /**
      * A word's consonants, so an English word and its Telugu spelling meet: "youtube" and
      * "yuutyuub" both give "ytb", "back" and "byaak" both give "bk".
      */

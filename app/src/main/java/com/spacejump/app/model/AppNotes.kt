@@ -1,5 +1,7 @@
 package com.spacejump.app.model
 
+import com.spacejump.app.agent.Telugu
+
 /**
  * Short notes on how the most used apps are laid out, sent only when that app is on screen or
  * named in the goal. Apps like Swiggy and Zomato show little of their screen to accessibility,
@@ -40,7 +42,7 @@ object AppNotes {
     /** The notes for the app on screen and the apps the goal names, at most two. */
     fun forRequest(pkg: String, goal: String): List<String> {
         val words = goal.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).toSet()
-        return notes.filter { pkg in it.packages || it.words.any { w -> w in words } }
+        return notes.filter { pkg in it.packages || it.words.any { w -> w in words } || (Telugu.has(goal) && Telugu.mentions(goal, it.words)) }
             .sortedByDescending { pkg in it.packages }
             .take(2)
             .map { "${it.name}: ${it.text}" }
