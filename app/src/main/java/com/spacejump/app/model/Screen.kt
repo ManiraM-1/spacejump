@@ -120,6 +120,8 @@ data class PlanRequest(
     val stuck: Boolean = false,
     /** The last step worked but left the screen looking the same: is the request already done? */
     val doneCheck: Boolean = false,
+    /** The last move was a search, so what it found may already be all that was asked for. */
+    val searched: Boolean = false,
     /** Not a task: only what the user's answer to a question means. Everything else here is then left out. */
     val answer: AnswerCheck? = null,
     /** The labels of the details in the user's profile, such as [phone number]. The details themselves stay on the phone. */

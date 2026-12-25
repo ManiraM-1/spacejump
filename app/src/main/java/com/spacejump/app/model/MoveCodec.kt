@@ -17,6 +17,7 @@ object MoveCodec {
         val to = o.optString("to").trim().take(40).ifEmpty { null }
         val self = o.optBoolean("self", false)
         val again = o.optBoolean("again", false)
+        val left = if (o.has("left") && !o.isNull("left")) o.optString("left").trim() else null
         return when (kind) {
             "tap" -> when {
                 o.has("id") -> o.optInt("id", -1).takeIf { it > 0 }?.let { Move.Tap(it, sensitive, to, self, again) }
@@ -24,7 +25,7 @@ object MoveCodec {
                 else -> null
             }
             "type" -> o.optString("text").takeIf { o.has("text") }
-                ?.let { Move.Type(it, o.optBoolean("submit", false), sensitive, to, self, again) }
+                ?.let { Move.Type(it, o.optBoolean("submit", false), sensitive, to, self, again, left) }
             "scroll" -> when (o.optString("dir").lowercase()) {
                 "up" -> Move.Scroll(Dir.UP)
                 "down" -> Move.Scroll(Dir.DOWN)
@@ -36,7 +37,7 @@ object MoveCodec {
             "search" -> {
                 val app = o.optString("app").trim()
                 val q = o.optString("text").ifEmpty { o.optString("query") }.trim()
-                if (app.isEmpty() || q.isEmpty()) null else Move.Search(app, q)
+                if (app.isEmpty() || q.isEmpty()) null else Move.Search(app, q, left)
             }
             "split" -> o.optString("app").trim().takeIf { it.isNotEmpty() }?.let { Move.Split(it) }
             "back" -> Move.Back
@@ -115,6 +116,7 @@ object MoveCodec {
             }
             is Move.Forget -> o.put("do", "forget").put("said", move.said)
         }
+        ((move as? Move.Search)?.left ?: (move as? Move.Type)?.left)?.let { o.put("left", it) }
         if (move.markedSensitive) o.put("sensitive", true)
         move.recipient?.let { o.put("to", it) }
         if (move.forSelf) o.put("self", true)

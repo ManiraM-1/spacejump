@@ -132,6 +132,8 @@ class Pilot(
         /** How long a message may take to leave its box, and, once the box is empty, to show in the chat. */
         const val LEAVES_BOX_MS = 2500L
         const val SHOWS_MS = 1000L
+        /** How long to wait for a search's results before the brain is asked to look. */
+        const val RESULTS_MS = 800L
         /** How a sent message stands in the history. */
         const val SENT = "ok, sent"
         /** The same for sends that were stopped before asking: the wrong chat, or not a message at all. */
@@ -1945,6 +1947,8 @@ class Pilot(
         val planned = ready?.early?.screen ?: screen
         var end = RoundEnd.LOOK_AGAIN
         var touched = false
+        /** The search that is all the goal still asked for, and the screen it was made on. */
+        var search: Pair<Move, Screen>? = null
         var lastAct: Move? = null
         var lastBase: Screen? = null
         var first = true
@@ -1983,6 +1987,7 @@ class Pilot(
                     awaitGate()
                     val leading = first
                     first = false
+                    if (move !is Move.Plan && move !is Move.Pause) search = null
                     if (speaking && (move is Move.Pause || move is Move.Plan)) continue
                     if (m.askOnly && move !is Move.Reply && move !is Move.Finish && move !is Move.Plan) {
                         log("Skipped: a question needs no moves")
@@ -2098,6 +2103,7 @@ class Pilot(
                             // Every action is given time to land before the next one: a page that
                             // opens, a box that gets focus, a list that loads.
                             if (ok) phone.waitQuiet()
+                            if (ok && act.lastSearch != null && Guard.messageBox(base) == null) search = act to base
                             if (!ok) break
                         }
                     }
@@ -2108,8 +2114,32 @@ class Pilot(
                 ready?.early?.job?.cancel()
             }
         }
+        search?.let { (move, from) ->
+            if (end == RoundEnd.LOOK_AGAIN && !speaking && m.stepAt >= m.goalSteps.lastIndex && showsResults(move.lastSearch.orEmpty(), from)) {
+                log("The results are showing and nothing else was asked, so it's done")
+                val app = (move as? Move.Search)?.app ?: from.appLabel.substringBefore(" (")
+                m.note = EnglishLines.searched(app, move.lastSearch.orEmpty())
+                m.noteShown = m.lines.searched(app, move.lastSearch.orEmpty())
+                end = RoundEnd.FINISHED
+            }
+        }
         if (speaking && end != RoundEnd.FINISHED) end = RoundEnd.WAIT_FOR_SPEECH
         return end
+    }
+
+    private suspend fun showsResults(query: String, before: Screen): Boolean {
+        val until = now() + RESULTS_MS
+        while (true) {
+            val screen = try {
+                phone.capture(includeImage = false)
+            } catch (e: PhoneException) {
+                return false
+            }
+            if (Results.showing(query, before, screen)) return true
+            // An app that hides its screen won't show more by waiting.
+            if (screen.hiddenNote != null || now() >= until) return false
+            delay(150)
+        }
     }
 
     private suspend fun request(m: Mission, screen: Screen, speaking: Boolean, beenHere: String?, doneCheck: Boolean): PlanRequest {
@@ -2124,6 +2154,7 @@ class Pilot(
             guesses = if (two) m.guesses else emptyList(), englishOnly = !speaksTelugu, telugu = m.lines.telugu,
             memory = memory.relevant(all).map { it.line }, steps = m.goalSteps.toList(), stepAt = m.stepAt,
             typed = m.typedGoal, learning = memory.learning, stuck = m.stuckRounds >= STRONGER_AFTER,
+            searched = m.history.lastOrNull { acts(it.first) }?.let { (move, outcome) -> searched(move) != null && outcome.startsWith("ok") && !outcome.startsWith(SENT) } == true,
             doneCheck = doneCheck, agentName = agentName(),
         )
     }

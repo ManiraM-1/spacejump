@@ -3,6 +3,14 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## Done when the results show · 25 December 2026 (not released)
+
+- A search that is all you asked for ("show me dosa recipes on YouTube") now ends as soon as its results
+  are on the screen. Before, the AI looked again, and often scrolled or opened something first.
+- The AI says with each search what is still left to do. With more to do ("... and play the first one"),
+  more steps, or results that can't be recognised, it goes on as before.
+- Replayed with the waits of a real session, three such tasks ended 2 to 12 seconds sooner.
+
 ## The little pilot · 25 December 2026 (not released)
 
 - A small 3D pilot stands on the screen while SpaceJump runs. It thinks while a task is on, throws its
