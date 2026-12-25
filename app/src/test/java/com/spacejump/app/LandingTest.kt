@@ -234,6 +234,9 @@ class LandingTest {
         val one = page(0, 100, 300, 1900)
         assertFalse(Landing.tooSoon(Move.Tap(3), one))
         assertTrue(Landing.tooSoon(Move.Tap(1), one) && Landing.tooSoon(Move.Tap(4), one) && Landing.tooSoon(Move.Reply("I can't find it"), one))
+        // A tall status bar and an app's bar under it end lower than an eighth of the screen.
+        val tall = page(60, 230, 1900)
+        assertTrue(Landing.tooSoon(Move.Tap(2), tall))
         assertFalse("typing in an empty chat", Landing.tooSoon(Move.Type("hello"), one))
     }
 

@@ -44,7 +44,8 @@ object Landing {
         else -> false
     }
 
-    private fun atEdge(e: Element, page: Screen) = e.bottom * 8 <= page.heightPx || e.top * 8 >= page.heightPx * 7
+    /** In the top sixth, where the status bar and an app's own bar are, or down with the tabs. */
+    private fun atEdge(e: Element, page: Screen) = e.bottom * 6 <= page.heightPx || e.top * 8 >= page.heightPx * 7
 
     /** Things on [now] that weren't on [then]. */
     fun new(then: Screen?, now: Screen): Int = things(now).let { has -> if (then == null) has.size else things(then).let { had -> has.count { it !in had } } }

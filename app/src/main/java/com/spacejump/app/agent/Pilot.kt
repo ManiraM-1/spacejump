@@ -2154,7 +2154,8 @@ class Pilot(
                             while (!came && now() - m.actedAt < HOLLOW_MS && watch?.isActive == true && seen?.first?.let(Landing::hollow) != false) delay(LAND_LOOK_MS)
                         }
                         watch?.cancel()
-                        fresh = seen?.takeIf { now() - it.second < SEEN_FRESH_MS }?.first ?: glance()
+                        // An empty page can fill at any moment, so that one is always looked at again.
+                        fresh = seen?.takeIf { now() - it.second < SEEN_FRESH_MS && !Landing.hollow(planned) }?.first ?: glance()
                         if (!came && m.lookAgains < MAX_LOOK_AGAINS && fresh != null && Landing.arrived(planned, fresh)) {
                             came = true
                             m.lookAgains++
