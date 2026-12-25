@@ -128,8 +128,8 @@ Turn on **only SpaceJump**. Leave everything else on that page, such as TalkBack
 #### Is the switch greyed out, or does it say "Restricted setting"?
 
 Android 13 and newer can block Accessibility for apps installed from an APK file until you allow
-it. When that may be the case, SpaceJump's settings show **Allow restricted settings** under
-Accessibility, with these steps and a button for each:
+it. On those versions SpaceJump's settings have **Allow restricted settings** under Accessibility,
+with these steps and a button for each:
 
 1. Open **Accessibility**, tap **SpaceJump** and try its switch, even if it looks grey. If it turns
    on, you're done. If your phone blocks it, close the message.

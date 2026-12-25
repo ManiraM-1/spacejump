@@ -43,7 +43,7 @@ class PrivacyShotTest {
         val page = SettingsPage(kit) {}
         fun LinearLayout.put(row: View) = SettingsPage.put(kit, this, row)
         page.setup.put(kit.row("Accessibility", if (blocked) "Turn on" else "On", if (blocked) Kit.AMBER else Kit.SECONDARY, lead = kit.setupMark(!blocked)) {})
-        if (blocked) page.setup.put(SettingsPage.restrictedRow(kit) {})
+        page.setup.put(SettingsPage.restrictedRow(kit, toDo = blocked) {})
         page.setup.put(kit.row("Excluded apps", "Choose apps") {})
         page.setup.put(kit.row("Microphone", "Allowed", lead = kit.setupMark(true)) {})
         page.setup.put(kit.row("AI brain", "Free \u00B7 Google", Kit.LIME, sub = "Key checked \u00B7 works", highlight = true) {})
@@ -78,6 +78,7 @@ class PrivacyShotTest {
         save("p4-settings-blocked", settings(true), HEIGHT)
         save("p5-steps-1", over(settings(true), RestrictedGuide.box(kit, 1, {}, {}, {})), HEIGHT)
         save("p6-steps-all", RestrictedGuide.box(kit, 2, {}, {}, {}), null)
+        save("p7-steps-while-on", over(settings(false), RestrictedGuide.box(kit, 0, {}, {}, {})), HEIGHT)
         assertTrue(File(out, "p3-privacy-all.png").exists())
     }
 

@@ -19,7 +19,7 @@ object KeepOnDialog {
 
     /** Why the switch is off, with a button to turn it back on. Adds the phone steps when they help. */
     fun showOff(activity: Activity, reason: OffReason.Explanation) {
-        val blocked = RestrictedAccess.offers(AccessRecord.restricted(activity))
+        val blocked = RestrictedAccess.mayBlock(AccessRecord.restricted(activity))
         val message = RichHelp(activity)
             .heading("What happened").para(reason.happened)
             .heading("What to do").steps(reason.todo + if (blocked) listOf(RestrictedGuide.STEP_IN_OFF_DIALOG) else emptyList())

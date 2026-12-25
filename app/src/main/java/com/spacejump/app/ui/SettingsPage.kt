@@ -38,8 +38,10 @@ class SettingsPage(private val kit: Kit, onBack: () -> Unit) {
             kit.row("Privacy", "Read", sub = "What stays here and what's sent", lead = kit.leadMark(Mark.Kind.LOCK, Kit.LIME), onClick = onClick)
 
         /** Next to Accessibility, only while the phone may be blocking the switch. */
-        fun restrictedRow(kit: Kit, onClick: () -> Unit): View =
-            kit.row("Allow restricted settings", "See how", Kit.AMBER, sub = "Only if your phone blocks the switch", lead = kit.setupMark(false), onClick = onClick)
+        fun restrictedRow(kit: Kit, toDo: Boolean, onClick: () -> Unit): View = kit.row(
+            "Allow restricted settings", "See how", if (toDo) Kit.AMBER else Kit.SECONDARY,
+            sub = "Only if your phone blocks the switch", lead = if (toDo) kit.setupMark(false) else null, onClick = onClick,
+        )
 
         /** The small 3D pilot that stands on the screen during a session. */
         fun toyRow(kit: Kit, on: Boolean, new: Boolean, onClick: () -> Unit): View =

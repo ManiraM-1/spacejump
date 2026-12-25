@@ -120,9 +120,11 @@ class SettingsActivity : AppCompatActivity() {
         setupRows.put(row("Accessibility", if (accessibility) "On" else "Turn on", done = accessibility) {
             RestrictedGuide.openAccessibility(this)
         })
-        // Read also while the switch is on: it notes a switch that is off, for the next time it's turned on.
-        val blocked = com.spacejump.app.service.RestrictedAccess.offers(com.spacejump.app.service.AccessRecord.restricted(this))
-        if (blocked && !accessibility) setupRows.put(SettingsPage.restrictedRow(kit) { RestrictedGuide.show(this, ::render) })
+        val restricted = com.spacejump.app.service.AccessRecord.restricted(this)
+        if (com.spacejump.app.service.RestrictedAccess.offers(restricted)) {
+            val toDo = com.spacejump.app.service.RestrictedAccess.mayBlock(restricted) && !accessibility
+            setupRows.put(SettingsPage.restrictedRow(kit, toDo) { RestrictedGuide.show(this, ::render) })
+        }
         setupRows.put(row("Excluded apps", "Choose apps") { chooseExcludedApps() })
         setupRows.put(row("Microphone", if (mic) "Allowed" else "Allow", done = mic) {
             if (mic) openAppSettings() else askMic.launch(Manifest.permission.RECORD_AUDIO)

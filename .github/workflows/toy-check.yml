@@ -6,6 +6,7 @@ on:
     branches:
       - "feat/little-pilot"
       - "feat/privacy-and-restricted"
+      - "feat/restricted-always"
     paths-ignore:
       - "**.md"
   workflow_dispatch:

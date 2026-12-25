@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - "fix/payment-turn-off"
+      - "feat/restricted-always"
     paths-ignore:
       - "**.md"
   workflow_dispatch:

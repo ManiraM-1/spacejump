@@ -39,15 +39,21 @@ object RestrictedGuide {
         no = "Close", yes = null, onNo = onClose, onYes = onClose, long = true,
     )
 
-    /** Shows the steps. Back from Android's settings, it lights the next one, or closes when the switch is on. */
+    /**
+     * Shows the steps, also while the switch is on. Back from Android's settings, it lights the next
+     * one, or closes when the switch has just been turned on.
+     */
     fun show(activity: Activity, onClosed: () -> Unit = {}) {
         val kit = Kit(activity)
         var dialog: Dialog? = null
-        var drawn = 0
+        var drawn = -1
+        var on = true
         val holder = object : FrameLayout(activity) {
             fun draw() {
                 val facts = AccessRecord.restricted(activity)
-                if (facts.switchOn) {
+                val turnedOn = facts.switchOn && !on
+                on = facts.switchOn
+                if (turnedOn) {
                     dialog?.dismiss()
                     return
                 }
@@ -67,14 +73,14 @@ object RestrictedGuide {
             }
         }
         holder.draw()
-        if (holder.childCount == 0) return
         dialog = kit.show(holder, long = true)
         dialog?.setOnDismissListener { onClosed() }
     }
 
     /** Android's list of Accessibility services. Android gives an app no way to open its own entry. */
     fun openAccessibility(activity: Activity) {
-        AccessRecord.tried(activity)
+        // Only a visit with the switch off is a try that the phone can refuse.
+        if (!AccessRecord.switchOn(activity)) AccessRecord.tried(activity)
         try {
             activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         } catch (e: Exception) {
@@ -84,7 +90,7 @@ object RestrictedGuide {
 
     /** SpaceJump's own App info. Its menu has Allow restricted settings. */
     private fun openAppInfo(activity: Activity) {
-        AccessRecord.openedInfo(activity)
+        if (!AccessRecord.switchOn(activity)) AccessRecord.openedInfo(activity)
         try {
             activity.startActivity(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null))

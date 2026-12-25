@@ -49,20 +49,17 @@ adb shell pm grant $PKG android.permission.RECORD_AUDIO
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
 
 front
-if named; then
-  see "Allow restricted settings" "the row is offered after an install from a file"
-  $UI shot 1-settings
-  $UI tap "Allow restricted settings"; $UI shot 2-step-one
-  $UI tap "Open Accessibility"
-else
-  gone "Allow restricted settings" "not offered before a try when the installer doesn't say it was a file"
-  $UI tap Accessibility
-fi
+named || echo "NOTE this installer doesn't say the app came from a file"
+see "Allow restricted settings" "the row is there after the install"
+$UI shot 1-settings
+$UI tap "Allow restricted settings"; $UI shot 2-step-one
+see "Try the switch once" "the row opens the steps"
+$UI tap "Open Accessibility"
 sleep 2; $UI tap SpaceJump; sleep 1; $UI shot 3-blocked-by-android
 facts "after the try"
 adb shell input keyevent KEYCODE_BACK; sleep 1
 for i in 1 2 3; do has "Allow it in App info" 1 || has "See how" 1 && break; adb shell input keyevent KEYCODE_BACK; sleep 1; done
-has "See how" 1 && ! has "Allow it in App info" 1 && { ok "offered after a try that left the switch off"; $UI tap "Allow restricted settings"; }
+has "See how" 1 && ! has "Allow it in App info" 1 && $UI tap "Allow restricted settings"
 see "Allow it in App info" "back at the steps after the try"
 $UI shot 4-step-two
 $UI tap "Open App info"; sleep 2; $UI tap "More options"; $UI shot 5-app-info-menu
@@ -73,24 +70,31 @@ see "Turn the switch on" "back at the steps after App info"
 $UI shot 7-step-three
 $UI tap "Open Accessibility"; sleep 2; $UI tap SpaceJump; sleep 1; $UI tap "Use SpaceJump"; sleep 1; $UI tap Allow; sleep 3; $UI shot 8-switched-on
 adb shell settings get secure enabled_accessibility_services | grep -q $PKG && ok "the switch is on" || bad "the switch is on"
+for i in 1 2 3; do has "See how" 1 && break; adb shell input keyevent KEYCODE_BACK; sleep 1; done
+see "See how" "back in Settings after the switch went on"
+gone "Try the switch once" "the steps close by themselves once the switch is on"
 front
-gone "Allow restricted settings" "the row and the steps are gone while the switch is on"
+see "Allow restricted settings" "the row is there while the switch is on"
 $UI shot 9-settings-on
+$UI tap "Allow restricted settings"
+see "Try the switch once" "the steps open while the switch is on"
+sleep 3; see "Try the switch once" "the steps stay open while the switch is on"
+$UI shot 9-steps-while-on
+$UI tap "Open Accessibility"; sleep 2; adb shell input keyevent KEYCODE_BACK; sleep 2
+see "Try the switch once" "still open after a look at Accessibility"
+$UI tap Close; gone "Try the switch once" "Close closes them"
 
 adb shell settings put secure enabled_accessibility_services '""'; sleep 3
 front
-gone "Allow restricted settings" "still gone when it's switched off after it once worked"
+see "Allow restricted settings" "the row is there when it's switched off again"
+$UI shot 9-settings-off-again
 
 adb shell settings put secure enabled_accessibility_services $PKG/$PKG.service.SpaceJumpService; sleep 3
 from_file Update "App installed."
 facts "after an update from a file"
 adb shell settings put secure enabled_accessibility_services '""'; sleep 3
 front
-if named; then
-  see "Allow restricted settings" "offered again after an update from a file"
-else
-  echo "NOTE this installer doesn't say the app came from a file"
-fi
+see "Allow restricted settings" "the row is there after an update"
 
 SIZE=$(adb shell wm size | grep -o "[0-9]*x[0-9]*" | tail -1); W=${SIZE%x*}; H=${SIZE#*x}
 for i in 1 2 3 4; do has Privacy 1 && break; adb shell input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 4)) 400; sleep 1; done
