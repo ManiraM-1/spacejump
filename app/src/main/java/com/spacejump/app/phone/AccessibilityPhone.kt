@@ -325,6 +325,9 @@ class AccessibilityPhone(
     /** Called with true just before a finger touch and false right after, to move SpaceJump's own windows aside. */
     var aside: ((Boolean) -> Unit)? = null
 
+    /** Called with true just before a screenshot and false right after: hides the little pilot. Returns true when it had to. */
+    var unseen: ((Boolean) -> Boolean)? = null
+
     private suspend fun stroke(path: Path, ms: Long) {
         awaitWindows()
         val moved = aside
@@ -778,10 +781,14 @@ class AccessibilityPhone(
             val wait = SHOT_GAP_MS - (SystemClock.elapsedRealtime() - lastShotAt)
             if (wait > 0) delay(wait)
             awaitWindows()
+            val hid = withContext(Dispatchers.Main) { unseen?.invoke(true) } == true
             val bitmap = try {
+                if (hid) delay(UNSEEN_MS)
                 grab()
             } catch (e: ShotFailed) {
                 null
+            } finally {
+                if (hid) withContext(Dispatchers.Main + NonCancellable) { unseen?.invoke(false) }
             }
             lastShotAt = SystemClock.elapsedRealtime()
             if (bitmap != null) {
@@ -859,6 +866,8 @@ class AccessibilityPhone(
         const val FIELD_WAIT_MS = 2500L
         /** Time for Android to see SpaceJump's windows as moved aside before the touch lands. */
         const val ASIDE_SETTLE_MS = 48L
+        /** Time for the little pilot to be gone from the screen before a screenshot. */
+        const val UNSEEN_MS = 48L
         /** How long a click has to show any change on screen before it's tapped again like a finger. */
         const val CLICK_ANSWER_MS = 700L
         /** How long a search waits for an app's first screen to show its search bar. */

@@ -230,6 +230,7 @@ class SettingsActivity : AppCompatActivity() {
             onWake = ::openWakeByName,
             onProfile = { startActivity(Intent(this, ProfileActivity::class.java)) },
         )
+        assistantRows.put(SettingsPage.toyRow(kit, settings.toy, new = !settings.toySeen, onClick = ::askAboutToy))
         assistantRows.put(row("Before sending or calling", if (settings.askFirst) "Ask me" else "3-second countdown") {
             pickConfirmStyle()
         })
@@ -276,6 +277,21 @@ class SettingsActivity : AppCompatActivity() {
             open()
         }
         dialog = kit.show(box)
+        dialog?.setOnDismissListener { render() }
+    }
+
+    private fun askAboutToy() {
+        settings.toySeen = true
+        val on = settings.toy
+        var dialog: Dialog? = null
+        fun choose(value: Boolean) {
+            dialog?.dismiss()
+            if (value == on) return
+            settings.toy = value
+            if (!SessionBus.running.value) return
+            if (value) toast("The little pilot shows the next time SpaceJump starts") else SpaceJumpService.instance?.hideToy()
+        }
+        dialog = kit.show(SettingsPage.aboutToy(kit, on, onOff = { choose(false) }, onOn = { choose(true) }))
         dialog?.setOnDismissListener { render() }
     }
 

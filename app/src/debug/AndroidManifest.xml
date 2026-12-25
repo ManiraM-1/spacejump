@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Only in debug builds: the emulator check draws the pilot and gives typed commands with it. -->
+        <receiver
+            android:name=".toy.ToyCheck"
+            android:exported="true" />
+    </application>
+</manifest>

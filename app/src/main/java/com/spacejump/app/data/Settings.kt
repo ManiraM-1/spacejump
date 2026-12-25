@@ -154,6 +154,24 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("profile_seen", false)
         set(value) = prefs.edit().putBoolean("profile_seen", value).apply()
 
+    /** The little pilot that stands on the screen during a session. */
+    var toy: Boolean
+        get() = prefs.getBoolean("toy", true)
+        set(value) = prefs.edit().putBoolean("toy", value).apply()
+
+    /** Where the user put it, as shares of the free space from the left and from the top. */
+    var toyX: Float
+        get() = prefs.getFloat("toy_x", 0.86f)
+        set(value) = prefs.edit().putFloat("toy_x", value).apply()
+
+    var toyY: Float
+        get() = prefs.getFloat("toy_y", 0.72f)
+        set(value) = prefs.edit().putFloat("toy_y", value).apply()
+
+    var toySeen: Boolean
+        get() = prefs.getBoolean("toy_seen", false)
+        set(value) = prefs.edit().putBoolean("toy_seen", value).apply()
+
     var freeBrain: Boolean
         get() = prefs.getBoolean("free_brain", false)
         set(value) = prefs.edit().putBoolean("free_brain", value).apply()

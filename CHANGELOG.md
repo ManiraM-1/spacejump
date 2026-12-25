@@ -3,6 +3,19 @@
 Code pushes build and test an APK. Releases are published by hand from `main` on the
 [Releases page](https://github.com/ManiraM-1/spacejump/releases).
 
+## The little pilot · 25 December 2026 (not released)
+
+- A small 3D pilot stands on the screen while SpaceJump runs. It thinks while a task is on, throws its
+  hands up when the task is done, and falls over when it fails. While SpaceJump only waits, it now and
+  then walks a few steps, dances or jumps.
+- Hold it to pick it up and put it anywhere; it stays there the next time. Tap it and it jumps. Only the
+  pilot itself takes touches, and the bar with its question card always lies over it.
+- It is drawn live by the app's own small renderer from one shape file, with no 3D library, so it adds
+  about 0.2 MB.
+- It steps aside with the bar while SpaceJump touches the screen, is never in the pictures the AI gets,
+  and leaves with the session, so also when a payment app turns SpaceJump off.
+- **Settings > Little pilot** turns it off.
+
 ## It knows its name · 25 December 2026 (not released)
 
 - With Wake by name on, SpaceJump starts something new only when you say its name: "Chintu, open

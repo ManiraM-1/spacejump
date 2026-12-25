@@ -43,6 +43,17 @@ class SettingsPage(private val kit: Kit, onBack: () -> Unit) {
             rows.addView(row)
         }
 
+        /** The small 3D pilot that stands on the screen during a session. */
+        fun toyRow(kit: Kit, on: Boolean, new: Boolean, onClick: () -> Unit): View =
+            kit.row("Little pilot", if (on) "On" else "Off", if (on) Kit.LIME else Kit.SECONDARY, badge = "New".takeIf { new }, highlight = new, onClick = onClick)
+
+        fun aboutToy(kit: Kit, on: Boolean, onOff: () -> Unit, onOn: () -> Unit): View = kit.dialogBox(
+            "Little pilot",
+            "A small 3D pilot stands on the screen while SpaceJump runs. It thinks while a task is on, cheers when it's done and falls over when it fails. " +
+                "Tap it and it jumps. Hold it to put it anywhere.",
+            emptyList(), if (on) "Turn off" else "Not now", if (on) "Keep it" else "Turn on", onOff, onOn,
+        )
+
         /** The two rows for the name and the profile, first under ASSISTANT. "New" shows until each was opened once. */
         fun nameAndProfile(kit: Kit, rows: LinearLayout, wake: WakeState, newWake: Boolean, details: Int, newProfile: Boolean, onWake: () -> Unit, onProfile: () -> Unit) {
             val (value, hex) = when (wake) {

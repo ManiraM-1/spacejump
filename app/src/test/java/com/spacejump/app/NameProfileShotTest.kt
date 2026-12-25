@@ -67,6 +67,7 @@ class NameProfileShotTest {
         page.body.addView(kit.label("HELP", 40))
         page.body.addView(help, kit.wide())
         SettingsPage.nameAndProfile(kit, assistant, SettingsPage.WakeState.Off, new, 0, new, {}, {})
+        SettingsPage.put(kit, assistant, SettingsPage.toyRow(kit, on = true, new = new) {})
         rows("Before sending or calling" to "Ask me", "Top bar" to "Pill", "What I remember" to "12 things", into = assistant)
         rows("Session log" to "For bug reports", "Keep SpaceJump on" to "If your phone turns it off", into = help)
         return page.root
@@ -78,6 +79,13 @@ class NameProfileShotTest {
             addView(shifted(settings(new = false)))
             addView(View(context).apply { setBackgroundColor(Color.argb((Kit.SCRIM * 255).toInt(), 0, 0, 0)) })
             addView(WakePage.consent(kit, {}, {}), FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP).apply {
+                setMargins(kit.px(38), kit.px(208), kit.px(38), 0)
+            })
+        }, inset = 0)
+        save("t1-little-pilot", FrameLayout(context).apply {
+            addView(shifted(settings(new = false)))
+            addView(View(context).apply { setBackgroundColor(Color.argb((Kit.SCRIM * 255).toInt(), 0, 0, 0)) })
+            addView(SettingsPage.aboutToy(kit, on = true, {}, {}), FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP).apply {
                 setMargins(kit.px(38), kit.px(208), kit.px(38), 0)
             })
         }, inset = 0)

@@ -100,6 +100,8 @@ class SpaceJumpService : AccessibilityService() {
     private var speaker: Speaker? = null
     private var knownApps: List<AppMatch.App> = emptyList()
     private var overlay: StatusOverlay? = null
+    /** The little pilot on the screen, or null when it's turned off in Settings. */
+    private var toy: com.spacejump.app.toy.ToyWindow? = null
     private var typeBar: TypeBar? = null
     private var activity: SessionActivity? = null
     /** The mute button: while on, nothing said is heard. Off at the start of every session. */
@@ -543,6 +545,30 @@ class SpaceJumpService : AccessibilityService() {
         super.onDestroy()
     }
 
+    private fun showToy() {
+        try {
+            toy = com.spacejump.app.toy.ToyWindow(this) { why ->
+                SessionBus.add("Little pilot: this phone couldn't draw it ($why)")
+                hideToy()
+            }.also { it.show() }
+        } catch (e: RuntimeException) {
+            // The pilot is only for fun: the session goes on without it.
+            SessionBus.add("Little pilot: couldn't show it (${e.message})")
+            hideToy()
+        }
+    }
+
+    /** The pilot leaves with the session, and at once when it's turned off in Settings. */
+    fun hideToy() {
+        runCatching { toy?.hide() }
+        toy = null
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        toy?.refit()
+    }
+
     /** Starts listening and acting. Returns a problem to show the user, or null when it started. */
     fun startSession(): String? {
         if (pilot != null) return null
@@ -622,11 +648,15 @@ class SpaceJumpService : AccessibilityService() {
             style = barStyle,
         )
         overlay = statusOverlay
+        // Before the bar, so the bar and its question card always lie over it.
+        if (settings.toy) showToy()
         statusOverlay.show()
         hands.aside = { away ->
             statusOverlay.stepAside(away)
             bar.stepAside(away)
+            toy?.stepAside(away)
         }
+        hands.unseen = { on -> toy?.unseen(on) ?: false }
 
         val voice = Speaker(
             this, settings.language,
@@ -665,6 +695,7 @@ class SpaceJumpService : AccessibilityService() {
             onStatus = { status ->
                 SessionBus.status.value = status
                 statusOverlay.update(status)
+                toy?.status(status)
                 if (readerOn) forScreenReader(status)
             },
             log = { SessionBus.add(it) },
@@ -1074,6 +1105,7 @@ class SpaceJumpService : AccessibilityService() {
         phone = null
         scope?.cancel()
         scope = null
+        hideToy()
         overlay?.hide()
         overlay = null
         stopForeground(STOP_FOREGROUND_REMOVE)
