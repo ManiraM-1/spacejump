@@ -3,15 +3,16 @@ precision highp float;
 precision highp sampler2DShadow;
 in vec3 vNormal;
 in vec3 vWorld;
+in vec3 vLook;
 in vec4 vLamp;
 in float vShade;
 in float vTip;
 flat in int vPaint;
-uniform vec3 uEye;
 uniform sampler2DShadow uDark;
 out vec4 color;
 
 const float PI = 3.14159265;
+// Fixed tables, with no other numbers coming in from outside but the shadow: some graphics drivers mix the two up.
 // skin, hoodie, lime, white, soft lime, ink, trousers, hair, eye, sparkle, cheek, mouth, tongue
 const vec3 PAINT[13] = vec3[13](
     vec3(0.571, 0.254, 0.122), vec3(0.0232, 0.0356, 0.352), vec3(0.376, 0.855, 0.0284), vec3(0.922, 0.930, 0.965),
@@ -67,7 +68,7 @@ vec3 tone(vec3 c) {
 }
 
 void main() {
-    vec3 v = normalize(uEye - vWorld);
+    vec3 v = normalize(vLook);
     vec3 n = normalize(vNormal);
     float side = dot(n, v);
     if (side < 0.0) n = normalize(n - 1.02 * side * v);
