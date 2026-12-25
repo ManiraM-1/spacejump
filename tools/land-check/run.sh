@@ -49,7 +49,7 @@ if [ "${1:-}" = real ]; then
     for n in 1 2 3; do
       adb shell am force-stop com.google.android.youtube
       adb shell input keyevent KEYCODE_HOME; sleep 2; adb logcat -c
-      adb shell "am broadcast -f 0x20 -n $PKG/.toy.LandCheck --es app YouTube --es query 'blender official channel' --es want 'Videos. VIDEOS|View Channel|Go to channel'" >/dev/null
+      adb shell "am broadcast -f 0x20 -n $PKG/.toy.LandCheck --es app YouTube --es query 'blender official channel' --es want 'Playlists|View Channel|Go to channel'" >/dev/null
       for i in $(seq 70); do adb logcat -d -s LandCheck | grep -q " END" && break; sleep 1; done
       adb logcat -d -v time -s LandCheck | sed 's/^[0-9-]* \([0-9:.]*\) I\/\([A-Za-z]*\) *([ 0-9]*): /\1 \2 /' > "$OUT/log"
       echo "==== real $v, time $n"; cut -c1-700 "$OUT/log"; echo "RESULT real $v, time $n: $(grep END "$OUT/log" | sed 's/.*END //')"
