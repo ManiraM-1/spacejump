@@ -29,7 +29,7 @@ adb shell settings put secure accessibility_enabled 1
 sleep 12
 adb shell input keyevent KEYCODE_HOME
 sleep 2
-( adb shell screenrecord --bit-rate 6000000 --time-limit 75 /sdcard/toy.mp4 ) &
+( adb shell screenrecord --bit-rate 6000000 --time-limit 85 /sdcard/toy.mp4 ) &
 REC=$!
 sleep 1
 # 1. A task that works: opening an app needs no AI.
@@ -67,8 +67,9 @@ else
   [ "$(front)" = "$LIST" ] && ok "a tap on the pilot is its own" || bad "a tap on the pilot"
 fi
 # 4. What the AI sees right after it was touched: no pilot in it.
-toy shot; sleep 7
+toy shot; sleep 13
 adb pull /sdcard/Android/data/$PKG/files/toy/ai-sees.jpg $OUT/live-ai-sees.jpg >/dev/null 2>&1 && ok "took the AI's picture" || bad "the AI's picture"
+adb logcat -d -s ToyCheck | grep -q "lime in them: \[0, 0, 0, 0, 0, 0, 0, 0, 0\]" && ok "no pilot in nine pictures for the AI" || bad "the pilot is in a picture for the AI"
 # 5. A task that fails: the made-up key is refused.
 toy say "what_is_on_this_screen"
 for i in $(seq 5); do shot "live-6-fail-$i"; done

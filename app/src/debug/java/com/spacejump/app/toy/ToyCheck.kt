@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.Matrix
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -68,14 +70,28 @@ class ToyCheck : BroadcastReceiver() {
         val screen = runBlocking { phone.capture(includeImage = true) }
         File(out, "ai-sees.jpg").writeBytes(checkNotNull(screen.jpeg))
         Log.i(TAG, "the AI reads ${screen.pkgs}: ${screen.elements.joinToString(" | ") { it.name }}")
-        val took = List(6) {
+        val dots = mutableListOf(lime(screen.jpeg!!))
+        val took = List(8) {
             val started = System.nanoTime()
-            runBlocking { phone.screenshot() }
+            val jpeg = runBlocking { phone.screenshot() }
             val ms = (System.nanoTime() - started) / 1_000_000
+            dots.add(lime(checkNotNull(jpeg)))
             Thread.sleep(400)
             ms
         }
         Log.i(TAG, "pictures took $took ms")
+        Log.i(TAG, "dots of the pilot's lime in them: $dots")
+    }
+
+    /** How much of the pilot's lime the lower part of a picture holds: nothing else there is lime. */
+    private fun lime(jpeg: ByteArray): Int {
+        val picture = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
+        var count = 0
+        for (y in picture.height / 5 until picture.height) for (x in 0 until picture.width) {
+            val c = picture.getPixel(x, y)
+            if (Color.green(c) > 170 && Color.green(c) - Color.blue(c) > 110 && Color.green(c) - Color.red(c) > 40) count++
+        }
+        return count
     }
 
     /** SpaceJump's own finger, the way it touches the screen in a task. */

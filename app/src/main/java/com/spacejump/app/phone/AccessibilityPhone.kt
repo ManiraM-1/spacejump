@@ -23,11 +23,13 @@ import com.spacejump.app.model.Dir
 import com.spacejump.app.model.Move
 import com.spacejump.app.model.Looks
 import com.spacejump.app.model.Screen
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -333,8 +335,11 @@ class AccessibilityPhone(
     /** Called with true just before a finger touch and false right after, to move SpaceJump's own windows aside. */
     var aside: ((Boolean) -> Unit)? = null
 
-    /** Called with true just before a screenshot and false right after: hides the little pilot. Returns true when it had to. */
-    var unseen: ((Boolean) -> Boolean)? = null
+    /**
+     * Called with true before a screenshot and false right after: hides the little pilot. Returns true
+     * when it had to, and runs the block once the pilot is really off the screen.
+     */
+    var unseen: ((Boolean, () -> Unit) -> Boolean)? = null
 
     /** Whether the little pilot got the touch that was meant to land at this place, because Android was slow to move it aside. */
     var caught: ((Float, Float) -> Boolean)? = null
@@ -792,19 +797,22 @@ class AccessibilityPhone(
 
     private class ShotFailed(code: Int) : Exception("Screenshot failed ($code)")
 
-    /** Since when the little pilot is off the screen for a picture, or 0. */
+    /** Done once the little pilot is off the screen for a picture. Null while it's on. */
     @Volatile
-    private var hiddenAt = 0L
+    private var gone: CompletableDeferred<Unit>? = null
 
     private suspend fun hidePilot() {
-        if (hiddenAt != 0L) return
-        withContext(Dispatchers.Main) { if (unseen?.invoke(true) == true) hiddenAt = SystemClock.elapsedRealtime() }
+        if (gone != null) return
+        withContext(Dispatchers.Main) {
+            val left = CompletableDeferred<Unit>()
+            if (unseen?.invoke(true) { left.complete(Unit) } == true) gone = left
+        }
     }
 
     private suspend fun showPilot() {
-        if (hiddenAt != 0L) withContext(Dispatchers.Main + NonCancellable) {
-            hiddenAt = 0L
-            unseen?.invoke(false)
+        if (gone != null) withContext(Dispatchers.Main + NonCancellable) {
+            gone = null
+            unseen?.invoke(false) {}
         }
     }
 
@@ -815,7 +823,7 @@ class AccessibilityPhone(
             awaitWindows()
             val bitmap = try {
                 hidePilot()
-                if (hiddenAt != 0L) delay(UNSEEN_MS - (SystemClock.elapsedRealtime() - hiddenAt))
+                gone?.let { withTimeoutOrNull(UNSEEN_MS) { it.await() } }
                 grab()
             } catch (e: ShotFailed) {
                 null
@@ -900,8 +908,8 @@ class AccessibilityPhone(
         const val ASIDE_SETTLE_MS = 48L
         /** How long the pilot gets to move aside when it caught a touch meant for the app. */
         val CAUGHT_WAITS_MS = longArrayOf(100L, 250L, 600L)
-        /** Time for the little pilot to be gone from the screen before a screenshot. */
-        const val UNSEEN_MS = 48L
+        /** The longest a screenshot waits for the little pilot to be off the screen. It takes a frame or two. */
+        const val UNSEEN_MS = 700L
         /** How long a click has to show any change on screen before it's tapped again like a finger. */
         const val CLICK_ANSWER_MS = 700L
         /** How long a search waits for an app's first screen to show its search bar. */

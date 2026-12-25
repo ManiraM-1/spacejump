@@ -3,9 +3,11 @@ package com.spacejump.app.toy
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
+import android.os.Build
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.SurfaceControl
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
@@ -112,10 +114,20 @@ internal class ToyWindow(private val context: Context, private val onBroken: (St
         return abs(at.first - x) < 4 && abs(at.second - y) < 4
     }
 
-    /** Not in the picture the AI gets. Returns true when there was something to hide. */
-    fun unseen(on: Boolean): Boolean {
+    /**
+     * Not in the picture the AI gets. Returns true when there was something to hide, and runs [gone]
+     * once Android has really taken it off the screen: a slow phone needs longer for that.
+     */
+    fun unseen(on: Boolean, gone: () -> Unit): Boolean {
         val view = picture ?: return false
         view.alpha = if (on) 0f else 1f
+        if (!on) return true
+        val root = if (Build.VERSION.SDK_INT >= 31) view.rootSurfaceControl else null
+        val sent = root != null && Build.VERSION.SDK_INT >= 31 && root.applyTransactionOnDraw(
+            SurfaceControl.Transaction().addTransactionCommittedListener(context.mainExecutor) { gone() },
+        )
+        if (!sent) view.viewTreeObserver.registerFrameCommitCallback { view.postDelayed(gone, OLD_PHONE_MS) }
+        view.invalidate()
         return true
     }
 
@@ -305,6 +317,8 @@ internal class ToyWindow(private val context: Context, private val onBroken: (St
         private const val GRIP_WIDE_DP = 66f
         private const val GRIP_TALL_DP = 122f
         private const val HOLD_MS = 220L
+        /** Before Android 12 nothing says when a drawn frame has reached the screen: about three frames. */
+        private const val OLD_PHONE_MS = 48L
     }
 }
 
