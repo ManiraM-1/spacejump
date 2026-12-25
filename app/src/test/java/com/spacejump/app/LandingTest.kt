@@ -376,7 +376,7 @@ class LandingTest {
     @Test fun longNumbersNeverReachTheLog() {
         val phone = object : PhoneControl {
             override suspend fun capture(includeImage: Boolean) = Screen(
-                1000, 2000, listOf("Call 90000 00001 now", "Offers", "Orders", "Help").mapIndexed { i, n -> Element(i + 1, "button", n, "", 0, i * 50, 9, i * 50 + 40, false, false) },
+                1000, 2000, listOf("Order 90000 00001 details", "Offers", "Orders", "Help").mapIndexed { i, n -> Element(i + 1, "button", n, "", 0, i * 50, 9, i * 50 + 40, false, false) },
                 "Shop", "com.shop", false, null, System.nanoTime(),
             )
             override suspend fun perform(move: Move, screen: Screen) = Unit
@@ -384,6 +384,6 @@ class LandingTest {
             override suspend fun waitQuiet() = Unit
         }
         val r = run("Press the first button on this screen please", phone, Notes { req -> listOf(if (req.history.isEmpty()) Move.Tap(1) else Move.Finish("ok")) })
-        assertTrue(r.logs.joinToString("\n"), r.logs.any { "tapped \u201CCall # now\u201D" in it } && r.logs.none { "00001" in it })
+        assertTrue(r.logs.joinToString("\n"), r.logs.any { "tapped \u201COrder # details\u201D" in it } && r.logs.none { "00001" in it })
     }
 }
