@@ -58,9 +58,10 @@ jobs:
         run: |
           sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1 || true
           cd shots
-          for f in moves/*.png live-*.png; do [ -f "$f" ] && ffmpeg -loglevel error -y -i "$f" -vf "scale='min(720,iw)':-2" -q:v 3 "$(basename "${f%.png}").jpg"; done
+          cp moves/*.png . || true
+          for f in live-*.png; do [ -f "$f" ] && ffmpeg -loglevel error -y -i "$f" -vf "scale='min(720,iw)':-2" -q:v 3 "$(basename "${f%.png}").jpg"; done
           ffmpeg -loglevel error -y -i live.mp4 -vf scale=432:-2 -c:v libx264 -crf 27 -preset slow -an small.mp4 || true
-          for f in *.jpg small.mp4 failed; do
+          for f in [1-8]-*.png *.jpg small.mp4 failed; do
             [ -f "$f" ] || continue
             echo "SCREEN-BEGIN $f"
             base64 -w 0 "$f"
